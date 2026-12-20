@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "auto tries a Coach Zuri clip, then falls back to faceless"
+        description: "auto tries a Coach Zuri clip, then falls back to the daily video recap"
         type: choice
-        options: [auto, clip, faceless]
+        options: [auto, clip, recap, faceless]
         default: auto
       video_url:
         description: "Optional YouTube URL override"
@@ -36,6 +36,7 @@ jobs:
       YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
       YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
       YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
       MERCADO930_BOT_TOKEN: ${{ secrets.MERCADO930_BOT_TOKEN }}
       TIKTOK_DELIVERY_CHAT_ID: ${{ secrets.TIKTOK_DELIVERY_CHAT_ID }}
     steps:

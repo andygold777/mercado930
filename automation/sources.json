@@ -1,6 +1,7 @@
 {
   "channel_url": "https://youtube.com/@vectorgames_",
   "channel_videos_url": "https://www.youtube.com/@vectorgames_/videos",
+  "channel_id": "UC5XXALyV0HwtjbGwiDtuGGA",
   "manual_video_urls": [],
   "clip_duration_min": 25,
   "clip_duration_max": 35,
@@ -9,7 +10,9 @@
   "faceless_duration_max": 30,
   "faceless_duration_default": 26,
   "default_lang": "es",
-  "voice_es": "es-MX-DaliaNeural",
-  "voice_en": "en-US-JennyNeural",
+  "voice_es": "es-MX-JorgeNeural",
+  "voice_es_fallbacks": ["es-US-AlonsoNeural", "es-ES-AlvaroNeural"],
+  "voice_en": "en-US-AndrewNeural",
+  "voice_en_fallbacks": ["en-US-GuyNeural"],
   "max_source_age_days": 21
 }

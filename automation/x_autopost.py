@@ -2,9 +2,9 @@
 """
 Mercado 930 / Vector Games — automated X poster.
 
-Generates a 1200×675 French Vintage Art Deco × retro strategy-game card with
-Pillow, rotates Spanish copy across five game pillars, and publishes via
-X API v2 + OAuth 1.0a. Zero paid APIs.
+Generates a 1200×675 French Vintage Art Deco card with Pillow, rotates Spanish
+copy across five game pillars, and publishes via X API v2 + OAuth 1.0a.
+Zero paid APIs.
 
 Usage:
   python3 automation/x_autopost.py --dry-run --slot morning
@@ -17,7 +17,6 @@ import argparse
 import datetime as dt
 import json
 import os
-import random
 import re
 import sys
 import urllib.error
@@ -43,10 +42,8 @@ from brand import (  # noqa: E402
     IVORY,
     LOGO_PATH,
     NAVY,
-    NAVY_SOFT,
     PAMM_RISK_ES,
     PARCHMENT,
-    PARCHMENT_DEEP,
     RADIUS_BADGE,
     RADIUS_CARD,
     SITE_ES,
@@ -65,6 +62,10 @@ OUT_DIR = REPO / "output" / "x"
 MEDIA_UPLOAD = "https://upload.twitter.com/1.1/media/upload.json"
 TWEET_URL = "https://api.twitter.com/2/tweets"
 URL_RE = re.compile(r"https?://[^\s]+")
+BANNED_COPY_RE = re.compile(
+    r"gremio|guild(?:\s*hall)?|quest(?:\s*log)?|\braid\b|weekend\s*raid",
+    re.IGNORECASE,
+)
 
 SLOTS = ("morning", "midday", "evening", "weekend")
 SLOT_CLOCK = {
@@ -76,44 +77,54 @@ SLOT_CLOCK = {
 PILLARS = ("boss", "powerup", "afk", "shield", "recap")
 WEEKDAY_PILLARS = ("boss", "powerup", "afk", "shield")
 
-QUESTS = {
-    "boss": [("01", "Lee el mapa NY"), ("02", "Marca US30 / NAS100 / oro"), ("03", "Espera la campana 9:30")],
-    "powerup": [("01", "Deposita hasta $10,000"), ("02", "Crédito 400% al instante"), ("03", "Opera con 5× · riesgo 1%")],
-    "afk": [("01", "Modo AFK / PAMM"), ("02", "~15%/mes aprox."), ("03", "Puedes perder capital")],
-    "shield": [("01", "Riesgo ≤ 1% por trade"), ("02", "Calcula el lote exacto"), ("03", "Playbook Vector Games")],
-    "recap": [("01", "¿Respetaste el Shield?"), ("02", "¿Leíste el mapa diario?"), ("03", "Lunes: LVL 9:30 otra vez")],
+HIGHLIGHTS = {
+    "boss": [
+        "Lee el mapa de Nueva York",
+        "US30 · NAS100 · oro en el tablero",
+        "Espera la campana de las 9:30",
+    ],
+    "powerup": [
+        "Depósito hasta $10,000",
+        "Crédito 400% al instante",
+        "Opera con 5× desde el día 1",
+    ],
+    "afk": [
+        "Un gestor opera la cuenta PAMM",
+        "~15%/mes aprox. · sin garantía",
+        "Puedes perder capital",
+    ],
+    "shield": [
+        "Riesgo máximo 1% por trade",
+        "Calcula el lote exacto",
+        "Playbook del Coach Zuri",
+    ],
+    "recap": [
+        "Revisa el mapa de la semana",
+        "¿Respetaste el Escudo 1%?",
+        "Lunes: Nivel 9:30 otra vez",
+    ],
 }
 
 PILLAR_META = {
     "boss": {
-        "badge": "LVL 9:30",
-        "hud": "BOSS FIGHT",
-        "kicker": "APERTURA NY  ·  LEVEL START",
-        "pills": ["US30", "NAS100", "XAU/USD", "9:30 NY"],
+        "badge": "NIVEL 9:30",
+        "kicker": "APERTURA NY",
     },
     "powerup": {
-        "badge": "5× POWER-UP",
-        "hud": "BONUS 400%",
-        "kicker": "CRUCIAL MARKETS  ·  5× CAPITAL",
-        "pills": ["HASTA $10K", "400% CRÉDITO", "5× DESDE DÍA 1"],
+        "badge": "MODO 5×",
+        "kicker": "CUENTA 400%",
     },
     "afk": {
-        "badge": "AFK MODE",
-        "hud": "PAMM AUTO-PLAY",
-        "kicker": "HANDS-FREE  ·  ~15%/MES APROX.",
-        "pills": ["AUTO-PLAY", "~15%/MES", "RIESGO REAL"],
+        "badge": "PILOTO AUTOMÁTICO",
+        "kicker": "PAMM  ·  ~15%/MES APROX.",
     },
     "shield": {
-        "badge": "1% SHIELD",
-        "hud": "LOT CALCULATOR",
-        "kicker": "PROTEGE TU HP  ·  PLAYBOOK",
-        "pills": ["RIESGO ≤1%", "LOTAJE", "VECTOR GAMES"],
+        "badge": "ESCUDO 1%",
+        "kicker": "CALCULADORA DE LOTAJE",
     },
     "recap": {
-        "badge": "SCORE RECAP",
-        "hud": "WEEKEND RAID",
-        "kicker": "CIERRE DE SEMANA  ·  GUILD",
-        "pills": ["MAPA", "SHIELD", "GREMIO"],
+        "badge": "COACH ZURI",
+        "kicker": "PLAYBOOK  ·  VECTOR GAMES",
     },
 }
 
@@ -121,68 +132,65 @@ PILLAR_META = {
 COPY = {
     "boss": [
         {
-            "headline": "El boss de las 9:30 ya está en el mapa",
-            "sub": "US30 · NAS100 · oro · EUR/USD antes de la campana",
+            "headline": "La campana de las 9:30 abre el nivel",
+            "sub": "US30 · NAS100 · oro · EUR/USD en el mapa",
             "tweet": (
-                "⚔️ LVL 9:30 · BOSS FIGHT\n\n"
-                "El mapa de apertura ya está en el tablero.\n"
-                "US30, NAS100, SPX500, oro y EUR/USD.\n\n"
-                "Entra al gremio antes de la campana:\n"
-                f"{SITE_ES}\n"
-                f"{TELEGRAM}"
+                "NIVEL 9:30\n\n"
+                "El mapa de apertura ya está listo.\n"
+                "US30, NAS100, oro y EUR/USD.\n\n"
+                "Léelo antes de entrar:\n"
+                f"{SITE_ES}"
             ),
         },
         {
-            "headline": "Level start: lee el mapa, luego ataca",
+            "headline": "Primero el mapa. Después el click.",
             "sub": "Pre-market NY · niveles · noticias USD",
             "tweet": (
-                "🗺️ BOSS FIGHT 9:30 NY\n\n"
+                "NIVEL 9:30 · APERTURA NY\n\n"
                 "Primero el mapa. Después el click.\n"
-                "Niveles + noticias USD en @mercado930.\n\n"
+                "Niveles y noticias USD en @mercado930.\n\n"
                 f"{SITE_ES}\n"
-                "Disciplina primero. El dinero llega después."
+                "Disciplina primero."
             ),
         },
         {
-            "headline": "La campana de NY es el start del raid",
-            "sub": "No entres a ciegas al primer spike",
+            "headline": "No entres a ciegas al primer spike",
+            "sub": "Espera confirmación en la apertura de NY",
             "tweet": (
-                "🔔 LVL 9:30 cargando…\n\n"
-                "El raid de NY empieza en la campana.\n"
-                "Espera confirmación. Protege el HP.\n\n"
-                f"Mapa: {SITE_ES}\n"
-                f"Guild: {TELEGRAM}"
+                "NIVEL 9:30 cargando.\n\n"
+                "La apertura de NY empieza en la campana.\n"
+                "Espera confirmación. Cuida el 1%.\n\n"
+                f"Mapa: {SITE_ES}"
             ),
         },
         {
-            "headline": "Pre-market: farmea niveles, no FOMO",
+            "headline": "Marca niveles. Deja el FOMO fuera.",
             "sub": "Dow · Nasdaq · S&P · oro · euro",
             "tweet": (
-                "🎯 PRE-MARKET MAP · LVL 9:30\n\n"
-                "Farmea niveles, no FOMO.\n"
+                "PRE-MARKET · NIVEL 9:30\n\n"
+                "Marca niveles. Deja el FOMO fuera.\n"
                 "US30 / NAS100 / oro / EURUSD.\n\n"
                 f"{SITE_ES}\n"
                 f"{TELEGRAM} · Vector Games"
             ),
         },
         {
-            "headline": "Daily quest: mapa listo antes del open",
-            "sub": "Mercado 930 · NY open playbook",
+            "headline": "Mapa listo antes de las 9:30",
+            "sub": "Mercado 930 · playbook de apertura NY",
             "tweet": (
-                "📜 DAILY QUEST · NY OPEN\n\n"
-                "Quest de hoy: mapa antes de 9:30.\n"
-                "Sin mapa, no hay raid limpio.\n\n"
-                f"{SITE_ES}\n"
-                f"Canal: {TELEGRAM}"
+                "NIVEL 9:30 · MAPA DEL DÍA\n\n"
+                "Sin mapa, no hay entrada limpia.\n"
+                "Ábrelo antes de la campana.\n\n"
+                f"{SITE_ES}"
             ),
         },
     ],
     "powerup": [
         {
-            "headline": "5× Power-Up: opera con más capital",
+            "headline": "Modo 5×: opera con más capital",
             "sub": "Cuenta 400% · depósito hasta $10,000",
             "tweet": (
-                "⚡ 5× POWER-UP\n\n"
+                "MODO 5×\n\n"
                 "Cuenta 400%: deposita hasta $10,000 y recibe crédito instantáneo del 400%.\n"
                 "Operas con 5× capital desde el día uno.\n\n"
                 f"{CRUCIAL}\n"
@@ -193,19 +201,19 @@ COPY = {
             "headline": "Bonus 400% = 5× desde el día uno",
             "sub": "Crucial Markets · crédito instantáneo",
             "tweet": (
-                "💎 POWER-UP 5× DESBLOQUEADO\n\n"
+                "MODO 5× DESBLOQUEADO\n\n"
                 "Hasta $10,000 de depósito.\n"
                 "400% de crédito al instante.\n"
-                "5× buying power desde el día 1.\n\n"
+                "5× capital desde el día 1.\n\n"
                 f"{CRUCIAL}\n"
                 "El bonus no elimina el riesgo."
             ),
         },
         {
-            "headline": "Activa el 5× antes del próximo raid",
+            "headline": "Activa el 5× antes de la próxima sesión",
             "sub": "Depósito tope $10k · crédito 400%",
             "tweet": (
-                "🕹️ LOADOUT: 5× POWER-UP\n\n"
+                "MODO 5× · CUENTA 400%\n\n"
                 "Pide la cuenta 400% y entra con 5× capital.\n"
                 "Tope de depósito: $10,000.\n\n"
                 f"{CRUCIAL}\n"
@@ -213,10 +221,10 @@ COPY = {
             ),
         },
         {
-            "headline": "Más HP de cuenta, misma disciplina",
-            "sub": "5× capital · 1% Shield sigue activo",
+            "headline": "Más capital, misma disciplina",
+            "sub": "5× capital · el Escudo 1% sigue activo",
             "tweet": (
-                "🛡️ 5× POWER-UP + 1% SHIELD\n\n"
+                "MODO 5× + ESCUDO 1%\n\n"
                 "Más capital no es permiso para subir el riesgo.\n"
                 "Cuenta 400% + lotaje al 1%.\n\n"
                 f"{CRUCIAL}\n"
@@ -226,44 +234,42 @@ COPY = {
     ],
     "afk": [
         {
-            "headline": "AFK Mode: el gestor opera por ti",
-            "sub": "PAMM · ~15% mensual aprox. · hands-free",
+            "headline": "Piloto automático: el gestor opera por ti",
+            "sub": "PAMM · ~15% mensual aprox. · tú no operas",
             "tweet": (
-                "🕹️ AFK MODE · PAMM\n\n"
-                "~15% mensual aprox., hands-free.\n"
-                "Un gestor opera; tú no.\n"
+                "PILOTO AUTOMÁTICO · PAMM\n\n"
+                "~15% mensual aprox. Un gestor opera; tú no.\n"
                 f"{PAMM_RISK_ES}\n\n"
                 f"{CRUCIAL}"
             ),
         },
         {
-            "headline": "Auto-Play PAMM, con riesgo real",
+            "headline": "PAMM en piloto, con riesgo real",
             "sub": "Sin operar tú · puedes perder capital",
             "tweet": (
-                "⏸️ AUTO-PLAY / PAMM TRADER\n\n"
-                "Modo AFK: un manager opera la cuenta.\n"
+                "PILOTO AUTOMÁTICO\n\n"
+                "Un manager opera la cuenta.\n"
                 "~15%/mes aprox. No hay garantía.\n"
                 "Puedes perder parte o todo el capital.\n\n"
                 f"{CRUCIAL}"
             ),
         },
         {
-            "headline": "Si no puedes raidear, mira el AFK",
-            "sub": "PAMM hands-free · lee el riesgo",
+            "headline": "Si no puedes sentarte al mercado, mira el PAMM",
+            "sub": "Piloto automático · lee el riesgo",
             "tweet": (
-                "🌙 AFK MODE · MERCADO 930\n\n"
-                "PAMM Trader: hands-free, ~15% mensual aprox.\n"
+                "PILOTO AUTOMÁTICO · MERCADO 930\n\n"
+                "PAMM: ~15% mensual aprox.\n"
                 "Resultados no garantizados. Riesgo de pérdida total.\n\n"
-                f"{CRUCIAL}\n"
-                f"{TELEGRAM}"
+                f"{CRUCIAL}"
             ),
         },
         {
-            "headline": "Hands-free no significa risk-free",
-            "sub": "PAMM · disclaimer limpio · ~15% aprox.",
+            "headline": "Piloto automático no significa riesgo cero",
+            "sub": "PAMM · aviso claro · ~15% aprox.",
             "tweet": (
-                "📜 AFK PLAYBOOK\n\n"
-                "PAMM ≈ auto-play. ~15%/mes aprox.\n"
+                "PILOTO AUTOMÁTICO\n\n"
+                "PAMM ≈ un gestor al mando. ~15%/mes aprox.\n"
                 "El pasado no garantiza el futuro.\n"
                 "Puedes perder capital.\n\n"
                 f"{CRUCIAL}"
@@ -272,21 +278,21 @@ COPY = {
     ],
     "shield": [
         {
-            "headline": "1% Shield: protege el HP de la cuenta",
+            "headline": "Escudo 1%: protege la cuenta",
             "sub": "Calculadora de lotaje + playbook VG",
             "tweet": (
-                "🛡️ 1% SHIELD\n\n"
-                "Arriesga ≤1% por trade. Calcula el lote antes del click.\n"
+                "ESCUDO 1%\n\n"
+                "Arriesga máximo 1% por trade. Calcula el lote antes del click.\n"
                 "Playbook: Vector Games / Coach Zuri.\n\n"
                 f"Calc: {CALC_ES}\n"
-                f"Gremio: {WHOP}"
+                f"{WHOP}"
             ),
         },
         {
-            "headline": "Sin Shield, el raid te borra la cuenta",
+            "headline": "Sin el 1%, un mal trade se come la cuenta",
             "sub": "Lotaje exacto · riesgo 1% · NAS100/US30",
             "tweet": (
-                "❤️ HP CHECK · 1% SHIELD\n\n"
+                "ESCUDO 1%\n\n"
                 "Balance + stop = lote exacto.\n"
                 "Si el riesgo pasa de 1%, no entras.\n\n"
                 f"{CALC_ES}\n"
@@ -294,23 +300,23 @@ COPY = {
             ),
         },
         {
-            "headline": "El gremio farmea disciplina, no lotes locos",
-            "sub": "Vector Games · Coach Zuri · 1% rule",
+            "headline": "El playbook pide disciplina, no lotes locos",
+            "sub": "Vector Games · Coach Zuri · regla del 1%",
             "tweet": (
-                "🏰 THE GUILD · VECTOR GAMES\n\n"
-                "Playbook del Coach Zuri + 1% Shield.\n"
-                "Indicadores no borran el riesgo.\n\n"
+                "PLAYBOOK DEL COACH ZURI\n\n"
+                "Vector Games + Escudo 1%.\n"
+                "Los indicadores no borran el riesgo.\n\n"
                 f"{WHOP}\n"
                 f"Calc: {CALC_ES}"
             ),
         },
         {
-            "headline": "Calcula el lote como si fuera armadura",
-            "sub": "1% Shield · calculadora gratis",
+            "headline": "Calcula el lote antes de cada entrada",
+            "sub": "Escudo 1% · calculadora gratis",
             "tweet": (
-                "⚔️ EQUIP: 1% SHIELD\n\n"
-                "La calculadora de lotaje es tu armadura.\n"
-                "Úsala antes de cada raid de NY.\n\n"
+                "ESCUDO 1%\n\n"
+                "La calculadora de lotaje va antes del click.\n"
+                "Úsala en cada apertura de NY.\n\n"
                 f"{CALC_ES}\n"
                 f"{SITE_ES}"
             ),
@@ -318,44 +324,43 @@ COPY = {
     ],
     "recap": [
         {
-            "headline": "Weekend recap: score de la semana",
-            "sub": "Mapa · Shield · gremio Vector Games",
+            "headline": "Cierre de semana: el score ya está",
+            "sub": "Mapa · Escudo 1% · Vector Games",
             "tweet": (
-                "🏆 WEEKEND SCORE RECAP\n\n"
-                "La semana cerró. Revisa mapa, 1% Shield y el playbook.\n\n"
+                "RECAP DEL FINDE\n\n"
+                "La semana cerró. Revisa mapa, Escudo 1% y el playbook.\n\n"
                 f"{SITE_ES}\n"
-                f"YouTube: {YOUTUBE}\n"
-                f"{TELEGRAM}"
+                f"YouTube: {YOUTUBE}"
             ),
         },
         {
-            "headline": "Guarda el loot: disciplina > PnL",
+            "headline": "Disciplina > PnL. Guarda eso.",
             "sub": "Cierre de semana · Mercado 930",
             "tweet": (
-                "📦 WEEKEND LOOT CHECK\n\n"
-                "¿Respetaste el 1% Shield?\n"
-                "¿Leíste el mapa antes de 9:30?\n\n"
+                "CHECK DEL FINDE\n\n"
+                "¿Respetaste el Escudo 1%?\n"
+                "¿Leíste el mapa antes de las 9:30?\n\n"
                 f"{SITE_ES}\n"
                 f"{TELEGRAM} · Vector Games"
             ),
         },
         {
-            "headline": "El gremio se reúne el fin de semana",
+            "headline": "Fin de semana: playbook del Coach Zuri",
             "sub": "Coach Zuri · Vector Games · recap",
             "tweet": (
-                "🏰 GUILD HALL · WEEKEND\n\n"
-                "Repasa el playbook del Coach Zuri.\n"
-                "La próxima LVL 9:30 llega el lunes.\n\n"
+                "PLAYBOOK DEL COACH ZURI\n\n"
+                "Repasa el video y el playbook.\n"
+                "El próximo Nivel 9:30 llega el lunes.\n\n"
                 f"{YOUTUBE}\n"
                 f"{WHOP}"
             ),
         },
         {
-            "headline": "Scoreboard: mapa, shield, power-up",
+            "headline": "Scoreboard: mapa, escudo, modo 5×",
             "sub": "Recap semanal · sin humo",
             "tweet": (
-                "📊 SCOREBOARD SEMANAL\n\n"
-                "Mapa NY · 1% Shield · 5× Power-Up · AFK Mode.\n"
+                "SCOREBOARD SEMANAL\n\n"
+                "Mapa NY · Escudo 1% · Modo 5× · Piloto automático.\n"
                 "Educativo. El riesgo sigue ahí.\n\n"
                 f"{SITE_ES}\n"
                 f"{CRUCIAL}"
@@ -399,12 +404,28 @@ def pick_pillar(now: dt.datetime, slot: str) -> str:
     week = now.isocalendar().week
     day = now.weekday()
     slot_i = {"morning": 0, "midday": 1, "evening": 2}.get(slot, 0)
-    # Morning stays on the daily boss fight; other slots rotate the remaining pillars
-    # plus a weekly boss remix so every pillar still appears.
+    # Morning stays on the NY open; other slots rotate the remaining pillars
+    # plus a weekly Nivel 9:30 remix so every pillar still appears.
     if slot == "morning":
         return "boss"
     pool = ("powerup", "afk", "shield", "boss")
     return pool[(week + day + slot_i) % len(pool)]
+
+
+def public_copy_blobs() -> list[str]:
+    """All user-facing X strings, for tests and copy QA."""
+    blobs: list[str] = ["MERCADO 930 · VECTOR GAMES", TELEGRAM]
+    for pillar, variants in COPY.items():
+        meta = PILLAR_META[pillar]
+        blobs.extend([meta["badge"], meta["kicker"]])
+        blobs.extend(HIGHLIGHTS[pillar])
+        for item in variants:
+            blobs.extend([item["headline"], item["sub"], item["tweet"]])
+    return blobs
+
+
+def banned_copy_hits(text: str) -> list[str]:
+    return [m.group(0) for m in BANNED_COPY_RE.finditer(text or "")]
 
 
 def pick_copy(now: dt.datetime, slot: str, pillar: str | None = None) -> dict:
@@ -420,11 +441,8 @@ def pick_copy(now: dt.datetime, slot: str, pillar: str | None = None) -> dict:
     item["slot"] = slot
     meta = PILLAR_META[pillar]
     item["badge"] = meta["badge"]
-    item["hud"] = meta["hud"]
     item["kicker"] = meta["kicker"]
-    item["pills"] = list(meta["pills"])
-    item["xp"] = 38 + (week * 7 + day + slot_i * 11) % 55
-    item["level"] = 9 if pillar == "boss" else 1 + (week + day) % 12
+    item["highlights"] = list(HIGHLIGHTS[pillar])
     text = item["tweet"].strip()
     if tweet_length(text) > 280:
         raise ValueError(f"tweet exceeds 280 chars ({tweet_length(text)}): {pillar} v{idx}")
@@ -460,10 +478,8 @@ def _paste_logo(base: Image.Image, xy: tuple[int, int], size: int) -> None:
 
 
 def render_card(copy: dict, now: dt.datetime, out_path: Path) -> Path:
-    """Render a 1200×675 rounded strategy-game HUD card."""
-    rng = random.Random(now.toordinal() * 10 + SLOTS.index(copy["slot"]))
+    """Render a 1200×675 rounded Art Deco card with a clean game-desk hierarchy."""
     canvas = Image.new("RGB", (W, H), NAVY)
-    # parchment playfield with grain
     field = Image.new("RGB", (W, H), PARCHMENT)
     noise = Image.effect_noise((W, H), 16).convert("L")
     field = Image.blend(field, Image.merge("RGB", (noise, noise, noise)), 0.04)
@@ -473,100 +489,53 @@ def render_card(copy: dict, now: dt.datetime, out_path: Path) -> Path:
 
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(overlay)
-
-    # outer gold hairline
     d.rounded_rectangle([18, 18, W - 19, H - 19], radius=RADIUS_CARD, outline=GOLD, width=3)
     d.rounded_rectangle([28, 28, W - 29, H - 29], radius=RADIUS_CARD - 6, outline=GOLD_DARK, width=1)
-
-    # top HUD bar
-    d.rounded_rectangle([40, 40, W - 41, 118], radius=RADIUS_BADGE, fill=NAVY)
-    d.rounded_rectangle([40, 40, W - 41, 118], radius=RADIUS_BADGE, outline=GOLD, width=2)
+    d.rounded_rectangle([44, 42, W - 45, 128], radius=RADIUS_BADGE, fill=NAVY)
+    d.rounded_rectangle([44, 42, W - 45, 128], radius=RADIUS_BADGE, outline=GOLD, width=2)
 
     canvas = Image.alpha_composite(canvas.convert("RGBA"), overlay).convert("RGB")
-    _paste_logo(canvas, (54, 52), 54)
+    _paste_logo(canvas, (60, 56), 58)
     draw = ImageDraw.Draw(canvas)
 
-    draw.text((122, 58), "MERCADO 930", font=font("display", 28, 800), fill=IVORY)
-    draw.text((122, 90), "VECTOR GAMES  ·  STRATEGY DESK", font=font("sansb", 13), fill=GOLD_BRIGHT)
+    draw.text((134, 62), "MERCADO 930 · VECTOR GAMES", font=font("display", 28, 800), fill=IVORY)
+    draw.text((134, 96), copy.get("kicker") or "APERTURA NY", font=font("sansb", 15), fill=GOLD_BRIGHT)
 
-    # LVL badge
     badge = copy["badge"]
-    bf = font("sansb", 16)
-    bw = int(draw.textlength(badge, font=bf) + 28)
-    bx1 = W - 56 - bw
-    draw.rounded_rectangle([bx1, 58, W - 56, 100], radius=16, fill=TERRACOTTA)
-    draw.text((bx1 + bw / 2, 79), badge, font=bf, fill=IVORY, anchor="mm")
+    bf = font("sansb", 18)
+    bw = int(draw.textlength(badge, font=bf) + 36)
+    bx1 = W - 64 - bw
+    draw.rounded_rectangle([bx1, 64, W - 64, 108], radius=22, fill=TERRACOTTA)
+    draw.text((bx1 + bw / 2, 86), badge, font=bf, fill=IVORY, anchor="mm")
 
-    # HUD chips + XP bar
-    hud = copy["hud"]
-    draw.rounded_rectangle([48, 136, 250, 176], radius=14, fill=EMERALD)
-    draw.text((149, 156), hud, font=font("sansb", 14), fill=GOLD_BRIGHT, anchor="mm")
-
-    xp = int(copy["xp"])
-    bar_x0, bar_x1, bar_y0, bar_y1 = 268, 860, 146, 166
-    draw.rounded_rectangle([bar_x0, bar_y0, bar_x1, bar_y1], radius=10, fill=PARCHMENT_DEEP)
-    fill_x = bar_x0 + int((bar_x1 - bar_x0) * xp / 100)
-    draw.rounded_rectangle([bar_x0, bar_y0, max(bar_x0 + 16, fill_x), bar_y1], radius=10, fill=GOLD)
-    draw.text((872, 156), f"XP {xp}%", font=font("mono", 14), fill=NAVY, anchor="lm")
-
-    hp_label = "HP 1% SHIELD"
-    draw.rounded_rectangle([1000, 136, 1152, 176], radius=14, fill=NAVY_SOFT)
-    draw.text((1076, 156), hp_label, font=font("sansb", 12), fill=GOLD_BRIGHT, anchor="mm")
-
-    # kicker + headline
-    draw.text((56, 200), copy["kicker"], font=font("sansb", 15), fill=GOLD_DARK)
-    headline_font = font("display", 46, 800)
+    headline_font = font("display", 52, 800)
     lines = _wrap(draw, copy["headline"], headline_font, 1088)
     if len(lines) > 2:
-        headline_font = font("display", 38, 800)
+        headline_font = font("display", 42, 800)
         lines = _wrap(draw, copy["headline"], headline_font, 1088)
-    y = 228
-    for line in lines[:3]:
+    y = 160
+    for line in lines[:2]:
         draw.text((56, y), line, font=headline_font, fill=NAVY)
-        y += 54 if headline_font.size >= 44 else 46
+        y += 62 if headline_font.size >= 50 else 50
 
-    draw.text((56, y + 6), copy["sub"], font=font("text", 24, 560), fill=TAUPE)
+    draw.text((56, y + 8), copy["sub"], font=font("text", 26, 560), fill=TAUPE)
 
-    # quest board fills the playfield so the card reads as a strategy HUD
-    qy0 = min(max(y + 44, 348), 368)
-    qy1 = qy0 + 108
-    draw.rounded_rectangle([48, qy0, W - 49, qy1], radius=18, fill=IVORY, outline=GOLD, width=2)
-    draw.text((68, qy0 + 10), "QUEST LOG", font=font("sansb", 13), fill=GOLD_DARK)
-    quests = QUESTS.get(copy["pillar"], QUESTS["boss"])
-    for i, (num, label) in enumerate(quests):
-        qx = 68 + i * 370
-        draw.rounded_rectangle([qx, qy0 + 36, qx + 52, qy0 + 84], radius=12, fill=NAVY)
-        draw.text((qx + 26, qy0 + 60), num, font=font("sansb", 16), fill=GOLD_BRIGHT, anchor="mm")
-        draw.text((qx + 64, qy0 + 60), label, font=font("sansb", 16), fill=NAVY, anchor="lm")
+    highlights = list(copy.get("highlights") or HIGHLIGHTS.get(copy["pillar"], HIGHLIGHTS["boss"]))[:3]
+    box_top = 300
+    box_bot = 536
+    draw.rounded_rectangle([48, box_top, W - 49, box_bot], radius=22, fill=IVORY, outline=GOLD, width=2)
+    row_h = (box_bot - box_top - 28) / max(1, len(highlights))
+    for i, label in enumerate(highlights):
+        ry = box_top + 18 + i * row_h
+        cy = ry + row_h / 2 - 4
+        draw.ellipse([72, cy - 16, 104, cy + 16], fill=NAVY)
+        draw.text((88, cy), str(i + 1), font=font("sansb", 18), fill=GOLD_BRIGHT, anchor="mm")
+        draw.text((124, cy), label, font=font("sansb", 28), fill=NAVY, anchor="lm")
 
-    # stat pills sit fully below the quest board
-    py = qy1 + 14
-    px = 56
-    for pill in copy["pills"]:
-        pf = font("sansb", 15)
-        pw = int(draw.textlength(pill, font=pf) + 28)
-        draw.rounded_rectangle([px, py, px + pw, py + 38], radius=19, fill=IVORY, outline=GOLD, width=2)
-        draw.text((px + pw / 2, py + 19), pill, font=pf, fill=NAVY, anchor="mm")
-        px += pw + 12
-
-    # decorative diamonds
-    for i in range(5):
-        cx = 980 + i * 28
-        cy = 518
-        r = 5
-        col = GOLD if i <= (now.weekday() % 5) else PARCHMENT_DEEP
-        draw.polygon([(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)], fill=col)
-
-    # footer
-    draw.rounded_rectangle([40, 560, W - 41, 636], radius=16, fill=NAVY)
-    draw.text((60, 598), f"{TELEGRAM}   ·   Mercado 930", font=font("sansb", 18), fill=IVORY, anchor="lm")
-    stamp = now.strftime("%a %d %b").upper()
-    draw.text((W - 60, 598), stamp, font=font("sansb", 16), fill=GOLD_BRIGHT, anchor="rm")
-
-    # tiny sparkle so cards don't look cloned
-    for _ in range(8):
-        sx, sy = rng.randint(60, W - 60), rng.randint(190, 480)
-        draw.ellipse([sx, sy, sx + 2, sy + 2], fill=GOLD)
+    draw.rounded_rectangle([44, 564, W - 45, 636], radius=16, fill=NAVY)
+    draw.text((64, 600), TELEGRAM, font=font("sansb", 20), fill=IVORY, anchor="lm")
+    stamp = now.strftime("%d %b %Y").upper()
+    draw.text((W - 64, 600), stamp, font=font("sansb", 18), fill=GOLD_BRIGHT, anchor="rm")
 
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -645,6 +614,8 @@ def save_dry_run(copy: dict, png_path: Path, now: dt.datetime, out_dir: Path) ->
         "pillar": copy["pillar"],
         "variant": copy["variant"],
         "headline": copy["headline"],
+        "badge": copy["badge"],
+        "highlights": copy.get("highlights") or [],
         "tweet_length": tweet_length(copy["tweet"]),
         "png": str(png_dest),
         "txt": str(txt_dest),
@@ -723,7 +694,6 @@ def main(argv: list[str] | None = None) -> int:
     tweet_id = ((result.get("data") or {}).get("id")) or ""
     log(f"posted tweet {tweet_id} slot={slot} pillar={copy['pillar']}")
     print(json.dumps(result, ensure_ascii=False))
-    # keep a local copy of what went live
     save_dry_run(copy, work_png, now, out_dir)
     return 0
 

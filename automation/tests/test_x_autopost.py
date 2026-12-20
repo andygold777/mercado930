@@ -66,6 +66,44 @@ class CopyRotationTests(unittest.TestCase):
         self.assertIn("400%", power["tweet"] + power["headline"] + power["sub"])
         self.assertIn("dashboard.crucialmarkets.com/r/401491", power["tweet"])
 
+    def test_copy_and_card_data_have_no_rpg_guild_terms(self):
+        banned = ("gremio", "guild", "quest log", "weekend raid")
+        for blob in xp.public_copy_blobs():
+            lower = blob.lower()
+            for term in banned:
+                self.assertNotIn(term, lower, f"{term!r} found in: {blob}")
+            self.assertEqual(xp.banned_copy_hits(blob), [])
+        now = dt.datetime(2026, 12, 21, 8, 45, tzinfo=ET)
+        for slot in xp.SLOTS:
+            copy = xp.pick_copy(now, slot if slot != "weekend" else "weekend")
+            packed = " ".join([
+                copy["tweet"], copy["headline"], copy["sub"], copy["badge"],
+                copy.get("kicker") or "", " ".join(copy.get("highlights") or []),
+            ])
+            self.assertEqual(xp.banned_copy_hits(packed), [], packed)
+            self.assertTrue(copy["badge"])
+            self.assertGreaterEqual(len(copy["highlights"]), 2)
+
+    def test_real_links_rotate_by_pillar(self):
+        now = dt.datetime(2026, 12, 23, 18, 30, tzinfo=ET)
+        links = {
+            "boss": "https://andygold777.github.io/mercado930/es/",
+            "powerup": "https://dashboard.crucialmarkets.com/r/401491",
+            "afk": "https://dashboard.crucialmarkets.com/r/401491",
+            "shield": "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera",
+            "recap": "https://youtube.com/@vectorgames_",
+        }
+        # Every pillar's variant pool must include its natural CTA at least once.
+        for pillar, url in links.items():
+            blob = "\n".join(item["tweet"] for item in xp.COPY[pillar])
+            self.assertIn(url, blob, pillar)
+        shield_blob = "\n".join(item["tweet"] for item in xp.COPY["shield"])
+        self.assertTrue(
+            "calculadora.html" in shield_blob or "whop.com" in shield_blob
+        )
+        recap = xp.pick_copy(now, "weekend", pillar="recap")
+        self.assertTrue(recap["tweet"])
+
 
 class ScheduleTests(unittest.TestCase):
     def test_morning_window(self):

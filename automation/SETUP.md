@@ -14,7 +14,7 @@ El sitio (`site/`), la verificación de Google Search Console y el brief de Tele
 | Lun–Vie | **1:30 PM** | X · slot `midday` |
 | Lun–Vie | **6:30 PM** | X · slot `evening` |
 | Sábado | **11:00 AM** | X · slot `weekend` · Score Recap |
-| Lun / Mié / Vie | **11:00 AM** | Short vertical (clip del Coach Zuri o faceless) |
+| Lun / Mié / Vie | **11:00 AM** | Short vertical (clip del Coach Zuri o recap del video del día) |
 
 Los workflows disparan en UTC con pareja EDT/EST. El script solo publica cuando el reloj de `America/New_York` cae en la ventana. Así no se duplica el post al cambiar el horario de verano.
 
@@ -42,6 +42,7 @@ La app necesita permiso de **lectura y escritura**. Si faltan estos secretos, el
 | `YT_CLIENT_ID` | OAuth client ID de Google |
 | `YT_CLIENT_SECRET` | OAuth client secret |
 | `YT_REFRESH_TOKEN` | Refresh token con scope `youtube.upload` |
+| `YT_COOKIES_TXT` | Cookies Netscape de YouTube (opcional). Ayuda a `yt-dlp` cuando YouTube pide login anti-bot. Si falta, el motor arma el Short con el RSS, el título y la miniatura reales del último video. |
 
 Si faltan, el Short igual se genera y queda en el artifact.
 
@@ -70,7 +71,7 @@ Local:
 pip install -r automation/requirements.txt
 sudo apt-get install -y ffmpeg   # solo para Shorts
 python3 automation/x_autopost.py --dry-run --slot morning
-python3 automation/shorts_engine.py --mode faceless --dry-run --lang es
+python3 automation/shorts_engine.py --mode auto --dry-run --lang es
 python3 -m unittest discover -s automation/tests -v
 ```
 
@@ -78,11 +79,12 @@ python3 -m unittest discover -s automation/tests -v
 
 ## Voz de marca
 
-- Apertura NY 9:30 = **LVL 9:30 / Boss Fight**
-- Cuenta 400% = **5× Power-Up**
-- PAMM = **AFK Mode** (~15% mensual aprox., siempre con aviso de riesgo)
-- Calculadora = **1% Shield**
-- Vector Games / Coach Zuri = **el Gremio / Playbook**
+- Apertura NY 9:30 = **Nivel 9:30**
+- Cuenta 400% = **Modo 5×**
+- PAMM = **Piloto automático** (~15% mensual aprox., siempre con aviso de riesgo)
+- Calculadora = **Escudo 1%**
+- Vector Games / Coach Zuri = **Playbook del Coach Zuri**
+- Voz de Shorts = **masculina** (`es-MX-JorgeNeural` / `en-US-AndrewNeural`)
 
 Enlaces fijos: [sitio ES](https://andygold777.github.io/mercado930/es/) · [sitio EN](https://andygold777.github.io/mercado930/) · `@mercado930` · [YouTube](https://youtube.com/@vectorgames_) · [Crucial](https://dashboard.crucialmarkets.com/r/401491) · [Whop](https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera)
 
