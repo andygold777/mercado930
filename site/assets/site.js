@@ -123,9 +123,82 @@
     }
   }
 
+  function sessionState(now) {
+    var p = nyParts(now);
+    var wd = WEEKDAY[p.weekday];
+    var minutes = (+p.hour) * 60 + (+p.minute);
+    if (wd === 0 || wd === 6) return "closed";
+    if (minutes < 9 * 60 + 30) return "pre";
+    if (minutes < 16 * 60) return "open";
+    return "closed";
+  }
+
+  function fillSessionBadge() {
+    var nodes = document.querySelectorAll("[data-ny-session]");
+    if (!nodes.length) return;
+    var es = document.documentElement.lang === "es";
+    var state = sessionState(new Date());
+    var labels = es ? {
+      pre: "PRE-MARKET NY",
+      open: "SESIÓN NY ABIERTA",
+      closed: "CIERRE NY"
+    } : {
+      pre: "PRE-MARKET NY",
+      open: "NY SESSION OPEN",
+      closed: "NY CLOSE"
+    };
+    nodes.forEach(function (el) {
+      el.setAttribute("data-state", state);
+      el.textContent = labels[state];
+    });
+  }
+
+  function initReveal() {
+    var nodes = document.querySelectorAll(".reveal");
+    if (!nodes.length) return;
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce || !("IntersectionObserver" in window)) {
+      nodes.forEach(function (el) { el.classList.add("is-in"); });
+      return;
+    }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-in");
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12, rootMargin: "0px 0px -8% 0px" });
+    nodes.forEach(function (el) { io.observe(el); });
+  }
+
+  function initDiscipline() {
+    var root = document.querySelector("[data-discipline]");
+    if (!root) return;
+    var boxes = root.querySelectorAll("input[type='checkbox']");
+    var seal = root.querySelector("[data-seal]");
+    function sync() {
+      var ready = boxes.length > 0 && Array.prototype.every.call(boxes, function (box) { return box.checked; });
+      if (seal) {
+        seal.classList.toggle("is-ready", ready);
+        seal.setAttribute("aria-live", "polite");
+        var wait = seal.querySelector(".seal-wait");
+        if (wait) wait.hidden = ready;
+      }
+    }
+    boxes.forEach(function (box) { box.addEventListener("change", sync); });
+    sync();
+  }
+
   fillDatePill();
   tickCountdown();
+  fillSessionBadge();
+  initReveal();
+  initDiscipline();
   if (document.getElementById("bell-countdown")) {
     setInterval(tickCountdown, 1000);
+  }
+  if (document.querySelector("[data-ny-session]")) {
+    setInterval(fillSessionBadge, 30000);
   }
 })();
