@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Calculadora de Lotaje y Riesgo para US30, NAS100, SPX500, Oro y Forex (Gratis)</title>
   <meta name="description" content="Calculadora gratis de tamaño de lote y riesgo para US30, NAS100, SPX500, XAU/USD, EUR/USD, GBP/USD y USD/JPY.">
-  <meta name="theme-color" content="#142230">
+  <meta name="theme-color" content="#0E1A26">
   <link rel="canonical" href="https://andygold777.github.io/mercado930/es/calculadora.html">
   <link rel="alternate" hreflang="en" href="https://andygold777.github.io/mercado930/calculator.html">
   <link rel="alternate" hreflang="es" href="https://andygold777.github.io/mercado930/es/calculadora.html">
@@ -21,6 +21,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Cormorant+SC:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600;1,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../assets/styles.css">
+  <script>document.documentElement.classList.add("js");</script>
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -102,6 +103,29 @@
 </script>
 </head>
 <body>
+  <div class="bourse-ticker" role="region" aria-label="Cinta de la bolsa">
+    <div class="ticker-status" data-ny-session data-state="pre">PRE-MARKET NY</div>
+    <div class="ticker-viewport">
+      <div class="ticker-track">
+        <div class="ticker-seq">
+          <span>US30</span><span class="dot">·</span>
+          <span>NAS100</span><span class="dot">·</span>
+          <span>SPX500</span><span class="dot">·</span>
+          <span>XAU/USD</span><span class="dot">·</span>
+          <span>EUR/USD</span><span class="dot">·</span>
+          <span class="ticker-motto">Disciplina primero. El dinero llega después.</span><span class="dot">·</span>
+        </div>
+        <div class="ticker-seq" aria-hidden="true">
+          <span>US30</span><span class="dot">·</span>
+          <span>NAS100</span><span class="dot">·</span>
+          <span>SPX500</span><span class="dot">·</span>
+          <span>XAU/USD</span><span class="dot">·</span>
+          <span>EUR/USD</span><span class="dot">·</span>
+          <span class="ticker-motto">Disciplina primero. El dinero llega después.</span><span class="dot">·</span>
+        </div>
+      </div>
+    </div>
+  </div>
   <header class="site">
     <div class="mast-rule" aria-hidden="true"></div>
     <div class="wrap nav">
@@ -122,20 +146,22 @@
     </div>
   </header>
   <main>
-    <div class="wrap">
-      <nav class="crumb muted" aria-label="Ruta"><a href="index.html">Inicio</a> › Calculadora de Lotaje</nav>
-      <section class="article-hero">
-        <div class="chapter"><span class="roman">I</span><span class="kicker">Herramienta gratis · mesa de riesgo</span></div>
-        <h1>Calculadora de <em class="accent">lotaje y riesgo</em></h1>
-        <p class="lead">Calcula cuánto arriesgas y qué lotaje usar en US30, NAS100, SPX500, oro y forex antes de abrir el trade.</p>
-      </section>
-
+    <section class="page-hero">
+      <div class="wrap page-hero-grid">
+        <div>
+          <nav class="crumb" aria-label="Ruta"><a href="index.html">Inicio</a> › Calculadora de Lotaje</nav>
+          <div class="chapter"><span class="roman">I</span><span class="kicker">Herramienta gratis · mesa de riesgo</span></div>
+          <h1>Calculadora de <em class="accent">lotaje y riesgo</em></h1>
+          <p class="lead">Calcula cuánto arriesgas y qué lotaje usar en US30, NAS100, SPX500, oro y forex antes de abrir el trade.</p>
+        </div>
+        <figure class="chart-frame">
+          <img src="../assets/french-vintage-trades.jpg" alt="Plano Art Deco de trades de Mercado 930" width="1152" height="864">
+        </figure>
+      </div>
+    </section>
+    <div class="wrap article-body">
       <div class="instrument">
         <form class="frame" id="calc-form" novalidate>
-          <svg class="flourish tl" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 58C6 24 24 6 58 6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="10" r="2" fill="currentColor"/><path d="M10 10h12M10 10v12" stroke="currentColor" stroke-width="1"/></svg>
-          <svg class="flourish tr" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 58C6 24 24 6 58 6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="10" r="2" fill="currentColor"/><path d="M10 10h12M10 10v12" stroke="currentColor" stroke-width="1"/></svg>
-          <svg class="flourish bl" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 58C6 24 24 6 58 6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="10" r="2" fill="currentColor"/><path d="M10 10h12M10 10v12" stroke="currentColor" stroke-width="1"/></svg>
-          <svg class="flourish br" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 58C6 24 24 6 58 6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="10" r="2" fill="currentColor"/><path d="M10 10h12M10 10v12" stroke="currentColor" stroke-width="1"/></svg>
           <div class="frame-pad">
             <span class="kicker">Instrumento</span>
             <div class="pills" role="group" aria-label="Instrumento">
@@ -219,9 +245,27 @@
         </section>
       </div>
 
-      <div class="rule-ornament" aria-hidden="true">
-        <svg class="compass" viewBox="0 0 32 32"><circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="1"/><path d="M16 3.5 18.2 16 16 28.5 13.8 16Z" fill="currentColor"/><path d="M3.5 16 16 13.8 28.5 16 16 18.2Z" fill="currentColor" opacity=".7"/></svg>
+      <div class="discipline" data-discipline>
+        <div class="frame">
+          <div class="frame-pad">
+            <span class="kicker">Checklist de Disciplina Pre-Trade</span>
+            <h3>Cuatro sellos antes de ejecutar</h3>
+            <ul class="check-list">
+              <li><label><input type="checkbox"> ¿Revisé carpeta roja USD?</label></li>
+              <li><label><input type="checkbox"> ¿Stop loss definido antes de entrar?</label></li>
+              <li><label><input type="checkbox"> ¿Riesgo ≤ 1–2%?</label></li>
+              <li><label><input type="checkbox"> ¿Nivel clave de apertura confirmado?</label></li>
+            </ul>
+          </div>
+        </div>
+        <div class="exec-seal" data-seal>
+          <div class="seal-ring" aria-hidden="true">930</div>
+          <strong>LISTO PARA EJECUTAR</strong>
+          <p class="seal-wait">Marca los cuatro puntos para encender el sello.</p>
+        </div>
       </div>
+
+      <div class="rule-ornament" aria-hidden="true"></div>
 
       <section>
         <div class="chapter"><span class="roman">II</span><span class="kicker">Preguntas frecuentes</span></div>
@@ -235,22 +279,34 @@
   </main>
   <footer class="site">
     <div class="wrap">
-      <div class="colophon-brand">
-        <img src="../assets/logo.jpg" alt="" width="46" height="46">
+      <div class="colophon-grid">
         <div>
-          <strong>Mercado 930</strong>
-          <div class="footer-motto">Disciplina primero. El dinero llega después.</div>
+          <div class="colophon-brand">
+            <img src="../assets/logo.jpg" alt="" width="64" height="64" loading="lazy">
+            <div>
+              <strong>Mercado 930</strong>
+              <div class="footer-motto">Disciplina primero. El dinero llega después.</div>
+            </div>
+          </div>
+          <p class="footer-kicker">Colofón editorial · Niveles · Disciplina · NY</p>
         </div>
-      </div>
-      <div class="cols">
-        <div>Colofón editorial · Niveles · Disciplina · NY</div>
-        <nav aria-label="Explora">
-          <a href="index.html">Inicio</a>
-          <a href="resena-vector-games.html">Vector Games</a>
-          <a href="resena-crucial-markets.html">Crucial Markets</a>
-          <a href="calculadora.html">Calculadora</a>
-          <a href="https://t.me/mercado930" data-link="telegram">Telegram @mercado930</a>
-        </nav>
+        <div>
+          <div class="footer-kicker">Explora</div>
+          <nav aria-label="Explora">
+            <a href="index.html">Inicio</a>
+            <a href="resena-vector-games.html">Vector Games</a>
+            <a href="resena-crucial-markets.html">Crucial Markets</a>
+            <a href="calculadora.html">Calculadora</a>
+            <a href="https://t.me/mercado930" data-link="telegram">Telegram @mercado930</a>
+          </nav>
+        </div>
+        <div>
+          <div class="footer-kicker">Idioma</div>
+          <span class="lang" aria-label="Idioma">
+            <a href="../calculator.html" hreflang="en" lang="en">EN</a>
+            <a href="calculadora.html" hreflang="es" lang="es" aria-current="true">ES</a>
+          </span>
+        </div>
       </div>
       <div class="disclaimer">
         <p><strong>Aviso de afiliado (FTC):</strong> Algunos enlaces de este sitio son enlaces de afiliado. Si te registras o compras a través de ellos, Mercado 930 puede ganar una comisión sin costo extra para ti. Este es un sitio independiente; no es el sitio oficial de Vector Games ni de Crucial Markets.</p>
