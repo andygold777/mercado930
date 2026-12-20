@@ -85,7 +85,9 @@ OUTRO_PAD_S = 0.40
 VO_FADE_IN_S = 0.025
 VO_FADE_OUT_S = 0.035
 FOOTER_SIZE = 42
-FOOTER_Y = 1730
+FOOTER_Y = 1768
+OUTRO_VOICE_MAX_S = 7.5
+OUTRO_MAX_TEMPO = 1.0
 MUSIC_BELOW_VOICE_DB = 20.5
 YT_TOKEN_URL = "https://oauth2.googleapis.com/token"
 YT_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
@@ -415,7 +417,17 @@ def _draw_centered_runs(draw, runs, y, size, max_w=VW - 120, stroke=8):
 
 def _draw_footer(draw, lang: str, y: int = FOOTER_Y, size: int = FOOTER_SIZE, fill=(255, 255, 255), stroke: int = 5) -> None:
     ff = brand_font(size)
-    draw.text((VW / 2, y), footer_text(lang), font=ff, fill=fill, anchor="ma",
+    text = footer_text(lang)
+    bb = draw.textbbox((VW / 2, y), text, font=ff, anchor="mm", stroke_width=stroke)
+    pad_x, pad_y = 34, 16
+    draw.rounded_rectangle(
+        [bb[0] - pad_x, bb[1] - pad_y, bb[2] + pad_x, bb[3] + pad_y],
+        radius=24,
+        fill=(0, 0, 0, 220),
+        outline=(255, 255, 255, 70),
+        width=2,
+    )
+    draw.text((VW / 2, y), text, font=ff, fill=fill, anchor="mm",
               stroke_width=stroke, stroke_fill=(0, 0, 0))
 
 
@@ -498,23 +510,22 @@ def _outro_static_overlay(outro: dict, lang: str) -> Image.Image:
     cp = outro["catchphrase"] if isinstance(outro["catchphrase"], list) else [outro["catchphrase"]]
     size = 70
     lh = int(size * 1.3)
-    y = 1150
+    y = 1088
     for i, line in enumerate(cp):
         _draw_centered_runs(d, [{"t": line}], y + i * lh, size, stroke=7)
-    yb = y + len(cp) * lh + 44
+    yb = y + len(cp) * lh + 36
     cta = outro["cta"]
     f = _fit_font(d, cta, 104, VW - 260, 0)
     bb = d.textbbox((0, 0), cta, font=f)
     th = bb[3] - bb[1]
     pad_y = 40
     y1 = yb + th + 2 * pad_y
-    ys = y1 + 30
+    ys = y1 + 24
     sub = outro["subline"]
     lines = sub if isinstance(sub, (list, tuple)) else [sub]
-    sl, slh = 58, int(58 * 1.25)
+    sl, slh = 54, int(54 * 1.22)
     for i, line in enumerate(lines[:2]):
         _draw_centered_runs(d, [{"t": line}], ys + i * slh, sl, stroke=6)
-    _draw_footer(d, lang, y=FOOTER_Y, size=FOOTER_SIZE, fill=(255, 255, 255), stroke=5)
     return ov
 
 
@@ -524,8 +535,8 @@ def _outro_cta_overlay(outro: dict) -> Image.Image:
     cp = outro["catchphrase"] if isinstance(outro["catchphrase"], list) else [outro["catchphrase"]]
     size = 70
     lh = int(size * 1.3)
-    y = 1150
-    yb = y + len(cp) * lh + 44
+    y = 1088
+    yb = y + len(cp) * lh + 36
     cta = outro["cta"]
     f = _fit_font(d, cta, 104, VW - 260, 0)
     tw = _text_w(d, cta, f)
@@ -544,6 +555,7 @@ def _outro_cta_overlay(outro: dict) -> Image.Image:
 def _outro_overlay(outro: dict, lang: str):
     ov = _outro_static_overlay(outro, lang)
     ov.alpha_composite(_outro_cta_overlay(outro))
+    ov.alpha_composite(_footer_overlay(lang))
     return ov
 
 
@@ -2167,11 +2179,12 @@ def fit_voice_to_window(
     work: Path,
     tag: str,
     pad: float = 0.25,
+    max_tempo: float = 1.25,
 ) -> tuple[Path, list, float]:
     dur = media_duration(wav)
     tempo = 1.0
-    if max_d > 0 and dur + pad > max_d and dur > 0:
-        tempo = min(dur / max(max_d - pad, 0.4), 1.25)
+    if max_d > 0 and dur + pad > max_d and dur > 0 and max_tempo > 1.001:
+        tempo = min(dur / max(max_d - pad, 0.4), max_tempo)
         if tempo > 1.001:
             sped = work / f"{tag}_fit.wav"
             run([ffmpeg_bin(), "-y", "-i", str(wav), "-filter:a", f"atempo={tempo:.4f}", "-c:a", "pcm_s16le", str(sped)])
@@ -2207,7 +2220,10 @@ def render_short(
     intro_wav, intro_words, _ = synthesize_voice_words(intro["voice_text"], lang, sources, work, "intro_vo")
     outro_wav, outro_words, _ = synthesize_voice_words(outro["voice_text"], lang, sources, work, "outro_vo")
     intro_wav, _, intro_vo_d = fit_voice_to_window(intro_wav, intro_words, 1.6, 3.55, work, "intro", pad=INTRO_PAD_S)
-    outro_wav, _, outro_vo_d = fit_voice_to_window(outro_wav, outro_words, 3.6, 4.80, work, "outro", pad=OUTRO_PAD_S)
+    outro_wav, _, outro_vo_d = fit_voice_to_window(
+        outro_wav, outro_words, 3.6, OUTRO_VOICE_MAX_S, work, "outro",
+        pad=OUTRO_PAD_S, max_tempo=OUTRO_MAX_TEMPO,
+    )
     intro_vo_d = media_duration(intro_wav)
     outro_vo_d = media_duration(outro_wav)
     intro_d = scene_window(intro_vo_d, INTRO_LEAD_S, INTRO_PAD_S, min_d=3.0)
@@ -2215,12 +2231,15 @@ def render_short(
 
     ip, io, ifr = work / "intro_plate.png", work / "intro_overlay.png", work / "intro_footer.png"
     op, oo, ost = work / "outro_plate.png", work / "outro_overlay.png", work / "outro_static.png"
+    footer_ov = _footer_overlay(lang)
     _character_plate(CHAR_DIR / "alert.png").save(ip)
     _intro_hook_overlay(intro).save(io)
-    _footer_overlay(lang).save(ifr)
+    footer_ov.save(ifr)
     _character_plate(CHAR_DIR / "cta.png").save(op)
     _outro_cta_overlay(outro).save(oo)
-    _outro_static_overlay(outro, lang).save(ost)
+    outro_static = _outro_static_overlay(outro, lang)
+    outro_static.alpha_composite(footer_ov)
+    outro_static.save(ost)
     intro_mp4, outro_mp4 = work / "intro.mp4", work / "outro.mp4"
     _character_segment(ip, io, intro_d, intro_mp4, zoom=0.06, static_png=ifr, animate=True)
     _character_segment(op, oo, outro_d, outro_mp4, zoom=0.05, static_png=ost, animate=True)
@@ -2330,6 +2349,8 @@ def render_short(
         "broll": chart_info.get("broll") or [],
         "char_cut": [chart_info.get("char_start"), chart_info.get("char_end")] if chart_info else [],
         "body_audio_s": media_duration(body_wav) if "body_wav" in locals() else 0.0,
+        "outro_audio_s": outro_vo_d,
+        "outro_tempo": 1.0,
         **clip_info,
     }
 

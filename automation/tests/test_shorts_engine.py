@@ -464,15 +464,42 @@ class V4QaRegressionTests(unittest.TestCase):
         self.assertEqual(overlay.size, (1080, 1920))
         extrema = overlay.getextrema()
         self.assertGreater(extrema[3][1], 0)
+        footer_band = overlay.crop((80, se.FOOTER_Y - 50, 1000, se.FOOTER_Y + 50))
+        pixels = list(footer_band.get_flattened_data())
+        dark_pill = sum(1 for r, g, b, a in pixels if a > 160 and r < 40 and g < 40 and b < 40)
+        white_text = sum(1 for r, g, b, a in pixels if a > 200 and r > 230 and g > 230 and b > 230)
+        self.assertGreater(dark_pill, 800)
+        self.assertGreater(white_text, 200)
+        self.assertLess(se.FOOTER_Y + 50, 1860)
         src = Path(se.__file__).read_text(encoding="utf-8")
         self.assertIn("FOOTER_SIZE = 42", src)
         self.assertIn("sidechaincompress=threshold=0.05:ratio=2.2:attack=50:release=400:makeup=1", src)
         self.assertNotIn("trunc(iw*(1+0.07", src)
         mid = se._mid_overlay("es")
         self.assertEqual(mid.size, (1080, 1920))
-        outro = se._outro_static_overlay(se.outro_copy("es"), "es")
-        footer_band = outro.crop((0, 1680, 1080, 1820))
-        self.assertGreater(footer_band.getextrema()[3][1], 0)
+        outro = se._outro_overlay(se.outro_copy("es"), "es")
+        outro_band = outro.crop((80, se.FOOTER_Y - 50, 1000, se.FOOTER_Y + 50))
+        self.assertGreater(outro_band.getextrema()[3][1], 0)
+
+    def test_outro_voice_is_not_sped_up(self):
+        src = Path(se.__file__).read_text(encoding="utf-8")
+        self.assertIn("OUTRO_VOICE_MAX_S = 7.5", src)
+        self.assertIn("OUTRO_MAX_TEMPO = 1.0", src)
+        self.assertNotIn('fit_voice_to_window(outro_wav, outro_words, 3.6, 4.80', src)
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "outro.wav"
+            se.write_ambient_wav(wav, 5.99)
+            words = [(0.1, 0.4, "Disciplina")]
+            out, out_words, window = se.fit_voice_to_window(
+                wav, words, 3.6, se.OUTRO_VOICE_MAX_S, Path(tmp), "outro",
+                pad=se.OUTRO_PAD_S, max_tempo=se.OUTRO_MAX_TEMPO,
+            )
+            self.assertEqual(out, wav)
+            self.assertAlmostEqual(se.media_duration(out), 5.99, places=1)
+            self.assertEqual(out_words, words)
+            outro_d = se.scene_window(se.media_duration(out), se.OUTRO_LEAD_S, se.OUTRO_PAD_S, min_d=4.2)
+            self.assertGreaterEqual(outro_d, 5.99 + se.OUTRO_PAD_S)
+            self.assertGreaterEqual(window, 5.99)
 
     def test_subpixel_zoom_does_not_snap_to_integer_steps(self):
         plate = Image.new("RGB", (1080, 1920), (12, 16, 22))
