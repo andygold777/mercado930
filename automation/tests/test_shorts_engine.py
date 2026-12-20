@@ -5,6 +5,7 @@ from __future__ import annotations
 import array
 import datetime as dt
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -29,6 +30,19 @@ class SourcesTests(unittest.TestCase):
         self.assertEqual(src["clip_duration_max"], 35)
         self.assertGreaterEqual(src["clip_duration_default"], 25)
         self.assertLessEqual(src["clip_duration_default"], 35)
+        self.assertEqual(src["channel_id"], "UC5XXALyV0HwtjbGwiDtuGGA")
+
+    def test_male_tts_voice_defaults(self):
+        src = se.load_sources()
+        self.assertEqual(src["voice_es"], "es-MX-JorgeNeural")
+        self.assertEqual(src["voice_en"], "en-US-AndrewNeural")
+        self.assertEqual(se.VOICE_ES_DEFAULT, "es-MX-JorgeNeural")
+        self.assertEqual(se.VOICE_EN_DEFAULT, "en-US-AndrewNeural")
+        self.assertIn("es-US-AlonsoNeural", src["voice_es_fallbacks"])
+        self.assertIn("es-ES-AlvaroNeural", src["voice_es_fallbacks"])
+        self.assertIn("en-US-GuyNeural", src["voice_en_fallbacks"])
+        self.assertEqual(se.voice_candidates("es", src)[0], "es-MX-JorgeNeural")
+        self.assertEqual(se.voice_candidates("en", src)[0], "en-US-AndrewNeural")
 
 
 class ScheduleTests(unittest.TestCase):
@@ -67,6 +81,9 @@ class OverlayAndSlideTests(unittest.TestCase):
         self.assertIn("capital", en.lower())
         self.assertIn("15%", es)
         self.assertIn("15%", en)
+        packed = (es + " " + en + " " + se.voiceover_text("es") + " " + se.voiceover_text("en")).lower()
+        for term in ("gremio", "guild", "quest log"):
+            self.assertNotIn(term, packed)
 
 
 class AudioWindowTests(unittest.TestCase):
@@ -130,6 +147,107 @@ class CliTests(unittest.TestCase):
     def test_sources_json_is_valid(self):
         data = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))
         self.assertIn("youtube.com/@vectorgames_", data["channel_url"])
+        self.assertEqual(data["voice_es"], "es-MX-JorgeNeural")
+        self.assertEqual(data["voice_en"], "en-US-AndrewNeural")
+        self.assertEqual(data["channel_id"], "UC5XXALyV0HwtjbGwiDtuGGA")
+
+
+RSS_FIXTURE = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015"
+      xmlns:media="http://search.yahoo.com/mrss/"
+      xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <yt:videoId>uoEznOQXQfI</yt:videoId>
+    <title>The Brutal Truth About Why You Keep Blowing Trading Accounts</title>
+    <published>2026-12-17T13:54:07+00:00</published>
+    <media:group>
+      <media:description>Zuri breaks down how accounts really grow.
+• Why 0.5%–1% risk and small lots take the emotion out
+• There are levels to this: 1% of $1K, $10K, $100K, $1M
+• Know the risk before you click — new? Stay on demo.
+</media:description>
+      <media:thumbnail url="https://i.ytimg.com/vi/uoEznOQXQfI/hqdefault.jpg" width="480" height="360"/>
+    </media:group>
+  </entry>
+</feed>
+"""
+
+
+class DailyVideoTests(unittest.TestCase):
+    def test_rss_latest_video_parsing(self):
+        meta = se.parse_rss_latest(RSS_FIXTURE)
+        self.assertEqual(meta["video_id"], "uoEznOQXQfI")
+        self.assertIn("Blowing Trading Accounts", meta["title"])
+        self.assertIn("0.5%", meta["description"])
+        self.assertEqual(meta["url"], "https://www.youtube.com/watch?v=uoEznOQXQfI")
+        points = se.extract_key_points(meta["title"], meta["description"])
+        self.assertGreaterEqual(len(points), 2)
+        self.assertTrue(any("0.5%" in p or "1%" in p for p in points))
+
+    def test_channel_id_discovery_from_html(self):
+        html = '<link rel="canonical" href="https://www.youtube.com/channel/UC5XXALyV0HwtjbGwiDtuGGA">'
+        self.assertEqual(se.parse_channel_id(html), "UC5XXALyV0HwtjbGwiDtuGGA")
+        html2 = '{"externalId":"UC5XXALyV0HwtjbGwiDtuGGA"}'
+        self.assertEqual(se.parse_channel_id(html2), "UC5XXALyV0HwtjbGwiDtuGGA")
+
+    def test_daily_video_fallback_script_uses_real_title(self):
+        meta = se.parse_rss_latest(RSS_FIXTURE)
+        meta["points"] = se.extract_key_points(meta["title"], meta["description"])
+        slides = se.daily_video_script(meta, "es")
+        blob = " ".join(s["title"] + " " + s["body"] + " " + s["caption"] + " " + s["kicker"] for s in slides)
+        self.assertIn("VIDEO DEL DÍA", blob)
+        self.assertIn("COACH ZURI", blob)
+        self.assertIn(meta["title"], blob)
+        self.assertNotIn("gremio", blob.lower())
+        vo = se.daily_voiceover_text(meta, "es")
+        self.assertIn("Coach Zuri", vo)
+        self.assertIn(meta["title"], vo)
+        self.assertNotIn("gremio", vo.lower())
+        cap = se.tiktok_caption("es", "recap", meta)
+        self.assertIn(meta["title"], cap)
+        self.assertIn(meta["url"], cap)
+        yt = se.youtube_snippet("es", "recap", meta)
+        self.assertIn("Coach Zuri", yt["title"])
+        self.assertIn(meta["url"], yt["description"])
+        self.assertLessEqual(len(yt["title"]), 100)
+
+    def test_daily_thumbnail_slide_renders_vertical(self):
+        meta = se.parse_rss_latest(RSS_FIXTURE)
+        meta["points"] = se.extract_key_points(meta["title"], meta["description"])
+        slide = se.daily_video_script(meta, "es")[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            thumb = Path(tmp) / "thumb.jpg"
+            Image.new("RGB", (1280, 720), (17, 42, 35)).save(thumb, "JPEG")
+            path = se.render_daily_slide(slide, 0, 4, "es", Path(tmp) / "daily.png", thumbnail=thumb)
+            with Image.open(path) as im:
+                self.assertEqual(im.size, (1080, 1920))
+                self.assertEqual(im.format, "PNG")
+
+    def test_yt_cookies_txt_written_when_present(self):
+        saved = os.environ.get("YT_COOKIES_TXT")
+        try:
+            os.environ["YT_COOKIES_TXT"] = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tTEST\t1\n"
+            with tempfile.TemporaryDirectory() as tmp:
+                path = se.write_cookies_file(Path(tmp))
+                self.assertIsNotNone(path)
+                self.assertTrue(path.exists())
+                text = path.read_text(encoding="utf-8")
+                self.assertIn("Netscape HTTP Cookie File", text)
+                args = se.ytdlp_common_args(Path(tmp))
+                self.assertIn("--cookies", args)
+                self.assertIn(str(path), args)
+                self.assertIn("--extractor-args", args)
+                self.assertIn("youtube:player_client=tv_embedded,android", args)
+            os.environ["YT_COOKIES_TXT"] = "   "
+            self.assertIsNone(se.write_cookies_file(Path(tempfile.mkdtemp())))
+            empty_args = se.ytdlp_common_args()
+            self.assertNotIn("--cookies", empty_args)
+            self.assertIn("youtube:player_client=tv_embedded,android", empty_args)
+        finally:
+            if saved is None:
+                os.environ.pop("YT_COOKIES_TXT", None)
+            else:
+                os.environ["YT_COOKIES_TXT"] = saved
 
 
 if __name__ == "__main__":
