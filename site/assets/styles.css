@@ -1,5 +1,5 @@
-/* Mercado 930 — institutional Wall Street editorial
-   Financial Times × Bloomberg × elite NYC prop trading desk */
+/* Mercado 930 — French vintage Art Deco trading editorial
+   Parisian private-bank desk × 1920s ticker room × modern risk discipline */
 
 :root {
   --parchment: #F6EFE1;
@@ -397,6 +397,26 @@ main { padding: 0 0 0; }
   border: 1px solid var(--gold-hair);
   pointer-events: none;
 }
+.frame::after,
+.hero-art::after,
+.chart-frame::after,
+.dossier::after,
+.trade-card::after,
+.chapter-plate::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--gold), var(--gold)) top left / 12px 1px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) top left / 1px 12px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) top right / 12px 1px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) top right / 1px 12px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom left / 12px 1px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom left / 1px 12px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom right / 12px 1px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom right / 1px 12px no-repeat;
+}
 .frame-pad { position: relative; z-index: 1; }
 
 .card {
@@ -444,27 +464,28 @@ main { padding: 0 0 0; }
 }
 .hero-copy h1 { max-width: 13ch; }
 .hero-art {
+  position: relative;
   margin: 0;
-  background: var(--navy);
-  padding: 0;
+  background: var(--parchment);
+  padding: 10px;
   border: 1px solid var(--gold);
-  box-shadow: 0 18px 40px rgba(14, 26, 38, 0.22);
+  box-shadow: 0 22px 48px rgba(14, 26, 38, 0.16), 0 0 0 7px var(--parchment), 0 0 0 8px var(--gold-hair);
 }
 .hero-art img {
   width: 100%;
   height: auto;
-  background: var(--navy);
+  background: var(--parchment);
 }
 .hero-art figcaption {
-  margin: 0;
-  padding: 8px 10px 10px;
+  margin: 8px 0 0;
+  padding: 0;
   text-align: center;
   font-family: var(--font-sc);
   letter-spacing: 0.18em;
   text-transform: uppercase;
   font-size: 0.7rem;
-  color: var(--gold-bright);
-  background: var(--navy);
+  color: var(--gold-dark);
+  background: transparent;
 }
 .proof {
   display: flex; flex-wrap: wrap; gap: 8px 0;
@@ -891,6 +912,76 @@ input:focus, select:focus { border-color: var(--gold); outline: none; box-shadow
   font-size: 0.95rem;
 }
 
+/* ---------- Trade anatomy ---------- */
+.anatomy {
+  display: grid;
+  gap: 22px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 18px;
+  align-items: start;
+}
+@media (min-width: 980px) {
+  .anatomy { grid-template-columns: minmax(280px, 0.92fr) minmax(0, 1.08fr); }
+}
+.trade-cards { display: grid; gap: 12px; }
+.trade-card {
+  background: var(--ivory);
+  border: 1px solid var(--gold);
+  padding: 16px 16px 14px;
+  box-shadow: var(--shadow-soft);
+  color: var(--navy-legacy);
+}
+.trade-card h3 {
+  margin: 4px 0 8px;
+  font-size: 1.28rem;
+}
+.trade-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.trade-side, .trade-rr {
+  font-family: var(--font-sc);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 0.74rem;
+  border: 1px solid var(--gold);
+  padding: 3px 8px;
+}
+.trade-side.long { background: #e7f1ec; color: #16483C; }
+.trade-side.short { background: var(--coral-tint); color: var(--terracotta); }
+.trade-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.trade-levels div {
+  border: 1px solid var(--gold-hair);
+  background: var(--parchment);
+  padding: 8px;
+}
+.trade-levels .k {
+  display: block;
+  font-family: var(--font-sc);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+  color: var(--taupe);
+}
+.trade-levels .v {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.92rem;
+  color: var(--navy);
+}
+.anatomy-note {
+  margin-top: 14px;
+  font-family: var(--font-serif);
+  font-style: italic;
+  color: var(--taupe);
+}
+
 /* ---------- Desk / dossiers ---------- */
 .desk-showcase {
   display: grid;
@@ -903,14 +994,16 @@ input:focus, select:focus { border-color: var(--gold); outline: none; box-shadow
   .desk-showcase { grid-template-columns: minmax(240px, 0.78fr) minmax(0, 1.22fr); }
 }
 .chart-frame {
+  position: relative;
   margin: 0 auto;
   max-width: 460px;
-  background: var(--navy);
-  padding: 0;
+  background: #0d241e;
+  padding: 8px;
   border: 1px solid var(--gold);
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
 }
 .chart-frame img { width: 100%; }
+.dossier, .trade-card, .chapter-plate { position: relative; }
 .desk-copy h2 { color: var(--ivory); }
 .desk-copy p { color: #eadcc0; }
 
