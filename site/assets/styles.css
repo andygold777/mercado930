@@ -1,5 +1,5 @@
-/* Mercado 930 — museum-grade French vintage maximalist editorial
-   Hermès × Monocle × Bourse de Paris 1900 × a modern interactive trading salon */
+/* Mercado 930 — institutional Wall Street editorial
+   Financial Times × Bloomberg × elite NYC prop trading desk */
 
 :root {
   --parchment: #F6EFE1;
@@ -26,7 +26,7 @@
   --ribbon: #F3EAD6;
   --shadow: 0 22px 48px rgba(14, 26, 38, 0.16), 0 2px 0 rgba(196, 154, 69, 0.22);
   --shadow-soft: 0 12px 32px rgba(90, 70, 40, 0.12);
-  --museum: 0 28px 64px rgba(14, 26, 38, 0.22), 0 8px 18px rgba(154, 115, 48, 0.16);
+  --desk-shadow: 0 18px 40px rgba(14, 26, 38, 0.22);
   --wrap: 1180px;
   --ticker-h: 38px;
   --header-h: 78px;
@@ -52,16 +52,6 @@ body {
   min-height: 100vh;
 }
 
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 80;
-  opacity: 0.04;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E");
-  background-size: 180px 180px;
-}
 
 img { max-width: 100%; height: auto; display: block; }
 a { color: var(--gold-dark); text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -383,14 +373,13 @@ main { padding: 0 0 0; }
 
 .ornament, .rule-ornament {
   display: flex; align-items: center; justify-content: center;
-  gap: 12px; color: var(--gold); margin: 28px 0;
+  gap: 0; color: var(--gold); margin: 28px 0;
 }
 .ornament::before, .ornament::after,
 .rule-ornament::before, .rule-ornament::after {
-  content: ""; height: 1px; flex: 1; max-width: 220px;
+  content: ""; height: 1px; flex: 1;
   background: linear-gradient(90deg, transparent, var(--gold), transparent);
 }
-.compass { width: 28px; height: 28px; flex: none; }
 
 /* ---------- Frames ---------- */
 .frame {
@@ -409,17 +398,6 @@ main { padding: 0 0 0; }
   pointer-events: none;
 }
 .frame-pad { position: relative; z-index: 1; }
-.flourish {
-  position: absolute;
-  width: 54px; height: 54px;
-  color: var(--gold);
-  pointer-events: none;
-  z-index: 2;
-}
-.flourish.tl { top: 4px; left: 4px; }
-.flourish.tr { top: 4px; right: 4px; transform: scaleX(-1); }
-.flourish.bl { bottom: 4px; left: 4px; transform: scaleY(-1); }
-.flourish.br { bottom: 4px; right: 4px; transform: scale(-1); }
 
 .card {
   background: var(--ivory);
@@ -440,7 +418,7 @@ main { padding: 0 0 0; }
 .band-emerald .frame p, .band-navy .frame p { color: var(--ink); }
 
 /* ---------- Hero ---------- */
-.hero-museum {
+.hero-desk {
   display: grid;
   gap: 18px 36px;
   grid-template-columns: minmax(0, 1fr);
@@ -455,7 +433,7 @@ main { padding: 0 0 0; }
 .hero-art { grid-area: art; }
 .hero-cta { grid-area: cta; }
 @media (min-width: 980px) {
-  .hero-museum {
+  .hero-desk {
     grid-template-columns: minmax(0, 0.92fr) minmax(340px, 1.08fr);
     grid-template-areas:
       "copy art"
@@ -467,24 +445,26 @@ main { padding: 0 0 0; }
 .hero-copy h1 { max-width: 13ch; }
 .hero-art {
   margin: 0;
-  background: var(--parchment);
-  padding: 10px;
+  background: var(--navy);
+  padding: 0;
   border: 1px solid var(--gold);
-  box-shadow: var(--museum), 0 0 0 8px var(--parchment), 0 0 0 9px var(--gold-hair);
+  box-shadow: 0 18px 40px rgba(14, 26, 38, 0.22);
 }
 .hero-art img {
   width: 100%;
   height: auto;
-  background: var(--parchment);
+  background: var(--navy);
 }
 .hero-art figcaption {
-  margin-top: 8px;
+  margin: 0;
+  padding: 8px 10px 10px;
   text-align: center;
   font-family: var(--font-sc);
   letter-spacing: 0.18em;
   text-transform: uppercase;
   font-size: 0.7rem;
-  color: var(--gold-dark);
+  color: var(--gold-bright);
+  background: var(--navy);
 }
 .proof {
   display: flex; flex-wrap: wrap; gap: 8px 0;
@@ -902,7 +882,7 @@ input:focus, select:focus { border-color: var(--gold); outline: none; box-shadow
   color: var(--gold-bright);
   border-color: var(--gold);
   filter: none;
-  box-shadow: var(--museum), 0 0 28px rgba(196, 154, 69, 0.28);
+  box-shadow: var(--desk-shadow), 0 0 28px rgba(196, 154, 69, 0.28);
 }
 .exec-seal .seal-wait {
   margin: 8px 0 0;
@@ -922,15 +902,15 @@ input:focus, select:focus { border-color: var(--gold); outline: none; box-shadow
 @media (min-width: 860px) {
   .desk-showcase { grid-template-columns: minmax(240px, 0.78fr) minmax(0, 1.22fr); }
 }
-.medallion-frame {
+.chart-frame {
   margin: 0 auto;
-  max-width: 420px;
-  background: #0b1520;
-  padding: 10px;
+  max-width: 460px;
+  background: var(--navy);
+  padding: 0;
   border: 1px solid var(--gold);
-  box-shadow: var(--museum);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
 }
-.medallion-frame img { width: 100%; }
+.chart-frame img { width: 100%; }
 .desk-copy h2 { color: var(--ivory); }
 .desk-copy p { color: #eadcc0; }
 
@@ -1018,7 +998,7 @@ input:focus, select:focus { border-color: var(--gold); outline: none; box-shadow
 .page-hero .lead, .page-hero p { color: #eadcc0; }
 .page-hero .crumb, .page-hero .crumb a { color: var(--gold-hair); }
 .page-hero .accent { color: var(--gold-bright); }
-.page-hero .medallion-frame { max-width: 240px; }
+.page-hero .chart-frame { max-width: 280px; }
 .article-body {
   padding: 28px 0 48px;
   background:
@@ -1180,13 +1160,12 @@ footer a { color: var(--navy-legacy); text-decoration: none; font-family: var(--
   .edition-head { flex-wrap: wrap; }
   .date-pill { margin-left: 0; }
   .results { grid-template-columns: 1fr; }
-  .flourish { width: 40px; height: 40px; }
   h1 { font-size: clamp(2.05rem, 9vw, 2.8rem); }
   .frame, .edition, .readout, .dossier-copy, .dossier-ledger { padding: 16px; }
   .section, #calculadora, #calculator, #ritual, #desk { scroll-margin-top: 148px; }
   .ticker-status { padding: 0 10px; font-size: 0.64rem; letter-spacing: 0.1em; }
   .ticker-seq { font-size: 0.7rem; letter-spacing: 0.12em; }
-  .hero-art { box-shadow: var(--museum); }
+  .hero-art { box-shadow: 0 12px 28px rgba(14, 26, 38, 0.2); }
 }
 
 @media (prefers-reduced-motion: reduce) {
