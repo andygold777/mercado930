@@ -13,16 +13,13 @@
     if (map[key]) el.setAttribute("href", map[key]);
   });
 
-  var showPamm = !!cfg.showPamm && !!cfg.pammUrl;
+  var showPamm = !!cfg.showPamm;
   document.querySelectorAll("[data-pamm]").forEach(function (el) {
     el.hidden = !showPamm;
   });
   if (showPamm) {
     document.querySelectorAll("[data-pamm-note]").forEach(function (el) {
       el.hidden = false;
-      el.textContent = document.documentElement.lang === "es"
-        ? "El enlace PAMM del Coach Zuri está activo. Revisa condiciones antes de asignar capital."
-        : "Coach Zuri's PAMM link is live. Review the terms before allocating capital.";
     });
   }
 

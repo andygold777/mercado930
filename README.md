@@ -39,7 +39,7 @@ node site/tests/calculator.test.js
 
 Copy `bot/config.example.env` to `bot/.env` for a local send. Never commit `.env`.
 
-To turn on the Coach Zuri PAMM button later, set `pammUrl` and `showPamm: true` in `site/assets/config.js`, and set `SHOW_PAMM` / `PAMM_URL` in the bot workflow.
+The site PAMM Trader card is live. `pammUrl` in `site/assets/config.js` defaults to the Crucial Markets referral and can be swapped in one line. The Telegram bot PAMM button stays off until `SHOW_PAMM` / `PAMM_URL` are set in the bot workflow.
 
 ---
 
@@ -71,7 +71,7 @@ node site/tests/calculator.test.js
 
 Copia `bot/config.example.env` a `bot/.env` para un envío local. No subas `.env` al repositorio.
 
-Para activar más adelante el botón PAMM del Coach Zuri, pon `pammUrl` y `showPamm: true` en `site/assets/config.js`, y configura `SHOW_PAMM` / `PAMM_URL` en el workflow del bot.
+La tarjeta PAMM Trader del sitio ya está activa. `pammUrl` en `site/assets/config.js` usa por defecto el referido de Crucial Markets y se puede cambiar en una línea. El botón PAMM del bot de Telegram sigue apagado hasta configurar `SHOW_PAMM` / `PAMM_URL` en el workflow del bot.
 
 ---
 
