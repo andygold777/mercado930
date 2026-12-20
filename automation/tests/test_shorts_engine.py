@@ -398,5 +398,98 @@ class V4ProTemplateTests(unittest.TestCase):
             self.assertIn(se.FOOTER_ES, text)
 
 
+class V4QaRegressionTests(unittest.TestCase):
+    def test_body_window_covers_voiceover_plus_pad(self):
+        body_audio = 20.84
+        body_video = se.scene_window(body_audio, se.BODY_LEAD_S, se.BODY_PAD_S, min_d=19.2)
+        self.assertGreaterEqual(body_video, body_audio + 0.2)
+        self.assertGreaterEqual(body_video, body_audio + se.BODY_LEAD_S + se.BODY_PAD_S - 1 / se.FPS)
+        intro_video = se.scene_window(2.4, se.INTRO_LEAD_S, se.INTRO_PAD_S, min_d=3.0)
+        outro_video = se.scene_window(4.1, se.OUTRO_LEAD_S, se.OUTRO_PAD_S, min_d=4.2)
+        self.assertGreaterEqual(intro_video, 2.4 + se.INTRO_PAD_S)
+        self.assertGreaterEqual(outro_video, 4.1 + se.OUTRO_PAD_S)
+
+    def test_pause_trim_remaps_word_boundaries(self):
+        words = [(0.40, 0.70, "regla"), (1.40, 1.80, "arriesga"), (2.10, 2.50, "operación")]
+        keeps = [(0.10, 0.90), (1.20, 2.60)]
+        remapped = se.remap_words_through_keeps(words, keeps)
+        self.assertAlmostEqual(remapped[0][0], 0.30, places=3)
+        self.assertAlmostEqual(remapped[1][0], 1.00, places=3)
+        self.assertAlmostEqual(remapped[2][1], 2.10, places=3)
+        shifted = se.shift_words(remapped, -0.12)
+        self.assertAlmostEqual(shifted[1][0], 0.88, places=3)
+
+    def test_post_interrupt_subtitles_keep_wordboundary_times(self):
+        lead = se.BODY_LEAD_S
+        raw_words = [
+            (7.90, 8.25, "arriesga"),
+            (8.25, 8.55, "como"),
+            (8.55, 8.90, "máximo"),
+            (9.40, 9.85, "operación."),
+            (10.40, 10.80, "Vector"),
+            (10.80, 11.20, "Games"),
+            (12.10, 12.55, "Crucial"),
+            (12.55, 13.00, "Markets."),
+        ]
+        words = [(s + lead, e + lead, w) for s, e, w in raw_words]
+        ch_s, ch_e = se.find_risk_window(raw_words, 20.5, "es", lead=lead)
+        self.assertAlmostEqual(ch_s, lead + raw_words[0][0], delta=0.05)
+        phrases = se.group_phrases(words, max_words=4, max_chars=26)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "body.ass"
+            se.build_ass(path, phrases, se.FOOTER_ES, 21.4)
+            before = se.parse_ass_captions(path)
+            se.hide_ass_windows(path, [(ch_s, ch_e)])
+            events = se.parse_ass_captions(path)
+            packed = " ".join(text for _, _, text in events).upper()
+            self.assertNotIn("ARRIESGA", packed)
+            self.assertIn("VECTOR", packed)
+            before_map = {(round(s, 2), round(e, 2), text) for s, e, text in before}
+            for start, end, text in events:
+                self.assertIn((round(start, 2), round(end, 2), text), before_map)
+                self.assertGreaterEqual(start, ch_e - 0.05)
+            crucial = [ev for ev in events if "CRUCIAL" in ev[2].upper()]
+            self.assertTrue(crucial)
+            expected = lead + 12.10
+            self.assertTrue(any(abs(ev[0] - expected) <= 0.05 or abs(ev[0] - (expected - 0.05)) <= 0.05 for ev in crucial))
+            vector = [ev for ev in events if "VECTOR" in ev[2].upper() or "GAMES" in ev[2].upper()]
+            self.assertTrue(vector)
+            games_start = lead + 10.80
+            self.assertTrue(
+                any(abs(ev[0] - games_start) <= 0.05 or abs(ev[0] - (lead + 10.40)) <= 0.05 for ev in vector)
+            )
+
+    def test_footer_overlay_is_crisp_white_and_persistent(self):
+        overlay = se._footer_overlay("es")
+        self.assertEqual(overlay.size, (1080, 1920))
+        extrema = overlay.getextrema()
+        self.assertGreater(extrema[3][1], 0)
+        src = Path(se.__file__).read_text(encoding="utf-8")
+        self.assertIn("FOOTER_SIZE = 42", src)
+        self.assertIn("sidechaincompress=threshold=0.05:ratio=2.2:attack=50:release=400:makeup=1", src)
+        self.assertNotIn("trunc(iw*(1+0.07", src)
+        mid = se._mid_overlay("es")
+        self.assertEqual(mid.size, (1080, 1920))
+        outro = se._outro_static_overlay(se.outro_copy("es"), "es")
+        footer_band = outro.crop((0, 1680, 1080, 1820))
+        self.assertGreater(footer_band.getextrema()[3][1], 0)
+
+    def test_subpixel_zoom_does_not_snap_to_integer_steps(self):
+        plate = Image.new("RGB", (1080, 1920), (12, 16, 22))
+        for x in range(0, 1080, 40):
+            for y in range(200, 900):
+                plate.putpixel((x, y), (240, 240, 240))
+        a = se._subpixel_zoom(plate, 1.020)
+        b = se._subpixel_zoom(plate, 1.021)
+        self.assertEqual(a.size, (1080, 1920))
+        diff = 0
+        for x in range(80, 1000, 17):
+            if a.getpixel((x, 400)) != b.getpixel((x, 400)):
+                diff += 1
+        self.assertGreater(diff, 0)
+        self.assertNotEqual(a.tobytes(), plate.tobytes())
+        self.assertNotEqual(a.tobytes(), b.tobytes())
+
+
 if __name__ == "__main__":
     unittest.main()
