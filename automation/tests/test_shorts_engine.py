@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the Coach Zuri v2 branded Shorts engine."""
+"""Unit tests for the Coach Zuri v4 Pro branded Shorts engine."""
 from __future__ import annotations
 
 import array
@@ -58,7 +58,7 @@ class SourcesTests(unittest.TestCase):
         self.assertEqual(src["voice_en"], "en-US-AndrewNeural")
         self.assertEqual(se.VOICE_ES_DEFAULT, "es-MX-JorgeNeural")
         self.assertEqual(se.VOICE_EN_DEFAULT, "en-US-AndrewNeural")
-        self.assertEqual(se.RATE_ES, "+10%")
+        self.assertEqual(se.RATE_ES, "+12%")
         self.assertEqual(se.RATE_EN, "+8%")
         self.assertIn("es-US-AlonsoNeural", src["voice_es_fallbacks"])
         self.assertIn("es-ES-AlvaroNeural", src["voice_es_fallbacks"])
@@ -73,6 +73,11 @@ class SourcesTests(unittest.TestCase):
         self.assertTrue((ROOT / "assets" / "fonts" / "ArchivoBlack-Regular.ttf").exists())
         for name in ("alert.png", "analytical.png", "confident.png", "cta.png"):
             self.assertTrue((ROOT / "assets" / "character" / name).exists())
+        clips = se.list_broll_clips()
+        self.assertEqual(len(clips), 6)
+        for clip in clips:
+            self.assertTrue(clip.exists())
+            self.assertGreater(clip.stat().st_size, 1000)
 
 
 class ScheduleTests(unittest.TestCase):
@@ -320,6 +325,77 @@ class DailyVideoTests(unittest.TestCase):
                 os.environ.pop("YT_COOKIES_TXT", None)
             else:
                 os.environ["YT_COOKIES_TXT"] = saved
+
+
+class V4ProTemplateTests(unittest.TestCase):
+    def test_broll_bank_loads_six_moving_charts(self):
+        clips = se.list_broll_clips()
+        self.assertEqual([p.name for p in clips], [f"chart_{i:02d}.mp4" for i in range(1, 7)])
+        for clip in clips:
+            info = se.ffprobe_info(clip)
+            self.assertEqual(info["width"], 1080)
+            self.assertGreaterEqual(info["height"], 480)
+            self.assertGreaterEqual(info["duration"], 3.0)
+            self.assertGreaterEqual(info["fps"], 29.0)
+
+    def test_broll_order_rotates_by_seed(self):
+        a = [p.name for p in se.broll_order("2026-12-20")]
+        b = [p.name for p in se.broll_order("2026-12-21")]
+        self.assertEqual(sorted(a), sorted(se.BROLL_NAMES))
+        self.assertEqual(a, [p.name for p in se.broll_order("2026-12-20")])
+        self.assertNotEqual(a, b)
+
+    def test_pop_wav_is_generated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            music, whoosh, pop = se.ensure_audio_assets(Path(tmp))
+            self.assertTrue(music.exists())
+            self.assertTrue(whoosh.exists())
+            self.assertTrue(pop.exists())
+            dur = se.wav_duration(pop)
+            self.assertGreaterEqual(dur, 0.10)
+            self.assertLessEqual(dur, 0.16)
+
+    def test_v4_spanish_copy_is_pure_and_tension_driven(self):
+        intro = se.intro_copy("es")
+        outro = se.outro_copy("es")
+        blob = " ".join(run["t"] for line in intro["lines"] for run in line)
+        self.assertIn("NO OPERES", blob)
+        self.assertIn("9:30", blob)
+        self.assertIn("SIN MARCAR ESTO", blob)
+        self.assertEqual(se.ny_badge_text("es"), "APERTURA NY · 9:30 AM")
+        self.assertEqual(se.mid_callout_copy("es"), ["MÁXIMO 1%", "DE RIESGO"])
+        self.assertEqual(outro["cta"], 'COMENTA "SETUP"')
+        self.assertEqual(outro["subline"], ["te paso la guía de las 9:30", "y las herramientas"])
+        packed = " ".join([
+            blob, intro["voice_text"], se.body_script(None, "es")["voice"],
+            outro["voice_text"], " ".join(outro["subline"]), outro["footer"],
+        ])
+        se.assert_no_english_leak(packed)
+        self.assertNotIn("Brutal Truth", packed)
+        self.assertEqual(se.RATE_ES, "+12%")
+
+    def test_chart_cut_durations_stay_in_band(self):
+        cuts = se.split_cut_durations(10.2, 3) + se.split_cut_durations(6.8, 2)
+        self.assertEqual(len(cuts), 5)
+        for dur in cuts:
+            self.assertGreaterEqual(dur, 3.0)
+            self.assertLessEqual(dur, 3.8)
+        ch_s, ch_e = se.find_risk_window([(8.4, 8.8, "arriesga")], 20.0, "es")
+        self.assertGreaterEqual(ch_e - ch_s, 2.6)
+        self.assertLessEqual(ch_e - ch_s, 3.05)
+        src = Path(se.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("stop_periods=1:stop_threshold=-38dB", src)
+
+    def test_karaoke_hidden_during_character_cut(self):
+        words = [(0.3, 0.6, "Arriesga"), (0.6, 1.0, "poco."), (4.0, 4.4, "Después")]
+        phrases = se.group_phrases(words)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = se.build_ass(Path(tmp) / "c.ass", phrases, se.FOOTER_ES, 6.0)
+            se.hide_ass_windows(path, [(0.2, 1.2)])
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("ARRIESGA", text)
+            self.assertIn("DESPUÉS", text)
+            self.assertIn(se.FOOTER_ES, text)
 
 
 if __name__ == "__main__":
