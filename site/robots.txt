@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://andygold777.github.io/mercado930/sitemap.xml
