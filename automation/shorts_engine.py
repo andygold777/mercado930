@@ -73,6 +73,22 @@ CHAR_CUT_MIN = 2.6
 CHAR_CUT_MAX = 3.0
 CHART_CUT_MIN = 3.0
 CHART_CUT_MAX = 3.8
+CHAR_ZOOM_SUPER = 4
+CHART_ZOOM_SUPER = 3
+CHART_ZOOM_END = 1.05
+INTRO_LEAD_S = 0.12
+BODY_LEAD_S = 0.25
+OUTRO_LEAD_S = 0.12
+INTRO_PAD_S = 0.25
+BODY_PAD_S = 0.30
+OUTRO_PAD_S = 0.40
+VO_FADE_IN_S = 0.025
+VO_FADE_OUT_S = 0.035
+FOOTER_SIZE = 42
+FOOTER_Y = 1768
+OUTRO_VOICE_MAX_S = 7.5
+OUTRO_MAX_TEMPO = 1.0
+MUSIC_BELOW_VOICE_DB = 20.5
 YT_TOKEN_URL = "https://oauth2.googleapis.com/token"
 YT_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
 RSS_FEED = "https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
@@ -399,9 +415,19 @@ def _draw_centered_runs(draw, runs, y, size, max_w=VW - 120, stroke=8):
     return bb[3] - bb[1]
 
 
-def _draw_footer(draw, lang: str, y: int = 1700, size: int = 38, fill=(225, 225, 225), stroke: int = 4) -> None:
+def _draw_footer(draw, lang: str, y: int = FOOTER_Y, size: int = FOOTER_SIZE, fill=(255, 255, 255), stroke: int = 5) -> None:
     ff = brand_font(size)
-    draw.text((VW / 2, y), footer_text(lang), font=ff, fill=fill, anchor="ma",
+    text = footer_text(lang)
+    bb = draw.textbbox((VW / 2, y), text, font=ff, anchor="mm", stroke_width=stroke)
+    pad_x, pad_y = 34, 16
+    draw.rounded_rectangle(
+        [bb[0] - pad_x, bb[1] - pad_y, bb[2] + pad_x, bb[3] + pad_y],
+        radius=24,
+        fill=(0, 0, 0, 220),
+        outline=(255, 255, 255, 70),
+        width=2,
+    )
+    draw.text((VW / 2, y), text, font=ff, fill=fill, anchor="mm",
               stroke_width=stroke, stroke_fill=(0, 0, 0))
 
 
@@ -465,7 +491,7 @@ def _intro_hook_overlay(intro: dict) -> Image.Image:
     return ov
 
 
-def _footer_overlay(lang: str, y: int = 1700, size: int = 38, fill=(225, 225, 225), stroke: int = 4) -> Image.Image:
+def _footer_overlay(lang: str, y: int = FOOTER_Y, size: int = FOOTER_SIZE, fill=(255, 255, 255), stroke: int = 5) -> Image.Image:
     ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
     _draw_footer(d, lang, y=y, size=size, fill=fill, stroke=stroke)
@@ -484,23 +510,22 @@ def _outro_static_overlay(outro: dict, lang: str) -> Image.Image:
     cp = outro["catchphrase"] if isinstance(outro["catchphrase"], list) else [outro["catchphrase"]]
     size = 70
     lh = int(size * 1.3)
-    y = 1150
+    y = 1088
     for i, line in enumerate(cp):
         _draw_centered_runs(d, [{"t": line}], y + i * lh, size, stroke=7)
-    yb = y + len(cp) * lh + 44
+    yb = y + len(cp) * lh + 36
     cta = outro["cta"]
     f = _fit_font(d, cta, 104, VW - 260, 0)
     bb = d.textbbox((0, 0), cta, font=f)
     th = bb[3] - bb[1]
     pad_y = 40
     y1 = yb + th + 2 * pad_y
-    ys = y1 + 30
+    ys = y1 + 24
     sub = outro["subline"]
     lines = sub if isinstance(sub, (list, tuple)) else [sub]
-    sl, slh = 58, int(58 * 1.25)
+    sl, slh = 54, int(54 * 1.22)
     for i, line in enumerate(lines[:2]):
         _draw_centered_runs(d, [{"t": line}], ys + i * slh, sl, stroke=6)
-    _draw_footer(d, lang, y=1730, size=42, fill=(255, 255, 255), stroke=5)
     return ov
 
 
@@ -510,8 +535,8 @@ def _outro_cta_overlay(outro: dict) -> Image.Image:
     cp = outro["catchphrase"] if isinstance(outro["catchphrase"], list) else [outro["catchphrase"]]
     size = 70
     lh = int(size * 1.3)
-    y = 1150
-    yb = y + len(cp) * lh + 44
+    y = 1088
+    yb = y + len(cp) * lh + 36
     cta = outro["cta"]
     f = _fit_font(d, cta, 104, VW - 260, 0)
     tw = _text_w(d, cta, f)
@@ -530,6 +555,7 @@ def _outro_cta_overlay(outro: dict) -> Image.Image:
 def _outro_overlay(outro: dict, lang: str):
     ov = _outro_static_overlay(outro, lang)
     ov.alpha_composite(_outro_cta_overlay(outro))
+    ov.alpha_composite(_footer_overlay(lang))
     return ov
 
 
@@ -1114,11 +1140,25 @@ def wav_duration(path: Path) -> float:
 
 def media_duration(path: Path) -> float:
     try:
-        return ffprobe_info(path)["duration"]
+        proc = run([
+            ffprobe_bin(), "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=nw=1:nk=1", str(path),
+        ], timeout=30)
+        value = float((proc.stdout.decode("utf-8") or "0").strip() or 0)
+        if value > 0:
+            return value
     except Exception:
-        if Path(path).suffix.lower() == ".wav":
-            return wav_duration(path)
-        return 0.0
+        pass
+    try:
+        probed = ffprobe_info(path)["duration"]
+        if probed:
+            return probed
+    except Exception:
+        pass
+    if Path(path).suffix.lower() == ".wav":
+        return wav_duration(path)
+    return 0.0
 
 
 def voice_candidates(lang: str, sources: dict) -> list[str]:
@@ -1190,6 +1230,53 @@ def _silences(path: Path, noise: str = "-38dB", d: float = 0.08) -> list[tuple[f
     return list(zip(st, en))
 
 
+def leading_silence_s(path: Path, noise: str = "-42dB", d: float = 0.04) -> float:
+    sil = _silences(path, noise=noise, d=d)
+    if sil and sil[0][0] <= 0.03:
+        return max(0.0, sil[0][1])
+    return 0.0
+
+
+def map_time_through_keeps(t: float, keeps: list[tuple[float, float]]) -> float:
+    acc = 0.0
+    for start, end in keeps:
+        if t < start:
+            return acc
+        if t <= end:
+            return acc + (t - start)
+        acc += max(0.0, end - start)
+    return acc
+
+
+def remap_words_through_keeps(
+    words: list[tuple[float, float, str]],
+    keeps: list[tuple[float, float]],
+) -> list[tuple[float, float, str]]:
+    out = []
+    for start, end, word in words:
+        ns = map_time_through_keeps(start, keeps)
+        ne = map_time_through_keeps(end, keeps)
+        if ne <= ns:
+            ne = ns + 0.04
+        out.append((ns, ne, word))
+    return out
+
+
+def shift_words(words: list[tuple[float, float, str]], delta: float) -> list[tuple[float, float, str]]:
+    if abs(delta) < 1e-4:
+        return list(words)
+    out = []
+    for start, end, word in words:
+        ns = max(0.0, start + delta)
+        ne = max(ns + 0.03, end + delta)
+        out.append((ns, ne, word))
+    return out
+
+
+def scene_window(audio_dur: float, lead: float, pad: float, min_d: float = 0.0) -> float:
+    return fr30(max(min_d, float(lead) + float(audio_dur) + float(pad)))
+
+
 def tts_trimmed(text: str, voice: str, rate: str, mp3: Path, wav: Path, max_pause: float = 0.22, tempo: float = 1.0) -> tuple[float, list]:
     words = asyncio.run(tts_words(text, voice, rate, mp3))
     raw = Path(str(wav) + ".raw.wav")
@@ -1221,18 +1308,28 @@ def tts_trimmed(text: str, voice: str, rate: str, mp3: Path, wav: Path, max_paus
     run([ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error", "-i", str(raw),
          "-filter_complex", parts, "-map", "[o]", "-c:a", "pcm_s16le", str(wav)])
     raw.unlink(missing_ok=True)
-    # Trim leftover head/tail silence only. stop_periods=1 would cut the VO at the first pause.
+    words = remap_words_through_keeps(words, keep)
+    if abs(tempo - 1) > 1e-3:
+        words = [(s / tempo, e / tempo, w) for s, e, w in words]
+    # Measure leftover head silence, then trim only the tail so karaoke stays locked
+    # to WordBoundary times. If a later silenceremove still eats the head, subtract
+    # the exact measured lead_trim_s from every timestamp.
+    lead_before = leading_silence_s(wav)
     cleaned = Path(str(wav) + ".trim.wav")
     proc = subprocess.run(
         [ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error", "-i", str(wav),
          "-af",
-         "silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.03,"
          "areverse,silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.05,areverse",
          "-c:a", "pcm_s16le", str(cleaned)],
         capture_output=True,
     )
     if proc.returncode == 0 and cleaned.exists() and cleaned.stat().st_size > 1000:
         cleaned.replace(wav)
+    lead_after = leading_silence_s(wav)
+    lead_trim_s = max(0.0, lead_before - lead_after)
+    if lead_trim_s > 0.008:
+        words = shift_words(words, -lead_trim_s)
+        log(f"karaoke lead_trim_s={lead_trim_s:.3f}")
     words = restore_punct(text, words)
     return media_duration(wav), words
 
@@ -1385,7 +1482,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,{font_name},84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,8,4,2,70,70,480,1
-Style: Foot,{font_name},36,&H00E6E6E6,&H00E6E6E6,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,2,2,60,60,180,1
+Style: Foot,{font_name},{FOOTER_SIZE},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,5,2,2,60,60,150,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -1394,8 +1491,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     yellow = "&H0000D6FF&"
     for pi, ph in enumerate(phrases):
         p_start = ph[0][0] if pi == 0 else max(ph[0][0] - 0.05, phrases[pi - 1][-1][1])
-        p_end = phrases[pi + 1][0][0] - 0.05 if pi + 1 < len(phrases) else min(ph[-1][1] + 0.6, duration)
+        p_end = phrases[pi + 1][0][0] - 0.05 if pi + 1 < len(phrases) else min(ph[-1][1] + 0.45, duration)
         p_end = max(p_end, ph[-1][1])
+        if p_end - p_start < 0.08:
+            p_end = min(duration, p_start + 0.08)
         for wi, (s, e, w) in enumerate(ph):
             a = p_start if wi == 0 else s
             b = ph[wi + 1][0] if wi + 1 < len(ph) else p_end
@@ -1413,6 +1512,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     path = Path(path)
     path.write_text(header + "\n".join(ev) + "\n", encoding="utf-8")
     return path
+
+
+def ass_without_footer(src: Path, dest: Path | None = None) -> Path:
+    src = Path(src)
+    dest = Path(dest or src.with_name(src.stem + "_burn.ass"))
+    kept = [line for line in src.read_text(encoding="utf-8").splitlines() if ",Foot," not in line]
+    dest.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    return dest
+
+
+def parse_ass_captions(path: Path) -> list[tuple[float, float, str]]:
+    events = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if not line.startswith("Dialogue:") or ",Cap," not in line:
+            continue
+        parts = line.split(",", 9)
+        if len(parts) < 10:
+            continue
+        text = re.sub(r"\{[^}]*\}", "", parts[9])
+        events.append((_ass_seconds(parts[1]), _ass_seconds(parts[2]), text))
+    return events
 
 
 def ffmpeg_escape(path: Path | str) -> str:
@@ -1579,6 +1699,30 @@ def layout_filter(src_w: int, src_h: int, crop_bottom: int = 0) -> tuple[str, in
     return filt, fg_y, fg_h
 
 
+def _subpixel_zoom(im: Image.Image, zoom: float) -> Image.Image:
+    zoom = max(float(zoom), 1.0)
+    if abs(zoom - 1.0) < 1e-6:
+        return im
+    width, height = im.size
+    cx, cy = width / 2.0, height / 2.0
+    inv = 1.0 / zoom
+    return im.transform(
+        (width, height),
+        Image.AFFINE,
+        (inv, 0.0, cx - cx * inv, 0.0, inv, cy - cy * inv),
+        resample=Image.BICUBIC,
+    )
+
+
+def _fade_overlay(overlay: Image.Image, alpha: float) -> Image.Image:
+    if alpha >= 0.999:
+        return overlay
+    faded = overlay.copy()
+    channel = faded.split()[-1].point(lambda px: int(px * max(0.0, min(1.0, alpha))))
+    faded.putalpha(channel)
+    return faded
+
+
 def _character_segment(
     plate_png: Path,
     overlay_png: Path,
@@ -1588,43 +1732,45 @@ def _character_segment(
     static_png: Path | None = None,
     animate: bool = True,
 ) -> Path:
-    n = int(round(dur * FPS))
-    slide = (
-        f"overlay=0:'if(lt(t,{ANIM_S:.2f}),22*(1-t/{ANIM_S:.2f}),0)':format=auto"
-        if animate else "overlay=0:0:format=auto"
-    )
-    fade = f"format=rgba,fade=t=in:st=0:d={ANIM_S:.2f}:alpha=1" if animate else "format=rgba"
-    if static_png:
-        fc = (
-            f"[0:v]scale=2160:3840:flags=lanczos,"
-            f"zoompan=z='1+{zoom}*on/{max(n - 1, 1)}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={VW}x{VH}:fps={FPS}[z];"
-            f"[z][2:v]overlay=0:0:format=auto[base];"
-            f"[1:v]{fade}[ov];"
-            f"[base][ov]{slide},format=yuv420p[v]"
-        )
-        inputs = [
-            "-loop", "1", "-framerate", str(FPS), "-i", str(plate_png),
-            "-loop", "1", "-framerate", str(FPS), "-i", str(overlay_png),
-            "-loop", "1", "-framerate", str(FPS), "-i", str(static_png),
-        ]
-    else:
-        fc = (
-            f"[0:v]scale=2160:3840:flags=lanczos,"
-            f"zoompan=z='1+{zoom}*on/{max(n - 1, 1)}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={VW}x{VH}:fps={FPS}[z];"
-            f"[1:v]{fade}[ov];"
-            f"[z][ov]{slide},format=yuv420p[v]"
-        )
-        inputs = [
-            "-loop", "1", "-framerate", str(FPS), "-i", str(plate_png),
-            "-loop", "1", "-framerate", str(FPS), "-i", str(overlay_png),
-        ]
-    run([
+    n = max(int(round(dur * FPS)), 1)
+    plate = Image.open(plate_png).convert("RGB")
+    if plate.size != (VW, VH):
+        plate = plate.resize((VW, VH), Image.LANCZOS)
+    overlay = Image.open(overlay_png).convert("RGBA")
+    static = Image.open(static_png).convert("RGBA") if static_png else None
+    cmd = [
         ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
-        *inputs,
-        "-filter_complex", fc, "-map", "[v]", "-frames:v", str(n),
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{VW}x{VH}", "-r", str(FPS), "-i", "pipe:0",
+        "-frames:v", str(n),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-profile:v", "high",
         "-r", str(FPS), "-pix_fmt", "yuv420p", str(out),
-    ], timeout=180)
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert proc.stdin is not None
+        for i in range(n):
+            t = i / FPS
+            z = 1.0 + float(zoom) * (i / max(n - 1, 1))
+            frame = _subpixel_zoom(plate, z).convert("RGBA")
+            ov = overlay
+            dy = 0.0
+            if animate:
+                progress = min(1.0, t / ANIM_S) if ANIM_S > 0 else 1.0
+                ov = _fade_overlay(overlay, progress)
+                dy = 22.0 * (1.0 - progress)
+            frame.alpha_composite(ov, (0, int(round(dy))))
+            if static:
+                frame.alpha_composite(static)
+            proc.stdin.write(frame.convert("RGB").tobytes())
+        proc.stdin.close()
+        rc = proc.wait(timeout=180)
+        if rc != 0:
+            err = (proc.stderr.read() if proc.stderr else b"").decode("utf-8", "replace")[-700:]
+            raise RuntimeError(f"character segment failed: {err}")
+    except Exception:
+        if proc.poll() is None:
+            proc.kill()
+        raise
     return out
 
 
@@ -1647,7 +1793,8 @@ def render_clip_body(
     )
     if lang == "es":
         fc += (
-            "[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-14:TP=-1.5[vo];"
+            f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-14:TP=-1.5,"
+            f"afade=t=in:st=0:d={VO_FADE_IN_S:.3f},afade=t=out:st={max(duration - VO_FADE_OUT_S, 0):.3f}:d={VO_FADE_OUT_S:.3f}[vo];"
             "[0:a]volume=0.04,highpass=f=120,lowpass=f=5000,aresample=48000,aformat=channel_layouts=stereo[bed];"
             "[vo][bed]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.89[a]"
         )
@@ -1671,64 +1818,96 @@ def render_clip_body(
     return out_mp4
 
 
-def find_risk_window(words: list, body_d: float, lang: str, lead: float = 0.25) -> tuple[float, float]:
-    keys = ("arriesga", "riesgo", "máximo", "maximo", "uno") if lang == "es" else ("risk", "percent", "rule", "one")
-    hit = None
+def find_risk_window(words: list, body_d: float, lang: str, lead: float = BODY_LEAD_S) -> tuple[float, float]:
+    start_keys = ("arriesga",) if lang == "es" else ("risk",)
+    end_keys = ("operacion",) if lang == "es" else ("trade",)
+    start_hit = None
+    end_hit = None
     for start, end, word in words:
         token = _norm_word(word)
-        if any(token.startswith(_norm_word(k)) or _norm_word(k) in token for k in keys):
-            hit = (start, end, word)
+        if start_hit is None and any(token.startswith(_norm_word(k)) for k in start_keys):
+            start_hit = (start, end, word)
+            continue
+        if start_hit is not None and any(token.startswith(_norm_word(k)) or _norm_word(k) in token for k in end_keys):
+            end_hit = (start, end, word)
             break
-    remain = max(body_d - 2.8, 15.0)
-    pre_target = remain * 3 / 5
-    pre_min, pre_max = 3 * CHART_CUT_MIN, 3 * CHART_CUT_MAX
-    post_min, post_max = 2 * CHART_CUT_MIN, 2 * CHART_CUT_MAX
-    if hit:
-        ch_s = lead + hit[0] - 0.18
+    next_after = None
+    if start_hit:
+        ch_s = lead + start_hit[0]
+        ch_e = lead + (end_hit[1] if end_hit else start_hit[1])
+        anchor_end = end_hit[1] if end_hit else start_hit[1]
+        for start, _end, _word in words:
+            if start >= anchor_end - 1e-3:
+                next_after = start
+                break
     else:
-        ch_s = pre_target
-    ch_s = min(max(ch_s, pre_min), min(pre_max, body_d - CHAR_CUT_MIN - post_min))
-    ch_s = fr30(ch_s)
-    ch_d = min(CHAR_CUT_MAX, max(CHAR_CUT_MIN, 2.8))
-    post_total = body_d - ch_s - ch_d
-    if post_total < post_min:
-        ch_d = max(CHAR_CUT_MIN, body_d - ch_s - post_min)
-        post_total = body_d - ch_s - ch_d
-    if post_total > post_max:
-        ch_d = min(CHAR_CUT_MAX, body_d - ch_s - post_max)
-    ch_e = fr30(ch_s + min(CHAR_CUT_MAX, max(CHAR_CUT_MIN, ch_d)))
-    if body_d - ch_e < post_min:
-        ch_e = fr30(body_d - post_min)
-        ch_s = fr30(max(pre_min, ch_e - CHAR_CUT_MAX))
+        ch_s = max(0.8, body_d * 0.46)
+        ch_e = ch_s + 2.8
+    if ch_e - ch_s < CHAR_CUT_MIN:
+        ch_e = ch_s + CHAR_CUT_MIN
+    if next_after is not None:
+        ch_e = min(ch_e, lead + next_after - 0.02)
+    # Keep the interrupt on the spoken risk phrase. Extend rather than sliding later words.
+    if ch_e > body_d - 0.45:
+        ch_e = body_d - 0.45
+        ch_s = max(0.4, ch_e - max(CHAR_CUT_MIN, ch_e - ch_s))
+    min_cut = CHAR_CUT_MIN
+    if next_after is not None:
+        room = (lead + next_after - 0.02) - ch_s
+        min_cut = min(CHAR_CUT_MIN, max(1.8, room))
+    ch_s = fr30(max(0.3, ch_s))
+    ch_e = fr30(min(body_d - 0.3, max(ch_s + min_cut, ch_e)))
+    if next_after is not None:
+        ch_e = min(ch_e, fr30(lead + next_after - 0.02))
+        if ch_e <= ch_s + 0.4:
+            ch_e = fr30(min(body_d - 0.3, ch_s + CHAR_CUT_MIN))
     return ch_s, ch_e
 
 
 def _chart_zoom_filter(duration: float, src_w: int, src_h: int) -> str:
-    d = max(float(duration), 0.12)
-    up_w, up_h = src_w * 2, src_h * 2
+    n = max(int(round(float(duration) * FPS)), 1)
+    up_w, up_h = src_w * CHART_ZOOM_SUPER, src_h * CHART_ZOOM_SUPER
+    zoom_span = CHART_ZOOM_END - 1.0
     return (
         f"fps={FPS},scale={up_w}:{up_h}:flags=lanczos,"
-        f"scale=w='trunc(iw*(1+0.07*t/{d:.4f})/2)*2':h='trunc(ih*(1+0.07*t/{d:.4f})/2)*2':eval=frame:flags=lanczos,"
-        f"crop={up_w}:{up_h}:(iw-ow)/2:(ih-oh)/2,"
+        f"zoompan=z='1+{zoom_span:.4f}*on/{max(n - 1, 1)}':"
+        f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={up_w}x{up_h}:fps={FPS},"
         f"scale={src_w}:{src_h}:flags=lanczos,setsar=1"
     )
 
 
-def _render_chart_cut(src: Path, duration: float, out: Path) -> Path:
+def _chart_static_filter(src_w: int, src_h: int) -> str:
+    return f"fps={FPS},scale={src_w}:{src_h}:flags=lanczos,setsar=1"
+
+
+def _render_chart_cut(src: Path, duration: float, out: Path, smooth_zoom: bool = True) -> Path:
     info = ffprobe_info(src)
     src_w, src_h = info["width"] or 1080, info["height"] or 492
     n = int(round(duration * FPS))
-    vf = _chart_zoom_filter(duration, src_w, src_h)
-    run([
-        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
-        "-stream_loop", "-1", "-i", str(src), "-an", "-vf", vf,
-        "-frames:v", str(n), "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
-        "-pix_fmt", "yuv420p", "-r", str(FPS), str(out),
-    ], timeout=120)
+    vf = _chart_zoom_filter(duration, src_w, src_h) if smooth_zoom else _chart_static_filter(src_w, src_h)
+    try:
+        run([
+            ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+            "-stream_loop", "-1", "-i", str(src), "-an", "-vf", vf,
+            "-frames:v", str(n), "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
+            "-pix_fmt", "yuv420p", "-r", str(FPS), str(out),
+        ], timeout=90)
+    except Exception as e:
+        if not smooth_zoom:
+            raise
+        log(f"chart 3x zoom fallback to static frame: {e}")
+        return _render_chart_cut(src, duration, out, smooth_zoom=False)
     return out
 
 
-def _layout_chart_clip(chart_mp4: Path, badge_png: Path, duration: float, out: Path, animate_badge: bool) -> Path:
+def _layout_chart_clip(
+    chart_mp4: Path,
+    badge_png: Path,
+    duration: float,
+    out: Path,
+    animate_badge: bool,
+    footer_png: Path | None = None,
+) -> Path:
     info = ffprobe_info(chart_mp4)
     src_w, src_h = info["width"] or 1080, info["height"] or 492
     fg_h = int(round(VW * src_h / max(src_w, 1) / 2) * 2)
@@ -1747,11 +1926,20 @@ def _layout_chart_clip(chart_mp4: Path, badge_png: Path, duration: float, out: P
         f"drawbox=x=0:y={fg_y - 4}:w={VW}:h=4:color={GOLD_BAR}@0.9:t=fill,"
         f"drawbox=x=0:y={fg_y + fg_h}:w={VW}:h=4:color={GOLD_BAR}@0.9:t=fill[lay0];"
         f"[1:v]{fade}[bd];"
-        f"[lay0][bd]{slide},fps={FPS},setsar=1,format=yuv420p[v]"
+        f"[lay0][bd]{slide}[lay1]"
     )
+    inputs = [
+        "-i", str(chart_mp4),
+        "-loop", "1", "-framerate", str(FPS), "-i", str(badge_png),
+    ]
+    if footer_png:
+        lay += f";[2:v]format=rgba[ft];[lay1][ft]overlay=0:0:format=auto,fps={FPS},setsar=1,format=yuv420p[v]"
+        inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", str(footer_png)])
+    else:
+        lay += f";[lay1]fps={FPS},setsar=1,format=yuv420p[v]"
     run([
         ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
-        "-i", str(chart_mp4), "-loop", "1", "-framerate", str(FPS), "-i", str(badge_png),
+        *inputs,
         "-filter_complex", lay, "-map", "[v]", "-an",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-r", str(FPS),
         "-pix_fmt", "yuv420p", "-t", f"{duration:.3f}", str(out),
@@ -1795,22 +1983,26 @@ def render_chart_body(
         _render_chart_cut(src, dur, cut)
         zoomed.append(cut)
     badge_png = work / "ny_badge.png"
+    footer_png = work / "body_footer.png"
     _ny_badge_overlay(lang).save(badge_png)
+    _footer_overlay(lang).save(footer_png)
     pre_silent = work / "charts_pre.mp4"
     post_silent = work / "charts_post.mp4"
     _concat_videos(zoomed[:3], pre_silent)
     _concat_videos(zoomed[3:], post_silent)
     lay_pre = work / "lay_pre.mp4"
     lay_post = work / "lay_post.mp4"
-    _layout_chart_clip(pre_silent, badge_png, pre_total, lay_pre, animate_badge=True)
-    _layout_chart_clip(post_silent, badge_png, post_total, lay_post, animate_badge=False)
+    _layout_chart_clip(pre_silent, badge_png, pre_total, lay_pre, animate_badge=True, footer_png=footer_png)
+    _layout_chart_clip(post_silent, badge_png, post_total, lay_post, animate_badge=False, footer_png=footer_png)
 
     plate_png = work / "mid_plate.png"
     overlay_png = work / "mid_overlay.png"
     _character_plate(CHAR_DIR / "analytical.png").save(plate_png)
     _mid_overlay(lang).save(overlay_png)
     mid_mp4 = work / "mid.mp4"
-    _character_segment(plate_png, overlay_png, ch_e - ch_s, mid_mp4, zoom=0.06, animate=True)
+    _character_segment(
+        plate_png, overlay_png, ch_e - ch_s, mid_mp4, zoom=0.06, static_png=footer_png, animate=True,
+    )
 
     raw = work / "body_raw.mp4"
     run([
@@ -1826,15 +2018,20 @@ def render_chart_body(
     ], timeout=180)
 
     hide_ass_windows(ass_path, [(ch_s, ch_e)])
-    ass_esc = ffmpeg_escape(ass_path)
+    burn_ass = ass_without_footer(ass_path, work / "body_burn.ass")
+    ass_esc = ffmpeg_escape(burn_ass)
     fonts_esc = ffmpeg_escape(FONT_PATH.parent)
+    voice_d = media_duration(voice_wav)
     proc = subprocess.run(
         [
             ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(raw), "-i", str(voice_wav),
             "-filter_complex",
             f"[0:v]ass='{ass_esc}':fontsdir='{fonts_esc}',format=yuv420p,fps={FPS}[v];"
-            f"[1:a]aresample=48000,aformat=channel_layouts=stereo,adelay=250|250,apad,atrim=0:{duration:.3f}[a]",
+            f"[1:a]aresample=48000,aformat=channel_layouts=stereo,"
+            f"afade=t=in:st=0:d={VO_FADE_IN_S:.3f},afade=t=out:st={max(voice_d - VO_FADE_OUT_S, 0):.3f}:d={VO_FADE_OUT_S:.3f},"
+            f"adelay={int(round(BODY_LEAD_S * 1000))}|{int(round(BODY_LEAD_S * 1000))},"
+            f"apad,atrim=0:{duration:.3f}[a]",
             "-map", "[v]", "-map", "[a]",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-profile:v", "high",
             "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
@@ -1900,10 +2097,10 @@ def mix_final_audio(
     char_end: float | None = None,
 ) -> Path:
     total = intro_d + body_d + outro_d
-    lead = 0.12
+    lead = INTRO_LEAD_S
     v_lufs = lufs(intro_wav)
     m_lufs = lufs(music)
-    music_gain = (v_lufs - 19.0) - m_lufs
+    music_gain = (v_lufs - MUSIC_BELOW_VOICE_DB) - m_lufs
     w_lufs = lufs(whoosh)
     whoosh_gain = ((v_lufs - 9.0) - w_lufs) if w_lufs > -60 else -6
     whoosh_soft = whoosh_gain - 4
@@ -1923,16 +2120,21 @@ def mix_final_audio(
         (max(tc2 - 0.15, 0.0), whoosh_soft),
         (max(t_outro - 0.10, 0.0), whoosh_gain),
     ]
+    intro_vo_d = media_duration(intro_wav)
+    outro_vo_d = media_duration(outro_wav)
     af = (
         f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-14:TP=-1.5,aresample=48000,"
+        f"afade=t=in:st=0:d={VO_FADE_IN_S:.3f},afade=t=out:st={max(intro_vo_d - VO_FADE_OUT_S, 0):.3f}:d={VO_FADE_OUT_S:.3f},"
         f"adelay={ms(lead)}|{ms(lead)},apad,atrim=0:{intro_d:.3f}[iv];"
-        f"[2:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{body_d:.3f}[mv];"
+        f"[2:a]aresample=48000,aformat=channel_layouts=stereo,"
+        f"afade=t=in:st=0:d={VO_FADE_IN_S:.3f},apad,atrim=0:{body_d:.3f}[mv];"
         f"[3:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-14:TP=-1.5,aresample=48000,"
-        f"adelay={ms(lead)}|{ms(lead)},apad,atrim=0:{outro_d:.3f}[ov];"
+        f"afade=t=in:st=0:d={VO_FADE_IN_S:.3f},afade=t=out:st={max(outro_vo_d - VO_FADE_OUT_S, 0):.3f}:d={VO_FADE_OUT_S:.3f},"
+        f"adelay={ms(OUTRO_LEAD_S)}|{ms(OUTRO_LEAD_S)},apad,atrim=0:{outro_d:.3f}[ov];"
         f"[iv][mv][ov]concat=n=3:v=0:a=1,asplit=2[voice][sc];"
         f"[4:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{total:.3f},"
         f"volume={music_gain:.2f}dB,afade=t=in:st=0:d=0.5,afade=t=out:st={max(total - fo, 0):.3f}:d={fo}[musraw];"
-        f"[musraw][sc]sidechaincompress=threshold=0.03:ratio=7:attack=18:release=260:makeup=1.15:knee=6:detection=rms[mus];"
+        f"[musraw][sc]sidechaincompress=threshold=0.05:ratio=2.2:attack=50:release=400:makeup=1[mus];"
         f"[5:a]aresample=48000,aformat=channel_layouts=stereo,asplit=4[wa][wb][wc][wd];"
     )
     labels = ["[voice]", "[mus]"]
@@ -1969,18 +2171,30 @@ def mix_final_audio(
     return out_mp4
 
 
-def fit_voice_to_window(wav: Path, words: list, min_d: float, max_d: float, work: Path, tag: str) -> tuple[Path, list, float]:
+def fit_voice_to_window(
+    wav: Path,
+    words: list,
+    min_d: float,
+    max_d: float,
+    work: Path,
+    tag: str,
+    pad: float = 0.25,
+    max_tempo: float = 1.25,
+) -> tuple[Path, list, float]:
     dur = media_duration(wav)
     tempo = 1.0
-    if dur > max_d and max_d > 0:
-        tempo = min(dur / max_d, 1.25)
-        sped = work / f"{tag}_fit.wav"
-        run([ffmpeg_bin(), "-y", "-i", str(wav), "-filter:a", f"atempo={tempo:.4f}", "-c:a", "pcm_s16le", str(sped)])
-        wav = sped
-        words = [(s / tempo, e / tempo, w) for s, e, w in words]
-        dur = media_duration(wav)
-    dur = max(min_d, min(max_d, dur + 0.25))
-    return wav, words, dur
+    if max_d > 0 and dur + pad > max_d and dur > 0 and max_tempo > 1.001:
+        tempo = min(dur / max(max_d - pad, 0.4), max_tempo)
+        if tempo > 1.001:
+            sped = work / f"{tag}_fit.wav"
+            run([ffmpeg_bin(), "-y", "-i", str(wav), "-filter:a", f"atempo={tempo:.4f}", "-c:a", "pcm_s16le", str(sped)])
+            wav = sped
+            words = [(s / tempo, e / tempo, w) for s, e, w in words]
+            dur = media_duration(wav)
+    # Never clamp the window below the spoken audio. Truncating the VO is what
+    # chopped "disciplina" and flashed the last karaoke frame.
+    window = max(min_d, dur + pad)
+    return wav, words, window
 
 
 def render_short(
@@ -2005,21 +2219,27 @@ def render_short(
 
     intro_wav, intro_words, _ = synthesize_voice_words(intro["voice_text"], lang, sources, work, "intro_vo")
     outro_wav, outro_words, _ = synthesize_voice_words(outro["voice_text"], lang, sources, work, "outro_vo")
-    intro_wav, _, intro_vo_d = fit_voice_to_window(intro_wav, intro_words, 1.6, 3.55, work, "intro")
-    outro_wav, _, outro_vo_d = fit_voice_to_window(outro_wav, outro_words, 3.6, 4.55, work, "outro")
+    intro_wav, _, intro_vo_d = fit_voice_to_window(intro_wav, intro_words, 1.6, 3.55, work, "intro", pad=INTRO_PAD_S)
+    outro_wav, _, outro_vo_d = fit_voice_to_window(
+        outro_wav, outro_words, 3.6, OUTRO_VOICE_MAX_S, work, "outro",
+        pad=OUTRO_PAD_S, max_tempo=OUTRO_MAX_TEMPO,
+    )
     intro_vo_d = media_duration(intro_wav)
     outro_vo_d = media_duration(outro_wav)
-    intro_d = fr30(max(3.0, min(4.0, 0.12 + intro_vo_d + 0.12)))
-    outro_d = fr30(max(4.2, min(5.0, 0.12 + outro_vo_d + 0.18)))
+    intro_d = scene_window(intro_vo_d, INTRO_LEAD_S, INTRO_PAD_S, min_d=3.0)
+    outro_d = scene_window(outro_vo_d, OUTRO_LEAD_S, OUTRO_PAD_S, min_d=4.2)
 
     ip, io, ifr = work / "intro_plate.png", work / "intro_overlay.png", work / "intro_footer.png"
     op, oo, ost = work / "outro_plate.png", work / "outro_overlay.png", work / "outro_static.png"
+    footer_ov = _footer_overlay(lang)
     _character_plate(CHAR_DIR / "alert.png").save(ip)
     _intro_hook_overlay(intro).save(io)
-    _footer_overlay(lang).save(ifr)
+    footer_ov.save(ifr)
     _character_plate(CHAR_DIR / "cta.png").save(op)
     _outro_cta_overlay(outro).save(oo)
-    _outro_static_overlay(outro, lang).save(ost)
+    outro_static = _outro_static_overlay(outro, lang)
+    outro_static.alpha_composite(footer_ov)
+    outro_static.save(ost)
     intro_mp4, outro_mp4 = work / "intro.mp4", work / "outro.mp4"
     _character_segment(ip, io, intro_d, intro_mp4, zoom=0.06, static_png=ifr, animate=True)
     _character_segment(op, oo, outro_d, outro_mp4, zoom=0.05, static_png=ost, animate=True)
@@ -2063,10 +2283,15 @@ def render_short(
             except Exception as e:
                 log(f"energy scan fallback to 0: {e}")
             body_wav, body_words, _ = synthesize_voice_words(script["voice"], lang, sources, work, "body_vo")
+            body_audio_d = media_duration(body_wav)
             if lang == "es":
-                body_wav, body_words, body_d = fit_voice_to_window(body_wav, body_words, 20.0, min(35.0, max(clip_len, 20.0)), work, "body")
+                body_wav, body_words, body_d = fit_voice_to_window(
+                    body_wav, body_words, 20.0, min(35.0, max(clip_len, 20.0)), work, "body", pad=BODY_PAD_S,
+                )
+                body_audio_d = media_duration(body_wav)
+                body_d = max(body_d, body_audio_d + BODY_PAD_S)
             else:
-                body_d = clip_len
+                body_d = max(clip_len, body_audio_d + BODY_PAD_S)
             phrases = group_phrases(body_words, max_words=4, max_chars=26)
             ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d)
             render_clip_body(video, start, body_d, ass_path, body_wav, lang, body_mp4)
@@ -2080,10 +2305,15 @@ def render_short(
 
     if body_mode != "clip":
         body_wav, body_words, _ = synthesize_voice_words(script["voice"], lang, sources, work, "body_vo")
-        body_wav, body_words, body_d = fit_voice_to_window(body_wav, body_words, 19.2, 21.6, work, "body")
-        body_d = fr30(max(19.2, min(21.6, body_d)))
+        body_wav, body_words, _fitted = fit_voice_to_window(
+            body_wav, body_words, 19.2, 24.0, work, "body", pad=BODY_PAD_S,
+        )
+        body_audio_d = media_duration(body_wav)
+        body_d = scene_window(body_audio_d, BODY_LEAD_S, BODY_PAD_S, min_d=19.2)
+        if body_d < body_audio_d + 0.2:
+            body_d = fr30(body_audio_d + BODY_PAD_S + BODY_LEAD_S)
         phrases = group_phrases(
-            [(s + 0.25, e + 0.25, w) for s, e, w in body_words],
+            [(s + BODY_LEAD_S, e + BODY_LEAD_S, w) for s, e, w in body_words],
             max_words=4, max_chars=26,
         )
         ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d)
@@ -2118,6 +2348,9 @@ def render_short(
         "onscreen": onscreen_copy_for_lang(meta, lang),
         "broll": chart_info.get("broll") or [],
         "char_cut": [chart_info.get("char_start"), chart_info.get("char_end")] if chart_info else [],
+        "body_audio_s": media_duration(body_wav) if "body_wav" in locals() else 0.0,
+        "outro_audio_s": outro_vo_d,
+        "outro_tempo": 1.0,
         **clip_info,
     }
 
