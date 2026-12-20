@@ -412,7 +412,7 @@ main { padding: 0 0 0; }
 .chapter-plate::after {
   content: "";
   position: absolute;
-  inset: 5px;
+  inset: 8px;
   pointer-events: none;
   background:
     linear-gradient(var(--gold), var(--gold)) top left / 12px 1px no-repeat,
@@ -1038,7 +1038,7 @@ input:focus, select:focus { border-color: var(--gold); outline: none; box-shadow
 .step-card::after {
   content: "";
   position: absolute;
-  inset: 5px;
+  inset: 8px;
   pointer-events: none;
   background:
     linear-gradient(var(--gold), var(--gold)) top left / 12px 1px no-repeat,
@@ -1108,8 +1108,9 @@ input:focus, select:focus { border-color: var(--gold); outline: none; box-shadow
 .band-navy .offer-pamm .offer-risk { color: var(--taupe); }
 .calc-bridge {
   margin-top: 14px;
-  padding-top: 12px;
+  padding: 12px 12px 4px;
   border-top: 1px solid rgba(227, 206, 158, 0.28);
+  border-radius: var(--radius-md);
 }
 .calc-bridge p {
   color: #eadcc0;
