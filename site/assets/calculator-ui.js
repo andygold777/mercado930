@@ -25,19 +25,66 @@
     return "$" + Number(n).toLocaleString(es ? "es-US" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+  function syncInstrumentPills() {
+    document.querySelectorAll("[data-instrument]").forEach(function (btn) {
+      btn.setAttribute("aria-pressed", btn.getAttribute("data-instrument") === instrument.value ? "true" : "false");
+    });
+  }
+
   function syncInstrument() {
     var spec = LotCalc.INSTRUMENTS[instrument.value];
-    stopUnit.textContent = units[instrument.value] || "";
-    usdjpyWrap.hidden = instrument.value !== "USDJPY";
-    if (spec && spec.defaultValue != null && !valueInput.dataset.touched) {
+    if (stopUnit) stopUnit.textContent = units[instrument.value] || "";
+    if (usdjpyWrap) usdjpyWrap.hidden = instrument.value !== "USDJPY";
+    if (spec && spec.defaultValue != null && valueInput && !valueInput.dataset.touched) {
       valueInput.placeholder = String(spec.defaultValue);
     }
-    if (instrument.value === "USDJPY" && !valueInput.dataset.touched) {
+    if (instrument.value === "USDJPY" && valueInput && !valueInput.dataset.touched) {
       valueInput.placeholder = es ? "se calcula con el precio" : "derived from the rate";
+    }
+    syncInstrumentPills();
+  }
+
+  function setOut(id, text) {
+    var node = $(id);
+    if (node) node.textContent = text;
+  }
+
+  function riskLevel(pct) {
+    if (!isFinite(pct) || pct <= 0) return "safe";
+    if (pct <= 1) return "safe";
+    if (pct <= 2) return "moderate";
+    return "aggressive";
+  }
+
+  function updateMeter(pct) {
+    var meter = $("risk-meter");
+    if (!meter) return;
+    var level = riskLevel(pct);
+    var fill = meter.querySelector(".meter-fill");
+    var status = $("risk-meter-status");
+    var width = Math.max(4, Math.min(100, (Number(pct) / 4) * 100));
+    meter.setAttribute("data-level", level);
+    if (fill) fill.style.width = width + "%";
+    if (status) {
+      var labels = es ? {
+        safe: "Disciplina segura · riesgo ≤ 1%",
+        moderate: "Disciplina moderada · riesgo 1–2%",
+        aggressive: "Riesgo agresivo · por encima de 2%"
+      } : {
+        safe: "Safe discipline · risk ≤ 1%",
+        moderate: "Moderate discipline · risk 1–2%",
+        aggressive: "Aggressive risk · above 2%"
+      };
+      status.textContent = labels[level];
     }
   }
 
-  function setOut(id, text) { $(id).textContent = text; }
+  function syncPresetButtons() {
+    var current = String($("risk").value);
+    document.querySelectorAll(".presets button").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-risk") === current ? "true" : "false");
+    });
+  }
 
   function clearResults() {
     ["out-lots", "out-risk", "out-loss", "out-unit",
@@ -47,13 +94,15 @@
      "pc-label", "pc-dist", "pc-profit", "pc-loss"].forEach(function (id) {
       setOut(id, "—");
     });
-    $("custom-row").hidden = true;
-    $("below-min").hidden = true;
+    if ($("custom-row")) $("custom-row").hidden = true;
+    if ($("below-min")) $("below-min").hidden = true;
   }
 
   function run() {
-    err.textContent = "";
-    $("below-min").hidden = true;
+    if (err) err.textContent = "";
+    if ($("below-min")) $("below-min").hidden = true;
+    updateMeter(Number($("risk").value));
+    syncPresetButtons();
     var input = {
       instrument: instrument.value,
       balance: $("balance").value,
@@ -62,7 +111,7 @@
       lotStep: $("lotstep").value,
       targetRR: $("rr").value
     };
-    if (valueInput.value !== "") input.valuePerUnit = valueInput.value;
+    if (valueInput && valueInput.value !== "") input.valuePerUnit = valueInput.value;
     if (instrument.value === "USDJPY") input.usdjpyRate = $("usdjpy").value;
 
     var r = LotCalc.calculate(input);
@@ -86,7 +135,7 @@
         minLot: "Minimum lot must be greater than 0.",
         usdjpyRate: "Enter the current USD/JPY price."
       };
-      err.textContent = messages[r.error] || (es ? "Revisa los datos." : "Check the inputs.");
+      if (err) err.textContent = messages[r.error] || (es ? "Revisa los datos." : "Check the inputs.");
       clearResults();
       return;
     }
@@ -97,7 +146,7 @@
     setOut("out-unit", money(r.perUnitAtLots) + (es ? " por pip/punto con ese lotaje · " : " per pip/point at that size · ")
       + money(r.valuePerUnitPerLot) + (es ? " por 1.00 lote" : " per 1.00 lot"));
 
-    if (r.belowMin) {
+    if (r.belowMin && $("below-min")) {
       $("below-min").hidden = false;
       $("below-min").textContent = es
         ? "El lotaje calculado queda por debajo del mínimo (" + r.minLot + "). Reduce el stop, aumenta el riesgo con cuidado, o no operes este setup."
@@ -111,28 +160,31 @@
       setOut("p" + n + "-loss", money(r.lossAtStop));
     });
 
-    if (r.custom) {
+    if (r.custom && $("custom-row")) {
       $("custom-row").hidden = false;
       setOut("pc-label", "1:" + r.custom.rr);
       setOut("pc-dist", String(r.custom.targetDistance));
       setOut("pc-profit", money(r.custom.profit));
       setOut("pc-loss", money(r.lossAtStop));
-    } else {
+    } else if ($("custom-row")) {
       $("custom-row").hidden = true;
     }
   }
 
   instrument.addEventListener("change", function () { syncInstrument(); run(); });
-  valueInput.addEventListener("input", function () { valueInput.dataset.touched = "1"; run(); });
+  if (valueInput) valueInput.addEventListener("input", function () { valueInput.dataset.touched = "1"; run(); });
   form.addEventListener("input", run);
   form.addEventListener("change", run);
   document.querySelectorAll(".presets button").forEach(function (btn) {
     btn.addEventListener("click", function () {
       $("risk").value = btn.getAttribute("data-risk");
-      document.querySelectorAll(".presets button").forEach(function (b) {
-        b.setAttribute("aria-pressed", b === btn ? "true" : "false");
-      });
       run();
+    });
+  });
+  document.querySelectorAll("[data-instrument]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      instrument.value = btn.getAttribute("data-instrument");
+      instrument.dispatchEvent(new Event("change", { bubbles: true }));
     });
   });
 
