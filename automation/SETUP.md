@@ -1,0 +1,89 @@
+# Motor automático de X + Shorts (Mercado 930 / Vector Games)
+
+Guía corta para dejar el autopost en marcha. Costo de runtime: **cero**. No usa APIs de pago.
+
+El sitio (`site/`), la verificación de Google Search Console y el brief de Telegram de las 9:00 AM **no cambian**.
+
+---
+
+## Horario semanal (hora de Nueva York)
+
+| Día | Hora ET | Qué sale |
+|---|---|---|
+| Lun–Vie | **8:45 AM** | X · slot `morning` · LVL 9:30 / Boss Fight |
+| Lun–Vie | **1:30 PM** | X · slot `midday` |
+| Lun–Vie | **6:30 PM** | X · slot `evening` |
+| Sábado | **11:00 AM** | X · slot `weekend` · Score Recap |
+| Lun / Mié / Vie | **11:00 AM** | Short vertical (clip del Coach Zuri o faceless) |
+
+Los workflows disparan en UTC con pareja EDT/EST. El script solo publica cuando el reloj de `America/New_York` cae en la ventana. Así no se duplica el post al cambiar el horario de verano.
+
+---
+
+## Secretos de GitHub
+
+Abre **Settings → Secrets and variables → Actions → New repository secret**.
+
+### X (obligatorio para publicar de verdad)
+
+| Secreto | Qué es |
+|---|---|
+| `X_API_KEY` | API Key de la app de X |
+| `X_API_SECRET` | API Secret |
+| `X_ACCESS_TOKEN` | Access Token de la cuenta |
+| `X_ACCESS_TOKEN_SECRET` | Access Token Secret |
+
+La app necesita permiso de **lectura y escritura**. Si faltan estos secretos, el workflow hace dry-run, guarda PNG + texto en el artifact y termina en verde.
+
+### YouTube Shorts (opcional)
+
+| Secreto | Qué es |
+|---|---|
+| `YT_CLIENT_ID` | OAuth client ID de Google |
+| `YT_CLIENT_SECRET` | OAuth client secret |
+| `YT_REFRESH_TOKEN` | Refresh token con scope `youtube.upload` |
+
+Si faltan, el Short igual se genera y queda en el artifact.
+
+### TikTok por Telegram (opcional)
+
+| Secreto | Qué es |
+|---|---|
+| `MERCADO930_BOT_TOKEN` | El mismo token del bot (ya lo usas para el canal) |
+| `TIKTOK_DELIVERY_CHAT_ID` | Chat ID donde quieres recibir el `.mp4` + caption para pegarlo en TikTok a 1 tap |
+
+Siempre se escribe `caption_tiktok.txt` junto al video.
+
+---
+
+## Cómo probar a mano
+
+1. **Actions → Mercado 930 X autopost → Run workflow**  
+   Elige `slot` y marca `dry_run` si solo quieres ver la carta.
+2. **Actions → Mercado 930 Shorts engine → Run workflow**  
+   `mode=faceless` + `dry_run` genera un MP4 1080×1920 sin YouTube.
+3. Descarga el artifact del run.
+
+Local:
+
+```bash
+pip install -r automation/requirements.txt
+sudo apt-get install -y ffmpeg   # solo para Shorts
+python3 automation/x_autopost.py --dry-run --slot morning
+python3 automation/shorts_engine.py --mode faceless --dry-run --lang es
+python3 -m unittest discover -s automation/tests -v
+```
+
+---
+
+## Voz de marca
+
+- Apertura NY 9:30 = **LVL 9:30 / Boss Fight**
+- Cuenta 400% = **5× Power-Up**
+- PAMM = **AFK Mode** (~15% mensual aprox., siempre con aviso de riesgo)
+- Calculadora = **1% Shield**
+- Vector Games / Coach Zuri = **el Gremio / Playbook**
+
+Enlaces fijos: [sitio ES](https://andygold777.github.io/mercado930/es/) · [sitio EN](https://andygold777.github.io/mercado930/) · `@mercado930` · [YouTube](https://youtube.com/@vectorgames_) · [Crucial](https://dashboard.crucialmarkets.com/r/401491) · [Whop](https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera)
+
+Contenido educativo. No es consejo financiero. El trading y el PAMM pueden hacerte perder capital.

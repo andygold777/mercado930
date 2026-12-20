@@ -1,0 +1,86 @@
+name: Mercado 930 Shorts engine
+
+on:
+  schedule:
+    # Mon / Wed / Fri 11:00 AM ET
+    - cron: "0 15 * * 1,3,5"  # EDT
+    - cron: "0 16 * * 1,3,5"  # EST
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto tries a Coach Zuri clip, then falls back to faceless"
+        type: choice
+        options: [auto, clip, faceless]
+        default: auto
+      video_url:
+        description: "Optional YouTube URL override"
+        type: string
+        default: ""
+      lang:
+        description: "Caption / voice language"
+        type: choice
+        options: [es, en]
+        default: es
+      dry_run:
+        description: "Render only — skip YouTube and Telegram"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  shorts:
+    runs-on: ubuntu-latest
+    env:
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      MERCADO930_BOT_TOKEN: ${{ secrets.MERCADO930_BOT_TOKEN }}
+      TIKTOK_DELIVERY_CHAT_ID: ${{ secrets.TIKTOK_DELIVERY_CHAT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install dependencies
+        run: pip install -r automation/requirements.txt
+
+      - name: Scheduled Short
+        if: github.event_name == 'schedule'
+        run: python3 automation/shorts_engine.py --mode auto --lang es --scheduled
+
+      - name: Manual Short
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MODE: ${{ inputs.mode }}
+          VIDEO_URL: ${{ inputs.video_url }}
+          LANG_CODE: ${{ inputs.lang }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(--mode "$MODE" --lang "$LANG_CODE")
+          if [ -n "$VIDEO_URL" ]; then
+            args+=(--video-url "$VIDEO_URL")
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          python3 automation/shorts_engine.py "${args[@]}"
+
+      - name: Upload Short + TikTok caption
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shorts-${{ github.run_id }}
+          path: |
+            output/shorts/short.mp4
+            output/shorts/caption_tiktok.txt
+            output/shorts/meta.json
+          if-no-files-found: ignore

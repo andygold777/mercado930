@@ -1,0 +1,15 @@
+{
+  "channel_url": "https://youtube.com/@vectorgames_",
+  "channel_videos_url": "https://www.youtube.com/@vectorgames_/videos",
+  "manual_video_urls": [],
+  "clip_duration_min": 25,
+  "clip_duration_max": 35,
+  "clip_duration_default": 30,
+  "faceless_duration_min": 22,
+  "faceless_duration_max": 30,
+  "faceless_duration_default": 26,
+  "default_lang": "es",
+  "voice_es": "es-MX-DaliaNeural",
+  "voice_en": "en-US-JennyNeural",
+  "max_source_age_days": 21
+}

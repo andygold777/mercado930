@@ -1,0 +1,74 @@
+name: Mercado 930 X autopost
+
+on:
+  schedule:
+    # 8:45 AM ET morning
+    - cron: "45 12 * * 1-5"  # EDT
+    - cron: "45 13 * * 1-5"  # EST
+    # 1:30 PM ET midday
+    - cron: "30 17 * * 1-5"  # EDT
+    - cron: "30 18 * * 1-5"  # EST
+    # 6:30 PM ET evening
+    - cron: "30 22 * * 1-5"  # EDT
+    - cron: "30 23 * * 1-5"  # EST
+    # Saturday 11:00 AM ET weekend recap
+    - cron: "0 15 * * 6"     # EDT
+    - cron: "0 16 * * 6"     # EST
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "Post slot"
+        type: choice
+        options: [auto, morning, midday, evening, weekend]
+        default: auto
+      dry_run:
+        description: "Generate card + copy without posting to X"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    env:
+      X_API_KEY: ${{ secrets.X_API_KEY }}
+      X_API_SECRET: ${{ secrets.X_API_SECRET }}
+      X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+      X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r automation/requirements.txt
+
+      - name: Scheduled post
+        if: github.event_name == 'schedule'
+        run: python3 automation/x_autopost.py --scheduled
+
+      - name: Manual post
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          SLOT: ${{ inputs.slot }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(--slot "$SLOT")
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          python3 automation/x_autopost.py "${args[@]}"
+
+      - name: Upload dry-run / post artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: x-autopost-${{ github.run_id }}
+          path: output/x/
+          if-no-files-found: ignore

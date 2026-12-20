@@ -35,6 +35,9 @@ pip install -r bot/requirements.txt
 python3 bot/bot.py --dry-run --lang es
 python3 bot/bot.py --dry-run --lang en
 node site/tests/calculator.test.js
+pip install -r automation/requirements.txt
+python3 automation/x_autopost.py --dry-run --slot morning
+python3 -m unittest discover -s automation/tests -v
 ```
 
 Copy `bot/config.example.env` to `bot/.env` for a local send. Never commit `.env`.
@@ -67,6 +70,9 @@ El horario se dispara dos veces cada día laborable (`13:00` y `14:00` UTC). `bo
 pip install -r bot/requirements.txt
 python3 bot/bot.py --dry-run --lang es
 node site/tests/calculator.test.js
+pip install -r automation/requirements.txt
+python3 automation/x_autopost.py --dry-run --slot morning
+python3 -m unittest discover -s automation/tests -v
 ```
 
 Copia `bot/config.example.env` a `bot/.env` para un envío local. No subas `.env` al repositorio.
@@ -80,7 +86,10 @@ La tarjeta PAMM Trader del sitio ya está activa. `pammUrl` en `site/assets/conf
 ```
 site/                 GitHub Pages (EN + /es/)
 bot/                  Telegram brief (stdlib + Pillow)
-.github/workflows/    Pages deploy + weekday Telegram post
+automation/           X autopost + Coach Zuri / faceless Shorts
+.github/workflows/    Pages deploy + Telegram + X + Shorts
 ```
+
+X + Shorts setup (Spanish): [`automation/SETUP.md`](automation/SETUP.md).
 
 Educational content only. Not financial advice. Affiliate links are disclosed on every page.
