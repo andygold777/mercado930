@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lot Size & Risk Calculator for US30, NAS100, SPX500, Gold & Forex (Free)</title>
+  <meta name="description" content="Free lot size and risk calculator for US30, NAS100, SPX500, XAU/USD, EUR/USD, GBP/USD and USD/JPY.">
+  <meta name="theme-color" content="#1B2A38">
+  <link rel="canonical" href="https://andygold777.github.io/mercado930/calculator.html">
+  <link rel="alternate" hreflang="en" href="https://andygold777.github.io/mercado930/calculator.html">
+  <link rel="alternate" hreflang="es" href="https://andygold777.github.io/mercado930/es/calculadora.html">
+  <link rel="alternate" hreflang="x-default" href="https://andygold777.github.io/mercado930/calculator.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Lot Size & Risk Calculator for US30, NAS100, SPX500, Gold & Forex (Free)">
+  <meta property="og:description" content="Free lot size and risk calculator for US30, NAS100, SPX500, XAU/USD, EUR/USD, GBP/USD and USD/JPY.">
+  <meta property="og:url" content="https://andygold777.github.io/mercado930/calculator.html">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:image" content="https://andygold777.github.io/mercado930/assets/logo.jpg">
+  <link rel="icon" href="./assets/logo.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./assets/styles.css">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Lot Size & Risk Calculator",
+  "url": "https://andygold777.github.io/mercado930/calculator.html",
+  "inLanguage": "en",
+  "applicationCategory": "FinanceApplication",
+  "operatingSystem": "Any (web browser)",
+  "browserRequirements": "Requires JavaScript",
+  "description": "Free lot size and risk calculator for US30, NAS100, SPX500, XAU/USD, EUR/USD, GBP/USD and USD/JPY.",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
+}
+</script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "How is lot size calculated?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "First calculate dollar risk: balance × risk percentage. Then divide by (stop-loss distance × value of one pip or point per lot). The result is rounded down to the lot step."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How much is a pip worth on EUR/USD?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "On a standard lot of 100,000 units, one pip on EUR/USD or GBP/USD is worth $10. On USD/JPY the dollar value depends on the price (1,000 ÷ price per standard lot)."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How much is a point worth on US30 or NAS100?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "It depends on the broker's contract size: 1.00 lot can equal $1, $10 or $100 per point. Adjust the Value per point field."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What risk percentage should I use?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Many beginner traders risk between 0.5% and 2% per trade. What matters is that a losing streak does not wipe out the account."
+      }
+    }
+  ]
+}
+</script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://andygold777.github.io/mercado930/index.html"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Lot Size Calculator",
+      "item": "https://andygold777.github.io/mercado930/calculator.html"
+    }
+  ]
+}
+</script>
+</head>
+<body>
+  <header class="site">
+    <div class="wrap nav">
+      <a class="brand" href="index.html"><img src="./assets/logo.jpg" alt="Mercado 930"><span class="brand-name">Mercado 930</span></a>
+      <nav class="navlinks" aria-label="Main">
+        <a href="index.html">Home</a><a href="vector-games-review.html">Vector Games</a><a href="crucial-markets-review.html">Crucial Markets</a><a href="calculator.html" aria-current="page">Lot Size Calculator</a>
+        <span class="lang" aria-label="Language">
+          <a href="calculator.html" hreflang="en" lang="en" aria-current="true">EN</a><a href="es/calculadora.html" hreflang="es" lang="es">ES</a>
+        </span>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="wrap">
+
+      <section class="hero">
+        <span class="eyebrow">Free tool</span>
+        <h1>Lot Size &amp; Risk Calculator</h1>
+        <p class="lead">Work out how much you are risking and what lot size to use on US30, NAS100, SPX500, gold and forex before you open the trade.</p>
+      </section>
+      <div class="calc">
+        <form class="card" id="calc-form" novalidate>
+          <label for="instrument">Instrument</label>
+          <select id="instrument" name="instrument">
+            <option value="US30">US30</option>
+            <option value="NAS100" selected>NAS100</option>
+            <option value="SPX500">SPX500</option>
+            <option value="XAUUSD">XAU/USD (Gold)</option>
+            <option value="EURUSD">EUR/USD</option>
+            <option value="GBPUSD">GBP/USD</option>
+            <option value="USDJPY">USD/JPY</option>
+          </select>
+          <label for="balance">Account balance ($)</label>
+          <input id="balance" name="balance" type="number" inputmode="decimal" min="0" step="any" value="500">
+          <label for="risk">Risk per trade (%)</label>
+          <input id="risk" name="risk" type="number" inputmode="decimal" min="0" max="100" step="any" value="1">
+          <div class="presets" role="group" aria-label="Quick risk presets">
+            <button type="button" data-risk="0.5" aria-pressed="false">0.5%</button>
+            <button type="button" data-risk="1" aria-pressed="true">1%</button>
+            <button type="button" data-risk="2" aria-pressed="false">2%</button>
+          </div>
+          <label for="stop">Stop Loss (<span id="stop-unit">points</span>)</label>
+          <input id="stop" name="stop" type="number" inputmode="decimal" min="0" step="any" value="25">
+          <label for="rr">Target R:R (optional)</label>
+          <input id="rr" name="rr" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 2.5">
+          <div id="usdjpy-wrap" hidden>
+            <label for="usdjpy">Current USD/JPY price</label>
+            <input id="usdjpy" name="usdjpy" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 150.00">
+          </div>
+          <details>
+            <summary>Advanced settings (contract &amp; lot step)</summary>
+            <label for="value">Value per pip/point per 1.00 lot ($)</label>
+            <input id="value" name="value" type="number" inputmode="decimal" min="0" step="any">
+            <p class="small muted">Indices: contract size varies by broker (1, 10 or 100). Gold: 1.00 lot is commonly 100 oz. Forex: standard lot = 100,000 units.</p>
+            <label for="lotstep">Lot step</label>
+            <input id="lotstep" name="lotstep" type="number" inputmode="decimal" min="0" step="any" value="0.01">
+          </details>
+          <p class="err" id="calc-error" role="alert"></p>
+        </form>
+        <section class="card hl" aria-live="polite">
+          <h2 style="margin-top:0">Results</h2>
+          <div class="results">
+            <div class="result big"><div class="k">Recommended lot size</div><div class="v" id="out-lots">—</div></div>
+            <div class="result"><div class="k">Exact risk</div><div class="v" id="out-risk">—</div></div>
+            <div class="result"><div class="k">Loss at that lot size</div><div class="v" id="out-loss">—</div></div>
+            <div class="result" style="grid-column:1/-1"><div class="k">Pip/point value</div><div class="v" style="font-size:1.05rem" id="out-unit">—</div></div>
+          </div>
+          <p class="note risk" id="below-min" hidden></p>
+          <h3>Profit projection</h3>
+          <div class="tablewrap"><table>
+            <thead><tr><th>Risk : Reward</th><th>Distance to target</th><th>Potential profit</th><th>Loss at stop</th></tr></thead>
+            <tbody>
+              <tr><td>1:1</td><td id="p1-dist">—</td><td id="p1-profit">—</td><td id="p1-loss">—</td></tr>
+              <tr><td>1:2</td><td id="p2-dist">—</td><td id="p2-profit">—</td><td id="p2-loss">—</td></tr>
+              <tr><td>1:3</td><td id="p3-dist">—</td><td id="p3-profit">—</td><td id="p3-loss">—</td></tr>
+              <tr id="custom-row" hidden><td id="pc-label">—</td><td id="pc-dist">—</td><td id="pc-profit">—</td><td id="pc-loss">—</td></tr>
+            </tbody>
+          </table></div>
+          <p class="small muted">Projections use the actual loss at the stop with the rounded lot size. They exclude spread, commissions and slippage.</p>
+          <div class="btns">
+            <a class="btn primary" href="https://dashboard.crucialmarkets.com/r/401491" data-link="crucial">Practice this sizing on a free demo</a>
+            <a class="btn ghost" href="https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera" data-link="vectorgames">See Vector Games</a>
+          </div>
+        </section>
+      </div>
+      <h2>FAQ</h2>
+      <details><summary>How is lot size calculated?</summary><p>First calculate dollar risk: balance × risk percentage. Then divide by (stop-loss distance × value of one pip or point per lot). The result is rounded down to the lot step.</p></details>
+      <details><summary>How much is a pip worth on EUR/USD?</summary><p>On a standard lot of 100,000 units, one pip on EUR/USD or GBP/USD is worth $10. On USD/JPY the dollar value depends on the price (1,000 ÷ price per standard lot).</p></details>
+      <details><summary>How much is a point worth on US30 or NAS100?</summary><p>It depends on the broker's contract size: 1.00 lot can equal $1, $10 or $100 per point. Adjust the Value per point field.</p></details>
+      <details><summary>What risk percentage should I use?</summary><p>Many beginner traders risk between 0.5% and 2% per trade. What matters is that a losing streak does not wipe out the account.</p></details>
+
+    </div>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <div class="cols">
+        <div><strong>Mercado 930</strong> · Niveles · Disciplina · NY</div>
+        <nav aria-label="Explore">
+        <a href="index.html">Home</a>
+        <a href="vector-games-review.html">Vector Games</a>
+        <a href="crucial-markets-review.html">Crucial Markets</a>
+        <a href="calculator.html">Lot Size Calculator</a>
+        <a href="https://t.me/mercado930" data-link="telegram">Telegram @mercado930</a>
+        </nav>
+      </div>
+      <div class="disclaimer">
+        <p><strong>Affiliate disclosure (FTC):</strong> Some links on this site are affiliate links. If you sign up or buy through them, Mercado 930 may earn a commission at no extra cost to you. This is an independent site, not the official Vector Games or Crucial Markets website.</p>
+        <p><strong>Risk warning:</strong> Trading forex, indices, metals, and CFDs involves a substantial risk of loss and is not suitable for everyone. Leverage can magnify losses. Past performance does not guarantee future results, and no return is guaranteed. Nothing on this site is financial advice. Only trade money you can afford to lose, and practice on a demo account first.</p>
+      </div>
+    </div>
+  </footer>
+  <script src="./assets/config.js"></script>
+  <script src="./assets/site.js"></script>
+  <script src="./assets/calculator.js"></script>
+  <script src="./assets/calculator-ui.js"></script>
+</body>
+</html>

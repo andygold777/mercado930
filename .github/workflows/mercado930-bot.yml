@@ -1,0 +1,42 @@
+name: Mercado 930 Telegram brief
+
+on:
+  schedule:
+    # 9:00 AM EDT (UTC-4)
+    - cron: "0 13 * * 1-5"
+    # 9:00 AM EST (UTC-5)
+    - cron: "0 14 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.MERCADO930_BOT_TOKEN }}
+      CHANNEL_ID_ES: "@mercado930"
+      SITE_URL: "https://andygold777.github.io/mercado930/es/calculadora.html"
+      WHOP_URL: "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera"
+      CRUCIAL_URL: "https://dashboard.crucialmarkets.com/r/401491"
+      SHOW_PAMM: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r bot/requirements.txt
+
+      - name: Manual test post
+        if: github.event_name == 'workflow_dispatch'
+        run: python3 bot/bot.py --test-send --lang es
+
+      - name: Scheduled 9:00 AM New York post
+        if: github.event_name == 'schedule'
+        run: python3 bot/bot.py --send --scheduled --lang es
