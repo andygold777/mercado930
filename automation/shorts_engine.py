@@ -1403,8 +1403,9 @@ def write_package(out_dir: Path, mp4: Path, caption: str, meta: dict) -> None:
     (out_dir / "caption_tiktok.txt").write_text(caption + "\n", encoding="utf-8")
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     preview_src = Path(mp4).parent / "preview.png"
-    if preview_src.exists():
-        shutil.copy2(preview_src, out_dir / "preview.png")
+    preview_dst = out_dir / "preview.png"
+    if preview_src.exists() and preview_src.resolve() != preview_dst.resolve():
+        shutil.copy2(preview_src, preview_dst)
 
 
 def parse_args(argv=None):

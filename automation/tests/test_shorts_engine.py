@@ -139,6 +139,21 @@ class CaptionTests(unittest.TestCase):
             self.assertAlmostEqual(se.wav_duration(path), 2.0, places=1)
 
 
+class WritePackageTests(unittest.TestCase):
+    def test_preview_already_in_out_dir_is_noop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            mp4 = out_dir / "short.mp4"
+            preview = out_dir / "preview.png"
+            mp4.write_bytes(b"fake-mp4")
+            preview.write_bytes(b"fake-preview")
+            se.write_package(out_dir, mp4, "caption", {"mode": "recap"})
+            self.assertEqual(preview.read_bytes(), b"fake-preview")
+            self.assertEqual((out_dir / "short.mp4").read_bytes(), b"fake-mp4")
+            self.assertTrue((out_dir / "caption_tiktok.txt").exists())
+            self.assertTrue((out_dir / "meta.json").exists())
+
+
 class CliTests(unittest.TestCase):
     def test_scheduled_skip(self):
         rc = se.main(["--scheduled", "--now", "2026-12-22T11:00:00", "--dry-run"])
