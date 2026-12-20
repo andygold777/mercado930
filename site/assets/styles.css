@@ -351,7 +351,7 @@ main { padding: 0 0 0; }
 .band-emerald .small, .band-navy .small { color: #d4c4a0; }
 
 .section { padding: 8px 0; scroll-margin-top: 132px; }
-#calculadora, #calculator, #ritual, #desk { scroll-margin-top: 132px; }
+#calculadora, #calculator, #ritual, #desk, #empezar, #start, #telegram { scroll-margin-top: 132px; }
 .chapter {
   display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px;
 }
@@ -982,6 +982,84 @@ input:focus, select:focus { border-color: var(--gold); outline: none; box-shadow
   color: var(--taupe);
 }
 
+/* ---------- Conversion funnel ---------- */
+.step-grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 22px;
+}
+@media (min-width: 900px) {
+  .step-grid { grid-template-columns: 1fr 1fr; align-items: stretch; }
+}
+.step-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--ivory);
+  border: 1px solid var(--gold);
+  padding: 24px 22px 20px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+  color: var(--navy-legacy);
+}
+.step-card::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--gold), var(--gold)) top left / 12px 1px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) top left / 1px 12px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) top right / 12px 1px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) top right / 1px 12px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom left / 12px 1px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom left / 1px 12px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom right / 12px 1px no-repeat,
+    linear-gradient(var(--gold), var(--gold)) bottom right / 1px 12px no-repeat;
+}
+.step-card h3 { color: var(--navy-legacy); font-size: 1.7rem; margin: 6px 0 10px; }
+.step-card p, .step-card li { color: var(--ink); }
+.step-card .kicker { color: var(--gold-dark); }
+.step-bullets {
+  margin: 8px 0 12px;
+  padding-left: 1.15rem;
+}
+.step-note {
+  font-size: 0.9rem;
+  color: var(--taupe);
+  margin: 0 0 8px;
+}
+.step-card .btns { margin-top: auto; }
+.step-card .quiet-link {
+  font-family: var(--font-sc);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-size: 0.78rem;
+  color: var(--gold-dark);
+}
+.band-navy .step-card a.quiet-link { color: var(--gold-dark); }
+.calc-bridge {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(227, 206, 158, 0.28);
+}
+.calc-bridge p {
+  color: #eadcc0;
+  margin: 0 0 10px;
+}
+.telegram-bridge {
+  display: grid;
+  gap: 22px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+}
+@media (min-width: 860px) {
+  .telegram-bridge { grid-template-columns: minmax(240px, 0.86fr) minmax(0, 1.14fr); }
+}
+.telegram-bridge .chart-frame { max-width: 460px; }
+.bridge-copy h2 { color: var(--ivory); }
+.bridge-copy p { color: #eadcc0; }
+
 /* ---------- Desk / dossiers ---------- */
 .desk-showcase {
   display: grid;
@@ -1255,7 +1333,7 @@ footer a { color: var(--navy-legacy); text-decoration: none; font-family: var(--
   .results { grid-template-columns: 1fr; }
   h1 { font-size: clamp(2.05rem, 9vw, 2.8rem); }
   .frame, .edition, .readout, .dossier-copy, .dossier-ledger { padding: 16px; }
-  .section, #calculadora, #calculator, #ritual, #desk { scroll-margin-top: 148px; }
+  .section, #calculadora, #calculator, #ritual, #desk, #empezar, #start, #telegram { scroll-margin-top: 148px; }
   .ticker-status { padding: 0 10px; font-size: 0.64rem; letter-spacing: 0.1em; }
   .ticker-seq { font-size: 0.7rem; letter-spacing: 0.12em; }
   .hero-art { box-shadow: 0 12px 28px rgba(14, 26, 38, 0.2); }
