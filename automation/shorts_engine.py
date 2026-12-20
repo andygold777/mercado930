@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
 """
-Coach Zuri clipper + daily-video Shorts engine for Mercado 930 / Vector Games.
+Coach Zuri v2 branded Shorts engine for Mercado 930 / Vector Games.
 
-Mode A (clip): yt-dlp latest public video, high-energy 25–35s cut, 1080×1920 HUD.
-Mode B (recap / faceless): Coach Zuri daily video thumbnail + title + key points.
-Auto: try clip, fall back to the daily video recap (works without YouTube cookies).
+Every Short is a 3-scene 1080×1920 package:
+  1. Character hook intro
+  2. Main body (real clip when yt-dlp works, branded B-roll otherwise)
+  3. Character CTA outro
 
 Usage:
   python3 automation/shorts_engine.py --mode auto --dry-run --lang es
+  python3 -m automation.shorts_engine --lang es --dry-run
   python3 automation/shorts_engine.py --mode auto --scheduled
-  python3 automation/shorts_engine.py --mode clip --video-url URL --dry-run
 """
 from __future__ import annotations
 
 import argparse
 import array
+import asyncio
 import datetime as dt
+import hashlib
 import html
 import json
 import math
@@ -25,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,7 +37,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageStat
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -44,36 +48,28 @@ from brand import (  # noqa: E402
     CRUCIAL,
     DISCLAIMER_EN,
     DISCLAIMER_ES,
-    EMERALD,
-    GOLD,
-    GOLD_BRIGHT,
-    GOLD_DARK,
-    IVORY,
-    LOGO_PATH,
-    NAVY,
-    PAMM_RISK_EN,
-    PAMM_RISK_ES,
-    PARCHMENT,
     SITE_EN,
     SITE_ES,
-    TAUPE,
     TELEGRAM,
-    TERRACOTTA,
     WHOP,
     YOUTUBE,
-    font,
 )
 
 ET_TZ = ZoneInfo("America/New_York")
 VW, VH = 1080, 1920
+FPS = 30
 OUT_DIR = REPO / "output" / "shorts"
 WORK_DIR = HERE / "work"
 SOURCES_PATH = HERE / "sources.json"
+ASSETS_DIR = HERE / "assets"
+CHAR_DIR = ASSETS_DIR / "character"
+FONT_PATH = ASSETS_DIR / "fonts" / "ArchivoBlack-Regular.ttf"
+MAKE_AUDIO = ASSETS_DIR / "make_audio.py"
 YT_TOKEN_URL = "https://oauth2.googleapis.com/token"
 YT_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
 RSS_FEED = "https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
 OEMBED_URL = "https://www.youtube.com/oembed?url={url}&format=json"
-UA = "Mozilla/5.0 (compatible; mercado930-shorts/1.0)"
+UA = "Mozilla/5.0 (compatible; mercado930-shorts/2.0)"
 CHANNEL_ID_RE = re.compile(r"(?:channelId|externalId)\"?\s*[:=]\s*\"(UC[\w-]{22})\"")
 CHANNEL_ID_RE_ALT = re.compile(r"youtube\.com/channel/(UC[\w-]{22})")
 VIDEO_ID_RE = re.compile(r"(?:v=|/shorts/|youtu\.be/)([\w-]{11})")
@@ -81,9 +77,27 @@ VOICE_ES_DEFAULT = "es-MX-JorgeNeural"
 VOICE_ES_FALLBACKS = ("es-US-AlonsoNeural", "es-ES-AlvaroNeural")
 VOICE_EN_DEFAULT = "en-US-AndrewNeural"
 VOICE_EN_FALLBACKS = ("en-US-GuyNeural",)
+RATE_ES = "+10%"
+RATE_EN = "+8%"
 YTDLP_PLAYER_CLIENTS = "youtube:player_client=tv_embedded,android"
+YELLOW_RGB = (255, 214, 0)
+GOLD_BAR = "0xFFC83D"
 BANNED_COPY_RE = re.compile(
     r"gremio|guild(?:\s*hall)?|quest(?:\s*log)?|\braid\b",
+    re.IGNORECASE,
+)
+ENGLISH_LEAK_RE = re.compile(
+    r"\b("
+    r"brutal truth|blowing trading accounts|why you keep|"
+    r"the brutal|trading accounts|keep blowing|"
+    r"hands-free|power-up|boss fight|quest log|"
+    r"not financial advice|link in bio"
+    r")\b",
+    re.IGNORECASE,
+)
+ENGLISH_STOP_RE = re.compile(
+    r"\b(the|why|you|your|about|this|that|with|from|have|keep|what|when|"
+    r"which|their|there|would|could|should|because|into|over|after)\b",
     re.IGNORECASE,
 )
 NS = {
@@ -91,6 +105,11 @@ NS = {
     "yt": "http://www.youtube.com/xml/schemas/2015",
     "media": "http://search.yahoo.com/mrss/",
 }
+
+FOOTER_ES = "Link en bio · No es asesoría financiera"
+FOOTER_EN = "Link in bio · Not financial advice"
+DISCLAIMER_SHORT_ES = "No es asesoría financiera"
+DISCLAIMER_SHORT_EN = "Not financial advice"
 
 
 def log(msg: str) -> None:
@@ -125,27 +144,45 @@ def which(name: str) -> str | None:
 
 
 def run(cmd: list[str], timeout: int = 180, check: bool = True) -> subprocess.CompletedProcess:
-    log(" ".join(cmd[:8]) + (" …" if len(cmd) > 8 else ""))
+    log(" ".join(str(c) for c in cmd[:8]) + (" …" if len(cmd) > 8 else ""))
     return subprocess.run(cmd, check=check, timeout=timeout, capture_output=True)
 
 
+def ffmpeg_bin() -> str:
+    return which("ffmpeg") or "ffmpeg"
+
+
+def ffprobe_bin() -> str:
+    return which("ffprobe") or "ffprobe"
+
+
 def ffprobe_info(path: Path) -> dict:
-    ffprobe = which("ffprobe") or "ffprobe"
     proc = run([
-        ffprobe, "-v", "error", "-select_streams", "v:0",
-        "-show_entries", "stream=width,height,duration,codec_name",
+        ffprobe_bin(), "-v", "error",
+        "-show_entries", "stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,duration",
         "-show_entries", "format=duration",
         "-of", "json", str(path),
     ], timeout=30)
     payload = json.loads(proc.stdout.decode("utf-8") or "{}")
-    stream = (payload.get("streams") or [{}])[0]
+    streams = payload.get("streams") or []
+    video = next((s for s in streams if s.get("codec_type") == "video"), streams[0] if streams else {})
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
     fmt = payload.get("format") or {}
-    duration = stream.get("duration") or fmt.get("duration") or 0
+    duration = video.get("duration") or fmt.get("duration") or 0
+    rate = video.get("avg_frame_rate") or video.get("r_frame_rate") or "0/1"
+    fps = 0.0
+    if isinstance(rate, str) and "/" in rate:
+        num, den = rate.split("/", 1)
+        fps = float(num) / float(den or 1)
+    elif rate:
+        fps = float(rate)
     return {
-        "width": int(stream.get("width") or 0),
-        "height": int(stream.get("height") or 0),
+        "width": int(video.get("width") or 0),
+        "height": int(video.get("height") or 0),
         "duration": float(duration or 0),
-        "codec": stream.get("codec_name") or "",
+        "codec": video.get("codec_name") or "",
+        "audio_codec": audio.get("codec_name") or "",
+        "fps": fps,
     }
 
 
@@ -172,45 +209,322 @@ def watch_url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
-# ------------------------------------------------------------------ HUD overlays
-def _paste_logo(img: Image.Image, xy: tuple[int, int], size: int) -> None:
-    try:
-        logo = Image.open(LOGO_PATH).convert("RGB").resize((size, size), Image.LANCZOS)
-        mask = Image.new("L", (size, size), 0)
-        ImageDraw.Draw(mask).rounded_rectangle([0, 0, size - 1, size - 1], radius=size // 5, fill=255)
-        img.paste(logo, xy, mask)
-    except Exception:
-        ImageDraw.Draw(img).rounded_rectangle(
-            [xy[0], xy[1], xy[0] + size, xy[1] + size], radius=size // 5, fill=EMERALD
-        )
+def brand_font(size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(str(FONT_PATH), size)
 
 
-def render_hud_overlay(lang: str, out_path: Path) -> Path:
-    """Transparent 1080×1920 overlay: top Vector Games HUD + bottom CTA."""
-    img = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle([36, 48, VW - 36, 210], radius=28, fill=(14, 26, 38, 230))
-    d.rounded_rectangle([36, 48, VW - 36, 210], radius=28, outline=(196, 154, 69, 255), width=3)
-    img_rgb = img.convert("RGBA")
-    _paste_logo(img_rgb, (56, 78), 100)
-    d = ImageDraw.Draw(img_rgb)
-    d.text((176, 86), "VECTOR GAMES", font=font("display", 42, 800), fill=IVORY)
-    hud = "COACH ZURI  ·  NIVEL 9:30"
-    d.text((176, 142), hud, font=font("sansb", 24), fill=GOLD_BRIGHT)
-    d.rounded_rectangle([760, 92, 1020, 164], radius=18, fill=(181, 70, 52, 240))
-    tag = "EN VIVO" if lang == "es" else "LIVE"
-    d.text((890, 128), tag, font=font("sansb", 22), fill=IVORY, anchor="mm")
+def footer_text(lang: str) -> str:
+    return FOOTER_ES if lang == "es" else FOOTER_EN
 
-    d.rounded_rectangle([36, VH - 280, VW - 36, VH - 72], radius=28, fill=(17, 42, 35, 235))
-    d.rounded_rectangle([36, VH - 280, VW - 36, VH - 72], radius=28, outline=(196, 154, 69, 255), width=3)
-    cta = "MODO 5× + PAMM  ·  @mercado930"
-    d.text((VW / 2, VH - 200), cta, font=font("sansb", 30), fill=GOLD_BRIGHT, anchor="mm")
-    sub = "Mapa NY · Escudo 1% · Vector Games" if lang == "es" else "NY map · 1% shield · Vector Games"
-    d.text((VW / 2, VH - 145), sub, font=font("sansb", 24), fill=IVORY, anchor="mm")
 
+def voice_rate(lang: str) -> str:
+    return RATE_ES if lang == "es" else RATE_EN
+
+
+# ------------------------------------------------------------------ language purity
+def is_probably_english(text: str) -> bool:
+    blob = (text or "").strip()
+    if not blob:
+        return False
+    if ENGLISH_LEAK_RE.search(blob):
+        return True
+    stops = ENGLISH_STOP_RE.findall(blob)
+    words = re.findall(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ']+", blob)
+    if len(words) >= 4 and len(stops) >= 2:
+        return True
+    if re.search(r"\b(the|why|you keep|about why)\b", blob, re.I):
+        return True
+    return False
+
+
+def spanish_topic_from_meta(meta: dict | None) -> str:
+    meta = meta or {}
+    blob = " ".join(
+        str(meta.get(k) or "")
+        for k in ("title", "description", "transcript")
+    ).lower()
+    rules = [
+        (r"blow|quem|account|cuenta|risk|riesgo|lot", "por qué se queman las cuentas"),
+        (r"9:30|new york|nueva york|ny open|apertura", "la apertura de Nueva York a las 9:30"),
+        (r"pamm|passive|pasiv", "el PAMM y el capital en piloto"),
+        (r"gold|oro|xau", "el mapa del oro antes de la campana"),
+        (r"nasdaq|nas100|us30", "el mapa de índices antes de las 9:30"),
+    ]
+    for pattern, topic in rules:
+        if re.search(pattern, blob, re.I):
+            return topic
+    return "la clase de hoy del Coach Zuri"
+
+
+def localize_title(title: str, lang: str, meta: dict | None = None) -> str:
+    title = (title or "").strip()
+    if lang != "es":
+        return title or "Coach Zuri class of the day"
+    if title and not is_probably_english(title):
+        return title
+    topic = spanish_topic_from_meta({**(meta or {}), "title": title})
+    return topic[0].upper() + topic[1:]
+
+
+def localize_points(points: list[str], lang: str) -> list[str]:
+    if lang != "es":
+        return [p for p in points if p][:3]
+    clean = []
+    for point in points:
+        if point and not is_probably_english(point) and not ENGLISH_LEAK_RE.search(point):
+            clean.append(point)
+    defaults = [
+        "Lee el mapa de Nueva York antes de las 9:30.",
+        "Arriesga como máximo el 1% de la cuenta.",
+        "El tamaño del lote se calcula antes del clic.",
+    ]
+    while len(clean) < 3:
+        clean.append(defaults[len(clean)])
+    return clean[:3]
+
+
+def spanish_copy_blob(*parts: str) -> str:
+    return " ".join(p for p in parts if p)
+
+
+def assert_no_english_leak(text: str) -> None:
+    if ENGLISH_LEAK_RE.search(text or ""):
+        raise AssertionError(f"English leak in Spanish copy: {ENGLISH_LEAK_RE.search(text).group(0)}")
+    if BANNED_COPY_RE.search(text or ""):
+        raise AssertionError("Banned RPG copy found")
+
+
+# ------------------------------------------------------------------ branded plates (v2 template)
+def _character_plate(path, top=0):
+    """Fit a 3:4 character portrait to 1080 width at the top and extend the dark studio
+    background downward (feathered) so the lower third stays clean for text."""
+    im = Image.open(path).convert("RGB")
+    s = VW / im.width
+    im = im.resize((VW, round(im.height * s)), Image.LANCZOS)
+    lower = im.crop((0, int(im.height * 0.55), VW, im.height))
+    med = ImageStat.Stat(lower).median
+    base = tuple(int(v * 0.55) for v in med)
+    c = Image.new("RGB", (VW, VH), base)
+    glow = Image.new("L", (VW, VH), 0)
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse([VW / 2 - VW * 0.55, VH * 0.35 - VH * 0.38, VW / 2 + VW * 0.55, VH * 0.35 + VH * 0.38], fill=90)
+    glow = glow.filter(ImageFilter.GaussianBlur(160))
+    c = Image.composite(Image.new("RGB", (VW, VH), tuple(min(255, int(v * 1.6) + 8) for v in base)), c, glow)
+    mask = Image.new("L", im.size, 255)
+    md = ImageDraw.Draw(mask)
+    fh = 260
+    for i in range(fh):
+        y = im.height - fh + i
+        md.line([(0, y), (im.width, y)], fill=int(255 * (1 - i / fh) ** 1.3))
+    c.paste(im, (0, top), mask)
+    scrim = Image.new("L", (VW, VH), 0)
+    sd = ImageDraw.Draw(scrim)
+    for y in range(VH):
+        top_a = int(120 * max(0, 1 - y / 260))
+        bot_a = int(215 * max(0, (y - 1000) / (VH - 1000)) ** 1.2)
+        sd.line([(0, y), (VW, y)], fill=max(top_a, bot_a))
+    c = Image.composite(Image.new("RGB", (VW, VH), (0, 0, 0)), c, scrim)
+    return c
+
+
+def _text_w(draw, text, font, stroke=0):
+    bb = draw.textbbox((0, 0), text, font=font, stroke_width=stroke)
+    return bb[2] - bb[0]
+
+
+def _fit_font(draw, text, size, max_w, stroke=0):
+    while size > 20:
+        f = brand_font(size)
+        if _text_w(draw, text, f, stroke) <= max_w:
+            return f
+        size -= 2
+    return brand_font(size)
+
+
+def _draw_centered_runs(draw, runs, y, size, max_w=VW - 120, stroke=8):
+    text = " ".join(r["t"] for r in runs)
+    font = _fit_font(draw, text, size, max_w, stroke)
+    total = _text_w(draw, text, font, stroke)
+    x = (VW - total) / 2
+    space = _text_w(draw, "x x", font) - _text_w(draw, "xx", font)
+    for r in runs:
+        col = YELLOW_RGB if r.get("hl") else (255, 255, 255)
+        draw.text((x, y), r["t"], font=font, fill=col, stroke_width=stroke, stroke_fill=(0, 0, 0), anchor="la")
+        x += _text_w(draw, r["t"], font) + space
+    bb = font.getbbox("ÁQ")
+    return bb[3] - bb[1]
+
+
+def _draw_footer(draw, lang: str, y: int = 1700) -> None:
+    ff = brand_font(38)
+    draw.text((VW / 2, y), footer_text(lang), font=ff, fill=(225, 225, 225), anchor="ma",
+              stroke_width=4, stroke_fill=(0, 0, 0))
+
+
+def intro_copy(lang: str, topic: str = "") -> dict:
+    if lang == "en":
+        return {
+            "lines": [
+                [{"t": "WHY DO YOU KEEP"}],
+                [{"t": "BLOWING SMALL", "hl": True}],
+                [{"t": "ACCOUNTS?"}],
+            ],
+            "voice_text": "Why do you keep blowing small accounts? Listen to this.",
+            "font_size": 92,
+        }
+    return {
+        "lines": [
+            [{"t": "¿POR QUÉ SIGUES"}],
+            [{"t": "QUEMANDO CUENTAS", "hl": True}],
+            [{"t": "PEQUEÑAS?"}],
+        ],
+        "voice_text": "¿Por qué sigues quemando cuentas pequeñas? Escucha esto.",
+        "font_size": 92,
+    }
+
+
+def outro_copy(lang: str) -> dict:
+    if lang == "en":
+        return {
+            "catchphrase": ["Discipline first.", "The money follows."],
+            "cta": 'COMMENT "SETUP"',
+            "subline": "and I will send the tools",
+            "footer": FOOTER_EN,
+            "voice_text": "Discipline first. The money follows. Comment SETUP and I will send the tools.",
+        }
+    return {
+        "catchphrase": ["Disciplina primero.", "El dinero llega después."],
+        "cta": 'COMENTA "SETUP"',
+        "subline": "y te paso las herramientas",
+        "footer": FOOTER_ES,
+        "voice_text": "Disciplina primero. El dinero llega después. Comenta SETUP y te paso las herramientas.",
+    }
+
+
+def _intro_overlay(intro: dict, lang: str):
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    lines = intro["lines"]
+    size = int(intro.get("font_size", 92))
+    lh = int(size * 1.28)
+    block_h = lh * len(lines)
+    y0 = 1330 - block_h / 2 + 60
+    d.rounded_rectangle([VW / 2 - 70, y0 - 50, VW / 2 + 70, y0 - 36], radius=7, fill=YELLOW_RGB + (255,))
+    for i, runs in enumerate(lines):
+        _draw_centered_runs(d, runs, y0 + i * lh, size)
+    _draw_footer(d, lang)
+    return ov
+
+
+def _outro_overlay(outro: dict, lang: str):
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    cp = outro["catchphrase"] if isinstance(outro["catchphrase"], list) else [outro["catchphrase"]]
+    size = 70
+    lh = int(size * 1.3)
+    y = 1170
+    for i, line in enumerate(cp):
+        _draw_centered_runs(d, [{"t": line}], y + i * lh, size, stroke=7)
+    yb = y + len(cp) * lh + 50
+    cta = outro["cta"]
+    f = _fit_font(d, cta, 104, VW - 260, 0)
+    tw = _text_w(d, cta, f)
+    bb = d.textbbox((0, 0), cta, font=f)
+    th = bb[3] - bb[1]
+    pad_x, pad_y = 60, 40
+    x0 = (VW - tw) / 2 - pad_x
+    x1 = (VW + tw) / 2 + pad_x
+    y1 = yb + th + 2 * pad_y
+    d.rounded_rectangle([x0 + 8, yb + 10, x1 + 8, y1 + 10], radius=40, fill=(0, 0, 0, 150))
+    d.rounded_rectangle([x0, yb, x1, y1], radius=40, fill=YELLOW_RGB + (255,))
+    d.text((VW / 2, yb + pad_y - bb[1]), cta, font=f, fill=(10, 10, 10), anchor="ma")
+    ys = y1 + 34
+    _draw_centered_runs(d, [{"t": outro["subline"]}], ys, 62, stroke=6)
+    _draw_footer(d, lang)
+    return ov
+
+
+def _callout_overlay(lines: list[str], lang: str, badge: str = "", draw_footer: bool = False) -> Image.Image:
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    if badge:
+        bf = _fit_font(d, badge, 36, VW - 180, 0)
+        tw = _text_w(d, badge, bf)
+        x0 = (VW - tw) / 2 - 28
+        d.rounded_rectangle([x0, 86, x0 + tw + 56, 150], radius=22, fill=(255, 214, 0, 235))
+        d.text((VW / 2, 118), badge, font=bf, fill=(10, 10, 10), anchor="mm")
+    y = 1188
+    d.rounded_rectangle([VW / 2 - 70, y - 46, VW / 2 + 70, y - 32], radius=7, fill=YELLOW_RGB + (255,))
+    for i, line in enumerate(lines[:2]):
+        _draw_centered_runs(d, [{"t": line, "hl": i == 1}], y + i * 84, 68)
+    if draw_footer:
+        _draw_footer(d, lang)
+    return ov
+
+
+def _thumbnail_plate(thumb_path: Path, lang: str = "es", topic: str = "") -> Image.Image:
+    src = Image.open(thumb_path).convert("RGB")
+    bg = src.copy()
+    scale = max(VW / bg.width, VH / bg.height)
+    bg = bg.resize((max(1, int(bg.width * scale)), max(1, int(bg.height * scale))), Image.LANCZOS)
+    left = (bg.width - VW) // 2
+    top = (bg.height - VH) // 2
+    bg = bg.crop((left, top, left + VW, top + VH)).filter(ImageFilter.GaussianBlur(28))
+    dark = Image.new("RGB", (VW, VH), (0, 0, 0))
+    bg = Image.blend(bg, dark, 0.42)
+    fg_w = VW
+    fg_h = int(round(VW * src.height / max(src.width, 1) / 2) * 2)
+    fg_h = max(420, min(fg_h, 560))
+    fg = src.resize((fg_w, fg_h), Image.LANCZOS)
+    if lang == "es":
+        fg = fg.filter(ImageFilter.GaussianBlur(12))
+        fg = Image.blend(fg, Image.new("RGB", fg.size, (8, 10, 14)), 0.38)
+    fg_y = 430
+    canvas = bg.copy()
+    canvas.paste(fg, (0, fg_y))
+    d = ImageDraw.Draw(canvas)
+    d.rectangle([0, fg_y - 4, VW, fg_y], fill=(255, 200, 61))
+    d.rectangle([0, fg_y + fg_h, VW, fg_y + fg_h + 4], fill=(255, 200, 61))
+    scrim = Image.new("L", (VW, VH), 0)
+    sd = ImageDraw.Draw(scrim)
+    for y in range(VH):
+        bot_a = int(210 * max(0, (y - 1100) / (VH - 1100)) ** 1.15)
+        sd.line([(0, y), (VW, y)], fill=bot_a)
+    canvas = Image.composite(Image.new("RGB", (VW, VH), (0, 0, 0)), canvas, scrim)
+    if lang == "es":
+        # Cover baked-in English thumbnail headlines with a Spanish plate.
+        cover = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(cover)
+        band_top = fg_y + int(fg_h * 0.28)
+        band_bot = fg_y + int(fg_h * 0.78)
+        cd.rounded_rectangle([70, band_top, VW - 70, band_bot], radius=28, fill=(8, 10, 14, 210))
+        headline = (topic or "CLASE DE HOY · COACH ZURI").upper()
+        _draw_centered_runs(cd, [{"t": headline, "hl": True}], band_top + 28, 52, max_w=VW - 180, stroke=6)
+        canvas = canvas.convert("RGBA")
+        canvas.alpha_composite(cover)
+        canvas = canvas.convert("RGB")
+    return canvas
+
+
+def render_character_preview(lang: str, out_path: Path) -> Path:
+    plate = _character_plate(CHAR_DIR / "alert.png")
+    overlay = _intro_overlay(intro_copy(lang), lang)
+    plate = plate.convert("RGBA")
+    plate.alpha_composite(overlay)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    img_rgb.save(out_path, "PNG")
+    plate.convert("RGB").save(out_path, "PNG")
+    return out_path
+
+
+# Compatibility wrappers used by older tests / callers
+def render_hud_overlay(lang: str, out_path: Path) -> Path:
+    img = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    overlay = _intro_overlay(intro_copy(lang), lang)
+    img.alpha_composite(overlay)
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, "PNG")
     return out_path
 
 
@@ -230,105 +544,154 @@ def _wrap(draw, text, face, max_w):
     return lines or [text or ""]
 
 
-def faceless_script(lang: str) -> list[dict]:
+# ------------------------------------------------------------------ scripts
+def playbook_beats(lang: str) -> list[dict]:
     if lang == "en":
         return [
-            {"kicker": "LEVEL 9:30", "title": "NY open is live", "body": "Read the map before you click.", "caption": "Level 9:30 · NY open"},
-            {"kicker": "PRE-MARKET MAP", "title": "US30 · NAS100 · Gold", "body": "SPX500, XAU/USD and EUR/USD on the board before the bell.", "caption": "Pre-market map before 9:30 NY"},
-            {"kicker": "5× MODE", "title": "400% bonus account", "body": "Deposit up to $10,000. Instant 400% credit. Trade with 5× capital from day one.", "caption": "5× Mode · 400% bonus"},
-            {"kicker": "AUTOPILOT", "title": "PAMM desk", "body": PAMM_RISK_EN, "caption": "Autopilot · ~15%/mo approx. Risk of loss."},
-            {"kicker": "1% SHIELD", "title": "Protect the account", "body": "Lot size calculator + Vector Games playbook with Coach Zuri.", "caption": "1% Shield · lot calculator"},
-            {"kicker": "COACH ZURI", "title": "@mercado930", "body": DISCLAIMER_EN, "caption": "Follow @mercado930 · Vector Games"},
+            {"callouts": ["READ THE MAP", "BEFORE 9:30"], "voice": "Read the New York map before the nine thirty open."},
+            {"callouts": ["RISK NO MORE", "THAN ONE PERCENT"], "voice": "Keep risk at one percent of the account. Size the lot before you click."},
+            {"callouts": ["FIVE TIMES", "BUYING POWER"], "voice": "Crucial Markets can give five times buying power with the four hundred percent credit. You can lose capital."},
+            {"callouts": ["PAMM AROUND", "FIFTEEN PERCENT"], "voice": "The PAMM desk aims near 15% a month, approximate, hands-off. Not financial advice."},
         ]
     return [
-        {"kicker": "NIVEL 9:30", "title": "Apertura de NY", "body": "Lee el mapa antes del click.", "caption": "Nivel 9:30 · apertura NY"},
-        {"kicker": "MAPA PRE-MARKET", "title": "US30 · NAS100 · Oro", "body": "SPX500, XAU/USD y EUR/USD en el tablero antes de la campana.", "caption": "Mapa pre-market antes de 9:30 NY"},
-        {"kicker": "MODO 5×", "title": "Cuenta bono 400%", "body": "Deposita hasta $10,000. Crédito 400% al instante. Opera con 5× capital desde el día uno.", "caption": "Modo 5× · cuenta 400%"},
-        {"kicker": "PILOTO AUTOMÁTICO", "title": "PAMM", "body": PAMM_RISK_ES, "caption": "Piloto automático · ~15%/mes aprox. Hay riesgo."},
-        {"kicker": "ESCUDO 1%", "title": "Protege la cuenta", "body": "Calculadora de lotaje + playbook Vector Games con el Coach Zuri.", "caption": "Escudo 1% · calculadora de lotaje"},
-        {"kicker": "COACH ZURI", "title": "@mercado930", "body": DISCLAIMER_ES, "caption": "Sigue a @mercado930 · Vector Games"},
+        {"callouts": ["LEE EL MAPA", "ANTES DE LAS 9:30"], "voice": "Lee el mapa de Nueva York antes de la apertura de las nueve treinta."},
+        {"callouts": ["RIESGO MÁXIMO", "DEL UNO POR CIENTO"], "voice": "Arriesga como máximo el uno por ciento de la cuenta. Calcula el lote antes del clic."},
+        {"callouts": ["CINCO VECES", "TU CAPITAL"], "voice": "En Crucial Markets el crédito del cuatrocientos por ciento te da cinco veces tu capital. Puedes perder capital."},
+        {"callouts": ["PAMM CERCA DE", "QUINCE POR CIENTO"], "voice": "El PAMM ronda un 15% mensual aproximado, sin operar a mano. No es asesoría financiera."},
     ]
 
 
-def voiceover_text(lang: str) -> str:
+def faceless_script(lang: str) -> list[dict]:
+    beats = playbook_beats(lang)
+    slides = []
+    for beat in beats:
+        slides.append({
+            "kicker": beat["callouts"][0],
+            "title": beat["callouts"][-1],
+            "body": beat["voice"],
+            "caption": " ".join(beat["callouts"]),
+        })
     if lang == "en":
-        return (
-            "Level nine thirty. New York open. Read the map before you click. "
-            "US30, Nasdaq, gold, euro. "
-            "Five times mode: deposit up to ten thousand, instant four hundred percent credit, trade with five times capital. "
-            "Autopilot PAMM, about fifteen percent a month, approximate. You can lose capital. "
-            "One percent shield: size the lot before you click. "
-            "Coach Zuri and Vector Games, at mercado930."
-        )
-    return (
-        "Nivel nueve treinta. Apertura de Nueva York. Lee el mapa antes del click. "
-        "US30, Nasdaq, oro y euro. "
-        "Modo cinco equis: deposita hasta diez mil, crédito cuatrocientos por ciento al instante, opera con cinco veces tu capital. "
-        "Piloto automático, PAMM, cerca de quince por ciento mensual aproximado. Puedes perder capital. "
-        "Escudo del uno por ciento: calcula el lote antes del click. "
-        "Coach Zuri y Vector Games, arroba mercado930."
-    )
+        slides.append({"kicker": "DISCLAIMER", "title": "Protect the account", "body": DISCLAIMER_EN, "caption": DISCLAIMER_SHORT_EN})
+    else:
+        slides.append({"kicker": "AVISO", "title": "Protege la cuenta", "body": DISCLAIMER_ES + " " + DISCLAIMER_SHORT_ES, "caption": DISCLAIMER_SHORT_ES})
+    return slides
+
+
+def voiceover_text(lang: str) -> str:
+    return " ".join(b["voice"] for b in playbook_beats(lang))
 
 
 def render_faceless_slide(slide: dict, index: int, total: int, lang: str, out_path: Path) -> Path:
-    img = Image.new("RGB", (VW, VH), NAVY)
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle([28, 28, VW - 29, VH - 29], radius=36, fill=PARCHMENT)
-    d.rounded_rectangle([28, 28, VW - 29, VH - 29], radius=36, outline=GOLD, width=4)
-
-    d.rounded_rectangle([56, 64, VW - 56, 250], radius=28, fill=NAVY)
-    _paste_logo(img, (80, 96), 120)
-    d.text((224, 108), "VECTOR GAMES", font=font("display", 44, 800), fill=IVORY)
-    d.text((224, 168), "MERCADO 930  ·  COACH ZURI", font=font("sansb", 22), fill=GOLD_BRIGHT)
-
-    d.rounded_rectangle([80, 300, 560, 372], radius=22, fill=TERRACOTTA)
-    d.text((320, 336), slide["kicker"], font=font("sansb", 26), fill=IVORY, anchor="mm")
-
-    title_font = font("display", 64, 800)
-    lines = _wrap(d, slide["title"], title_font, 900)
-    y = 430
-    for line in lines[:3]:
-        d.text((VW / 2, y), line, font=title_font, fill=NAVY, anchor="ma")
-        y += 78
-
-    body_font = font("text", 36, 560)
-    body_lines = _wrap(d, slide["body"], body_font, 880)
-    y += 24
-    for line in body_lines[:6]:
-        d.text((VW / 2, y), line, font=body_font, fill=TAUPE, anchor="ma")
-        y += 50
-
-    d.rounded_rectangle([80, 1040, VW - 80, 1360], radius=28, fill=IVORY, outline=GOLD, width=3)
-    board = "PLAYBOOK" if lang == "en" else "PLAYBOOK"
-    d.text((110, 1068), board, font=font("sansb", 22), fill=GOLD_DARK)
-    rows = (
-        [("1", "Read the NY map"), ("2", "Keep risk at 1%"), ("3", "Wait for 9:30")]
-        if lang == "en"
-        else [("1", "Lee el mapa NY"), ("2", "Riesgo máximo 1%"), ("3", "Espera las 9:30")]
-    )
-    for i, (num, label) in enumerate(rows):
-        ry = 1128 + i * 70
-        d.rounded_rectangle([110, ry, 186, ry + 52], radius=14, fill=NAVY)
-        d.text((148, ry + 26), num, font=font("sansb", 22), fill=GOLD_BRIGHT, anchor="mm")
-        d.text((210, ry + 26), label, font=font("sansb", 28), fill=NAVY, anchor="lm")
-
-    d.rounded_rectangle([56, VH - 280, VW - 56, VH - 80], radius=28, fill=EMERALD)
-    cta = "MODO 5× + PAMM  ·  @mercado930"
-    d.text((VW / 2, VH - 200), cta, font=font("sansb", 28), fill=GOLD_BRIGHT, anchor="mm")
-    foot = "No es consejo financiero" if lang == "es" else "Not financial advice"
-    d.text((VW / 2, VH - 145), foot, font=font("sansb", 22), fill=IVORY, anchor="mm")
-
-    d.rounded_rectangle([70, 1400, VW - 70, 1520], radius=22, fill=NAVY)
-    cap_font = font("sansb", 30)
-    cap_lines = _wrap(d, slide["caption"], cap_font, 880)
-    cy = 1430 if len(cap_lines) == 1 else 1416
-    for line in cap_lines[:2]:
-        d.text((VW / 2, cy), line, font=cap_font, fill=GOLD_BRIGHT, anchor="ma")
-        cy += 40
-
+    expr = CHAR_DIR / ("analytical.png" if index % 2 == 0 else "confident.png")
+    plate = _character_plate(expr).convert("RGBA")
+    overlay = _callout_overlay([slide.get("kicker") or "", slide.get("title") or ""], lang)
+    plate.alpha_composite(overlay)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(out_path, "PNG")
+    plate.convert("RGB").save(out_path, "PNG")
+    return out_path
+
+
+def daily_video_script(meta: dict, lang: str) -> list[dict]:
+    title = localize_title(meta.get("title") or "", lang, meta)
+    points = localize_points(list(meta.get("points") or []), lang)
+    if lang == "en":
+        return [
+            {"kind": "thumb", "kicker": "CLASS OF THE DAY · COACH ZURI", "title": title, "body": "Today's Vector Games session.", "caption": title},
+            {"kind": "points", "kicker": "KEY POINTS", "title": "What Coach Zuri covers", "body": points[0], "points": points, "caption": points[0]},
+            {"kind": "playbook", "kicker": "VECTOR GAMES", "title": "Level 9:30 · 1% risk", "body": "Map first, size the lot, keep risk at 1%.", "caption": "Coach Zuri · Vector Games"},
+            {"kind": "cta", "kicker": "WATCH THE FULL VIDEO", "title": "@vectorgames_", "body": DISCLAIMER_EN, "caption": meta.get("url") or YOUTUBE},
+        ]
+    return [
+        {"kind": "thumb", "kicker": "CLASE DE HOY · COACH ZURI", "title": title, "body": "La sesión de hoy en Vector Games.", "caption": title},
+        {"kind": "points", "kicker": "PUNTOS CLAVE", "title": "Lo que cubre el Coach Zuri", "body": points[0], "points": points, "caption": points[0]},
+        {"kind": "playbook", "kicker": "VECTOR GAMES", "title": "Nivel 9:30 · riesgo 1%", "body": "Primero el mapa, luego el lote, riesgo al 1%.", "caption": "Coach Zuri · Vector Games"},
+        {"kind": "cta", "kicker": "MIRA EL VIDEO COMPLETO", "title": "@vectorgames_", "body": DISCLAIMER_ES + " " + DISCLAIMER_SHORT_ES, "caption": meta.get("url") or YOUTUBE},
+    ]
+
+
+def daily_voiceover_text(meta: dict, lang: str) -> str:
+    title = localize_title(meta.get("title") or "", lang, meta)
+    points = localize_points(list(meta.get("points") or []), lang)
+    point_line = ". ".join(points)
+    if lang == "en":
+        return (
+            f"Coach Zuri class of the day. {title}. {point_line}. "
+            "Same desk: nine thirty open, one percent risk, five times buying power, "
+            "and PAMM near 15% a month, approximate. You can lose capital."
+        )
+    return (
+        f"Clase de hoy del Coach Zuri. {title}. {point_line}. "
+        "Mismo plan: apertura de las nueve treinta, riesgo del uno por ciento, cinco veces tu capital, "
+        "y PAMM cerca de 15% mensual aproximado. Puedes perder capital. "
+        f"{DISCLAIMER_SHORT_ES}."
+    )
+
+
+def body_script(meta: dict | None, lang: str) -> dict:
+    meta = meta or {}
+    beats = playbook_beats(lang)
+    topic = localize_title(meta.get("title") or "", lang, meta) if meta else ""
+    if lang == "es":
+        intro_line = "Clase de hoy del Coach Zuri."
+        if topic:
+            intro_line = f"Clase de hoy del Coach Zuri. {topic}."
+        voice = intro_line + " " + " ".join(b["voice"] for b in beats)
+        badge = "CLASE DE HOY · COACH ZURI"
+    else:
+        intro_line = "Coach Zuri class of the day."
+        if topic:
+            intro_line = f"Coach Zuri class of the day. {topic}."
+        voice = intro_line + " " + " ".join(b["voice"] for b in beats)
+        badge = "CLASS OF THE DAY · COACH ZURI"
+    if lang == "es":
+        assert_no_english_leak(voice)
+        assert_no_english_leak(badge)
+        if topic:
+            assert_no_english_leak(topic)
+    return {"voice": voice, "beats": beats, "badge": badge, "topic": topic}
+
+
+def onscreen_copy_for_lang(meta: dict | None, lang: str) -> str:
+    script = body_script(meta, lang)
+    slides = daily_video_script(meta or {}, lang)
+    intro = intro_copy(lang)
+    outro = outro_copy(lang)
+    parts = [
+        script["voice"],
+        script["badge"],
+        script.get("topic") or "",
+        " ".join(run["t"] for line in intro["lines"] for run in line),
+        intro["voice_text"],
+        " ".join(outro["catchphrase"]),
+        outro["cta"],
+        outro["subline"],
+        outro["footer"],
+        outro["voice_text"],
+        footer_text(lang),
+    ]
+    for slide in slides:
+        parts.extend([slide.get("kicker", ""), slide.get("title", ""), slide.get("body", ""), slide.get("caption", "")])
+        parts.extend(slide.get("points") or [])
+    for beat in script["beats"]:
+        parts.extend(beat["callouts"])
+        parts.append(beat["voice"])
+    return spanish_copy_blob(*parts)
+
+
+def render_daily_slide(slide: dict, index: int, total: int, lang: str, out_path: Path, thumbnail: Path | None = None) -> Path:
+    if slide.get("kind") == "thumb" and thumbnail and Path(thumbnail).exists():
+        plate = _thumbnail_plate(Path(thumbnail), lang=lang, topic=slide.get("title") or "").convert("RGBA")
+        overlay = _callout_overlay([slide.get("kicker") or "", slide.get("title") or ""], lang, badge=slide.get("kicker") or "")
+    else:
+        expr = CHAR_DIR / ("analytical.png" if index % 2 == 0 else "confident.png")
+        plate = _character_plate(expr).convert("RGBA")
+        overlay = _callout_overlay([slide.get("kicker") or "", slide.get("title") or ""], lang)
+    plate.alpha_composite(overlay)
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    plate.convert("RGB").save(out_path, "PNG")
     return out_path
 
 
@@ -498,6 +861,30 @@ def download_thumbnail(video_id: str, dest: Path, preferred: str = "") -> Path:
     raise RuntimeError(f"thumbnail download failed for {video_id}: {last_err}")
 
 
+def latest_channel_video(sources: dict, work: Path | None = None) -> str | None:
+    binary = ytdlp_bin()
+    if not binary:
+        log("yt-dlp not installed")
+        return None
+    url = sources.get("channel_videos_url") or (sources["channel_url"].rstrip("/") + "/videos")
+    cmd = [binary, "--flat-playlist", "--playlist-end", "1", "--print", "%(id)s", *ytdlp_common_args(work), url]
+    try:
+        proc = subprocess.run(cmd, timeout=90, capture_output=True, text=True)
+    except Exception as e:
+        log(f"yt-dlp list failed: {e}")
+        return None
+    if proc.returncode != 0:
+        log(f"yt-dlp list error: {proc.stderr[-400:]}")
+        return None
+    vid = (proc.stdout or "").strip().splitlines()
+    if not vid:
+        return None
+    token = vid[0].strip()
+    if token in {"", "NA"}:
+        return None
+    return f"https://www.youtube.com/watch?v={token}"
+
+
 def fetch_latest_video_meta(sources: dict, video_url: str = "") -> dict:
     meta: dict = {}
     explicit_id = video_id_from_url(video_url)
@@ -561,214 +948,8 @@ def fetch_latest_video_meta(sources: dict, video_url: str = "") -> dict:
     return meta
 
 
-def daily_video_script(meta: dict, lang: str) -> list[dict]:
-    title = meta.get("title") or "Coach Zuri"
-    points = list(meta.get("points") or extract_key_points(title, meta.get("description") or ""))
-    while len(points) < 3:
-        points.append(title if lang == "es" else title)
-    if lang == "en":
-        return [
-            {
-                "kind": "thumb",
-                "kicker": "VIDEO OF THE DAY · COACH ZURI",
-                "title": title,
-                "body": "Today's Vector Games session, straight from the channel.",
-                "caption": title,
-            },
-            {
-                "kind": "points",
-                "kicker": "KEY POINTS",
-                "title": "What Coach Zuri covers",
-                "body": points[0],
-                "points": points[:3],
-                "caption": points[0],
-            },
-            {
-                "kind": "playbook",
-                "kicker": "VECTOR GAMES PLAYBOOK",
-                "title": "Level 9:30 · 1% shield",
-                "body": "Same desk as the live session: map first, size the lot, keep risk at 1%.",
-                "caption": "Playbook · Coach Zuri · Vector Games",
-            },
-            {
-                "kind": "cta",
-                "kicker": "WATCH THE FULL VIDEO",
-                "title": "@vectorgames_",
-                "body": DISCLAIMER_EN,
-                "caption": meta.get("url") or YOUTUBE,
-            },
-        ]
-    return [
-        {
-            "kind": "thumb",
-            "kicker": "VIDEO DEL DÍA · COACH ZURI",
-            "title": title,
-            "body": "La sesión de hoy en Vector Games, directo del canal.",
-            "caption": title,
-        },
-        {
-            "kind": "points",
-            "kicker": "PUNTOS CLAVE",
-            "title": "Lo que cubre el Coach Zuri",
-            "body": points[0],
-            "points": points[:3],
-            "caption": points[0],
-        },
-        {
-            "kind": "playbook",
-            "kicker": "PLAYBOOK VECTOR GAMES",
-            "title": "Nivel 9:30 · Escudo 1%",
-            "body": "El mismo escritorio de la sesión: primero el mapa, luego el lote, riesgo al 1%.",
-            "caption": "Playbook · Coach Zuri · Vector Games",
-        },
-        {
-            "kind": "cta",
-            "kicker": "MIRA EL VIDEO COMPLETO",
-            "title": "@vectorgames_",
-            "body": DISCLAIMER_ES,
-            "caption": meta.get("url") or YOUTUBE,
-        },
-    ]
-
-
-def daily_voiceover_text(meta: dict, lang: str) -> str:
-    title = meta.get("title") or "Coach Zuri"
-    points = list(meta.get("points") or [])[:3]
-    point_line = ". ".join(points) if points else title
-    if lang == "en":
-        return (
-            f"Coach Zuri video of the day. {title}. "
-            f"{point_line}. "
-            "Watch the full session on Vector Games. "
-            "Same playbook: level nine thirty, one percent shield, five times mode, "
-            "and autopilot PAMM around fifteen percent a month, approximate. You can lose capital."
-        )
-    return (
-        f"Video del día del Coach Zuri. {title}. "
-        f"{point_line}. "
-        "Míralo completo en Vector Games. "
-        "Mismo playbook: nivel nueve treinta, escudo del uno por ciento, modo cinco equis, "
-        "y piloto automático PAMM, cerca de quince por ciento mensual aproximado. Puedes perder capital."
-    )
-
-
-def _rounded_paste(base: Image.Image, src: Image.Image, box: tuple[int, int, int, int], radius: int) -> None:
-    x0, y0, x1, y1 = box
-    w, h = x1 - x0, y1 - y0
-    fitted = src.convert("RGB")
-    scale = max(w / fitted.width, h / fitted.height)
-    nw, nh = max(1, int(fitted.width * scale)), max(1, int(fitted.height * scale))
-    fitted = fitted.resize((nw, nh), Image.LANCZOS)
-    left = max(0, (nw - w) // 2)
-    top = max(0, (nh - h) // 2)
-    fitted = fitted.crop((left, top, left + w, top + h))
-    mask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w - 1, h - 1], radius=radius, fill=255)
-    base.paste(fitted, (x0, y0), mask)
-
-
-def render_daily_slide(
-    slide: dict,
-    index: int,
-    total: int,
-    lang: str,
-    out_path: Path,
-    thumbnail: Path | None = None,
-) -> Path:
-    img = Image.new("RGB", (VW, VH), NAVY)
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle([28, 28, VW - 29, VH - 29], radius=36, fill=PARCHMENT)
-    d.rounded_rectangle([28, 28, VW - 29, VH - 29], radius=36, outline=GOLD, width=4)
-
-    d.rounded_rectangle([56, 56, VW - 56, 230], radius=28, fill=NAVY)
-    _paste_logo(img, (80, 86), 112)
-    d.text((214, 96), "VECTOR GAMES", font=font("display", 42, 800), fill=IVORY)
-    d.text((214, 154), "COACH ZURI  ·  MERCADO 930", font=font("sansb", 22), fill=GOLD_BRIGHT)
-
-    kicker = slide["kicker"]
-    kf = font("sansb", 24)
-    kw = int(d.textlength(kicker, font=kf) + 40)
-    d.rounded_rectangle([80, 262, 80 + min(kw, 920), 326], radius=22, fill=TERRACOTTA)
-    d.text((100, 294), kicker, font=kf, fill=IVORY, anchor="lm")
-
-    kind = slide.get("kind") or "thumb"
-    if kind == "thumb" and thumbnail and Path(thumbnail).exists():
-        frame = [80, 360, VW - 80, 980]
-        d.rounded_rectangle(frame, radius=28, fill=NAVY, outline=GOLD, width=4)
-        try:
-            thumb = Image.open(thumbnail)
-            _rounded_paste(img, thumb, (96, 376, VW - 96, 964), 22)
-        except Exception:
-            d.rounded_rectangle([96, 376, VW - 96, 964], radius=22, fill=EMERALD)
-        title_font = font("display", 48, 800)
-        lines = _wrap(d, slide["title"], title_font, 900)
-        y = 1020
-        for line in lines[:4]:
-            d.text((VW / 2, y), line, font=title_font, fill=NAVY, anchor="ma")
-            y += 60
-        d.text((VW / 2, y + 16), slide["body"], font=font("text", 30, 560), fill=TAUPE, anchor="ma")
-    elif kind == "points":
-        d.text((VW / 2, 380), slide["title"], font=font("display", 48, 800), fill=NAVY, anchor="ma")
-        points = list(slide.get("points") or [slide["body"]])[:3]
-        top = 480
-        for i, point in enumerate(points):
-            y0 = top + i * 250
-            d.rounded_rectangle([80, y0, VW - 80, y0 + 220], radius=26, fill=IVORY, outline=GOLD, width=3)
-            d.ellipse([112, y0 + 78, 184, y0 + 150], fill=NAVY)
-            d.text((148, y0 + 114), str(i + 1), font=font("sansb", 28), fill=GOLD_BRIGHT, anchor="mm")
-            pf = font("sansb", 32)
-            plines = _wrap(d, point, pf, 760)
-            py = y0 + 70 if len(plines) > 1 else y0 + 96
-            for line in plines[:3]:
-                d.text((214, py), line, font=pf, fill=NAVY)
-                py += 42
-    else:
-        title_font = font("display", 56, 800)
-        lines = _wrap(d, slide["title"], title_font, 900)
-        y = 420
-        for line in lines[:3]:
-            d.text((VW / 2, y), line, font=title_font, fill=NAVY, anchor="ma")
-            y += 70
-        body_font = font("text", 34, 560)
-        y += 20
-        for line in _wrap(d, slide["body"], body_font, 860)[:6]:
-            d.text((VW / 2, y), line, font=body_font, fill=TAUPE, anchor="ma")
-            y += 48
-        d.rounded_rectangle([80, 760, VW - 80, 1140], radius=28, fill=IVORY, outline=GOLD, width=3)
-        rows = (
-            [("1", "Nivel 9:30 · mapa NY"), ("2", "Escudo 1% · lotaje"), ("3", "Modo 5× · PAMM")]
-            if lang == "es"
-            else [("1", "Level 9:30 · NY map"), ("2", "1% shield · lot size"), ("3", "5× mode · PAMM")]
-        )
-        for i, (num, label) in enumerate(rows):
-            ry = 810 + i * 100
-            d.rounded_rectangle([120, ry, 196, ry + 64], radius=16, fill=NAVY)
-            d.text((158, ry + 32), num, font=font("sansb", 26), fill=GOLD_BRIGHT, anchor="mm")
-            d.text((224, ry + 32), label, font=font("sansb", 32), fill=NAVY, anchor="lm")
-
-    d.rounded_rectangle([56, VH - 280, VW - 56, VH - 80], radius=28, fill=EMERALD)
-    cta = "VIDEO DEL DÍA  ·  @vectorgames_" if lang == "es" else "VIDEO OF THE DAY  ·  @vectorgames_"
-    d.text((VW / 2, VH - 200), cta, font=font("sansb", 28), fill=GOLD_BRIGHT, anchor="mm")
-    foot = "No es consejo financiero" if lang == "es" else "Not financial advice"
-    d.text((VW / 2, VH - 145), foot, font=font("sansb", 22), fill=IVORY, anchor="mm")
-
-    d.rounded_rectangle([70, 1488, VW - 70, 1608], radius=22, fill=NAVY)
-    cap_font = font("sansb", 28)
-    cap_lines = _wrap(d, slide["caption"], cap_font, 880)
-    cy = 1518 if len(cap_lines) == 1 else 1504
-    for line in cap_lines[:2]:
-        d.text((VW / 2, cy), line, font=cap_font, fill=GOLD_BRIGHT, anchor="ma")
-        cy += 38
-
-    out_path = Path(out_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(out_path, "PNG")
-    return out_path
-
-
 # ------------------------------------------------------------------ audio helpers
 def write_ambient_wav(path: Path, duration: float, sr: int = 24000) -> Path:
-    """Quiet dual-tone bed so a Short still has an audio track if TTS is offline."""
     n = int(duration * sr)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -794,6 +975,15 @@ def wav_duration(path: Path) -> float:
         return wf.getnframes() / float(wf.getframerate() or 1)
 
 
+def media_duration(path: Path) -> float:
+    try:
+        return ffprobe_info(path)["duration"]
+    except Exception:
+        if Path(path).suffix.lower() == ".wav":
+            return wav_duration(path)
+        return 0.0
+
+
 def voice_candidates(lang: str, sources: dict) -> list[str]:
     if lang == "es":
         primary = sources.get("voice_es") or VOICE_ES_DEFAULT
@@ -811,52 +1001,257 @@ def voice_candidates(lang: str, sources: dict) -> list[str]:
     return out
 
 
-def _tts_once(text: str, voice: str, out_mp3: Path) -> bool:
-    edge = which("edge-tts")
-    if edge:
+def _norm_word(w: str) -> str:
+    w = unicodedata.normalize("NFKD", (w or "").lower())
+    return "".join(c for c in w if c.isalnum())
+
+
+def restore_punct(text: str, words: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
+    toks = text.split()
+    out, j = [], 0
+    for s, e, w in words:
+        punct_lead, punct_tail, matched = "", "", None
+        while j < len(toks):
+            tk = toks[j]
+            j += 1
+            if _norm_word(tk) == _norm_word(w) or (_norm_word(w) and _norm_word(w) in _norm_word(tk)):
+                matched = tk
+                break
+        if matched:
+            lead = re.match(r"^[^\w]*", matched).group(0)
+            tail = re.search(r"[^\w]*$", matched).group(0)
+            punct_lead, punct_tail = lead, tail
+        out.append((s, e, punct_lead + w + punct_tail))
+    return out
+
+
+async def tts_words(text: str, voice: str, rate: str, mp3: Path) -> list[tuple[float, float, str]]:
+    import edge_tts
+
+    comm = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
+    words = []
+    mp3 = Path(mp3)
+    mp3.parent.mkdir(parents=True, exist_ok=True)
+    with open(mp3, "wb") as fh:
+        async for ch in comm.stream():
+            if ch["type"] == "audio":
+                fh.write(ch["data"])
+            elif ch["type"] == "WordBoundary":
+                s = ch["offset"] / 1e7
+                d = ch["duration"] / 1e7
+                words.append((s, s + d, ch["text"]))
+    return words
+
+
+def _silences(path: Path, noise: str = "-38dB", d: float = 0.08) -> list[tuple[float, float]]:
+    proc = subprocess.run(
+        [ffmpeg_bin(), "-hide_banner", "-i", str(path), "-af", f"silencedetect=noise={noise}:d={d}", "-f", "null", "-"],
+        capture_output=True, text=True,
+    )
+    st = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", proc.stderr)]
+    en = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", proc.stderr)]
+    return list(zip(st, en))
+
+
+def tts_trimmed(text: str, voice: str, rate: str, mp3: Path, wav: Path, max_pause: float = 0.22, tempo: float = 1.0) -> tuple[float, list]:
+    words = asyncio.run(tts_words(text, voice, rate, mp3))
+    raw = Path(str(wav) + ".raw.wav")
+    run([ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error", "-i", str(mp3),
+         "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(raw)])
+    dur = media_duration(raw)
+    sil = _silences(raw)
+    keep, cur = [], 0.0
+    for s0, e0 in sil:
+        if s0 <= 0.02:
+            cur = max(e0 - 0.03, 0)
+            continue
+        if e0 >= dur - 0.02:
+            keep.append((cur, min(s0 + 0.08, dur)))
+            cur = dur
+            break
+        if e0 - s0 > max_pause:
+            keep.append((cur, s0 + max_pause / 2))
+            cur = e0 - max_pause / 2
+    if cur < dur:
+        keep.append((cur, dur))
+    if not keep:
+        keep = [(0.0, dur)]
+    parts = "".join(f"[0:a]atrim={s0:.3f}:{e0:.3f},asetpts=PTS-STARTPTS[p{i}];" for i, (s0, e0) in enumerate(keep))
+    parts += "".join(f"[p{i}]" for i in range(len(keep))) + f"concat=n={len(keep)}:v=0:a=1"
+    if abs(tempo - 1) > 1e-3:
+        parts += f",atempo={tempo:.4f}"
+    parts += "[o]"
+    run([ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error", "-i", str(raw),
+         "-filter_complex", parts, "-map", "[o]", "-c:a", "pcm_s16le", str(wav)])
+    raw.unlink(missing_ok=True)
+    # also apply a light silenceremove pass for leftover tails
+    cleaned = Path(str(wav) + ".trim.wav")
+    proc = subprocess.run(
+        [ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error", "-i", str(wav),
+         "-af", "silenceremove=start_periods=1:start_threshold=-38dB:start_silence=0.04:stop_periods=1:stop_threshold=-38dB:stop_silence=0.06",
+         "-c:a", "pcm_s16le", str(cleaned)],
+        capture_output=True,
+    )
+    if proc.returncode == 0 and cleaned.exists() and cleaned.stat().st_size > 1000:
+        cleaned.replace(wav)
+    words = restore_punct(text, words)
+    return media_duration(wav), words
+
+
+def synthesize_voice_words(text: str, lang: str, sources: dict, work: Path, tag: str) -> tuple[Path, list, str]:
+    rate = voice_rate(lang)
+    last_err = None
+    for voice in voice_candidates(lang, sources):
+        mp3 = work / f"{tag}.mp3"
+        wav = work / f"{tag}.wav"
         try:
-            proc = subprocess.run(
-                [edge, "--voice", voice, "--text", text, "--write-media", str(out_mp3)],
-                timeout=60, capture_output=True,
-            )
-            if proc.returncode == 0 and out_mp3.exists() and out_mp3.stat().st_size > 1000:
-                return True
-            log(f"edge-tts {voice} failed: {proc.stderr.decode('utf-8', 'replace')[:240]}")
+            _, words = tts_trimmed(text, voice, rate, mp3, wav)
+            if wav.exists() and wav.stat().st_size > 1000:
+                log(f"voice {voice} {rate}")
+                return wav, words, voice
         except Exception as e:
-            log(f"edge-tts error: {e}")
-    try:
-        import asyncio
-        import edge_tts  # type: ignore
-
-        async def _go():
-            comm = edge_tts.Communicate(text, voice)
-            await comm.save(str(out_mp3))
-
-        asyncio.run(_go())
-        if out_mp3.exists() and out_mp3.stat().st_size > 1000:
-            return True
-    except Exception as e:
-        log(f"edge_tts module unavailable: {e}")
-    return False
+            last_err = e
+            log(f"TTS {voice} failed: {e}")
+    raise RuntimeError(f"TTS failed: {last_err}")
 
 
 def synthesize_voice(text: str, lang: str, out_mp3: Path, sources: dict) -> Path | None:
-    out_mp3 = Path(out_mp3)
-    out_mp3.parent.mkdir(parents=True, exist_ok=True)
-    for voice in voice_candidates(lang, sources):
-        if _tts_once(text, voice, out_mp3):
-            log(f"voice {voice}")
-            return out_mp3
-    return None
-
-
-def media_duration(path: Path) -> float:
+    work = Path(out_mp3).parent
     try:
-        return ffprobe_info(path)["duration"]
-    except Exception:
-        if path.suffix.lower() == ".wav":
-            return wav_duration(path)
-        return 0.0
+        wav, _, _ = synthesize_voice_words(text, lang, sources, work, Path(out_mp3).stem)
+        run([ffmpeg_bin(), "-y", "-i", str(wav), "-c:a", "libmp3lame", "-q:a", "4", str(out_mp3)])
+        return Path(out_mp3)
+    except Exception as e:
+        log(f"synthesize_voice failed: {e}")
+        return None
+
+
+def ensure_audio_assets(work: Path) -> tuple[Path, Path]:
+    work = Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    music = work / "bg_beat.wav"
+    whoosh = work / "whoosh.wav"
+    if music.exists() and whoosh.exists() and music.stat().st_size > 1000 and whoosh.stat().st_size > 100:
+        return music, whoosh
+    proc = subprocess.run(
+        [sys.executable, str(MAKE_AUDIO), "--out-dir", str(work)],
+        capture_output=True, text=True, timeout=120,
+    )
+    if proc.returncode != 0 or not music.exists() or not whoosh.exists():
+        raise RuntimeError(f"make_audio failed: {(proc.stderr or proc.stdout)[-400:]}")
+    return music, whoosh
+
+
+def lufs(path: Path) -> float:
+    proc = subprocess.run(
+        [ffmpeg_bin(), "-hide_banner", "-i", str(path), "-af", "ebur128", "-f", "null", "-"],
+        capture_output=True, text=True,
+    )
+    found = re.findall(r"I:\s+(-?[\d.]+) LUFS", proc.stderr)
+    return float(found[-1]) if found else -16.0
+
+
+def measure_loudness(path: Path) -> dict:
+    proc = subprocess.run(
+        [ffmpeg_bin(), "-hide_banner", "-i", str(path),
+         "-af", "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"],
+        capture_output=True, text=True,
+    )
+    blob = proc.stderr[proc.stderr.rfind("{"): proc.stderr.rfind("}") + 1]
+    return json.loads(blob)
+
+
+def loudnorm_filter(path: Path, label_in: str, label_out: str) -> str:
+    m = measure_loudness(path)
+    return (
+        f"{label_in}loudnorm=I=-14:TP=-1.5:LRA=11:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
+        f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true,"
+        f"aresample=48000{label_out}"
+    )
+
+
+# ------------------------------------------------------------------ captions
+def group_phrases(words, max_words=4, max_chars=24, max_gap=0.9):
+    phrases, cur = [], []
+    for i, (s, e, w) in enumerate(words):
+        cur.append((s, e, w))
+        chars = sum(len(x[2]) + 1 for x in cur)
+        nxt_gap = (words[i + 1][0] - e) if i + 1 < len(words) else 99
+        if re.search(r"[.!?,;:]$", w) or len(cur) >= max_words or chars >= max_chars or nxt_gap > max_gap:
+            phrases.append(cur)
+            cur = []
+    if cur:
+        phrases.append(cur)
+    merged = []
+    for ph in phrases:
+        if (
+            len(ph) == 1 and merged and not re.search(r"[.!?,;:]$", merged[-1][-1][2])
+            and len(merged[-1]) < max_words + 1
+            and sum(len(x[2]) + 1 for x in merged[-1] + ph) <= max_chars + 6
+        ):
+            merged[-1] = merged[-1] + ph
+        else:
+            merged.append(ph)
+    # keep phrases in the 2–5 word band when possible
+    return [ph[:5] for ph in merged if ph]
+
+
+def ass_time(t: float) -> str:
+    t = max(t, 0)
+    h = int(t // 3600)
+    m = int(t % 3600 // 60)
+    s = t % 60
+    return f"{h}:{m:02d}:{s:05.2f}"
+
+
+def ass_escape(s: str) -> str:
+    return s.replace("{", "(").replace("}", ")").replace("\\", "/")
+
+
+def build_ass(path: Path, phrases, footer: str, duration: float, caption_y: int = 1480) -> Path:
+    font_name = "Archivo Black"
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {VW}
+PlayResY: {VH}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,{font_name},84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,8,4,2,70,70,480,1
+Style: Foot,{font_name},36,&H00E6E6E6,&H00E6E6E6,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,2,2,60,60,180,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    ev = [f"Dialogue: 0,{ass_time(0)},{ass_time(duration)},Foot,,0,0,0,,{ass_escape(footer)}"]
+    yellow = "&H0000D6FF&"
+    for pi, ph in enumerate(phrases):
+        p_start = ph[0][0] if pi == 0 else max(ph[0][0] - 0.05, phrases[pi - 1][-1][1])
+        p_end = phrases[pi + 1][0][0] - 0.05 if pi + 1 < len(phrases) else min(ph[-1][1] + 0.6, duration)
+        p_end = max(p_end, ph[-1][1])
+        for wi, (s, e, w) in enumerate(ph):
+            a = p_start if wi == 0 else s
+            b = ph[wi + 1][0] if wi + 1 < len(ph) else p_end
+            if b <= a:
+                b = a + 0.05
+            parts = []
+            for j, (_, _, ww) in enumerate(ph):
+                t = ass_escape(ww.upper())
+                parts.append(f"{{\\c{yellow}}}{t}{{\\c&H00FFFFFF&}}" if j == wi else t)
+            ev.append(
+                f"Dialogue: 1,{ass_time(a)},{ass_time(b)},Cap,,0,0,0,,"
+                f"{{\\pos({VW // 2},{caption_y})}}"
+                + " ".join(parts)
+            )
+    path = Path(path)
+    path.write_text(header + "\n".join(ev) + "\n", encoding="utf-8")
+    return path
+
+
+def ffmpeg_escape(path: Path | str) -> str:
+    return str(path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
 
 
 # ------------------------------------------------------------------ yt-dlp clip path
@@ -881,30 +1276,6 @@ def ytdlp_common_args(work: Path | None = None) -> list[str]:
     if cookies:
         args.extend(["--cookies", str(cookies)])
     return args
-
-
-def latest_channel_video(sources: dict, work: Path | None = None) -> str | None:
-    binary = ytdlp_bin()
-    if not binary:
-        log("yt-dlp not installed")
-        return None
-    url = sources.get("channel_videos_url") or (sources["channel_url"].rstrip("/") + "/videos")
-    cmd = [binary, "--flat-playlist", "--playlist-end", "1", "--print", "%(id)s", *ytdlp_common_args(work), url]
-    try:
-        proc = subprocess.run(cmd, timeout=90, capture_output=True, text=True)
-    except Exception as e:
-        log(f"yt-dlp list failed: {e}")
-        return None
-    if proc.returncode != 0:
-        log(f"yt-dlp list error: {proc.stderr[-400:]}")
-        return None
-    vid = (proc.stdout or "").strip().splitlines()
-    if not vid:
-        return None
-    token = vid[0].strip()
-    if token in {"", "NA"}:
-        return None
-    return f"https://www.youtube.com/watch?v={token}"
 
 
 def download_video(url: str, work: Path) -> tuple[Path, Path | None]:
@@ -936,9 +1307,8 @@ def download_video(url: str, work: Path) -> tuple[Path, Path | None]:
 
 
 def extract_pcm(video: Path, sr: int = 16000) -> array.array:
-    ffmpeg = which("ffmpeg") or "ffmpeg"
     proc = subprocess.run(
-        [ffmpeg, "-i", str(video), "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+        [ffmpeg_bin(), "-i", str(video), "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
         timeout=120, capture_output=True,
     )
     if proc.returncode != 0 or not proc.stdout:
@@ -949,7 +1319,6 @@ def extract_pcm(video: Path, sr: int = 16000) -> array.array:
 
 
 def pick_energy_window(samples: array.array, sr: int, duration: float, clip_len: float) -> float:
-    """Return start time (seconds) of the highest-RMS window of length clip_len."""
     if duration <= clip_len + 0.5:
         return 0.0
     hop = int(sr * 0.5)
@@ -1024,167 +1393,353 @@ def slice_srt(src: Path, start: float, duration: float, dest: Path) -> Path | No
     return dest
 
 
-def render_clip(video: Path, start: float, duration: float, hud: Path, srt: Path | None, out_mp4: Path) -> Path:
-    ffmpeg = which("ffmpeg") or "ffmpeg"
-    out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    vf = (
-        f"scale={VW}:{VH}:force_original_aspect_ratio=increase,"
-        f"crop={VW}:{VH},setsar=1,fps=30,format=yuv420p"
+def probe_video_size(path: Path) -> tuple[int, int]:
+    info = ffprobe_info(path)
+    return info["width"] or 1920, info["height"] or 1080
+
+
+def layout_filter(src_w: int, src_h: int, crop_bottom: int = 0) -> tuple[str, int, int]:
+    ch = max(2, src_h - crop_bottom)
+    fg_h = int(round(VW * ch / max(src_w, 1) / 2) * 2)
+    fg_y = 470
+    filt = (
+        f"[0:v]crop={src_w}:{ch}:0:0,split=2[fgsrc][bgsrc];"
+        f"[bgsrc]crop=iw:ih-70:0:0,scale={VW}:{VH}:force_original_aspect_ratio=increase,crop={VW}:{VH},boxblur=28:3,"
+        f"eq=brightness=-0.10:saturation=1.15[bg];"
+        f"[fgsrc]scale={VW}:{fg_h}:flags=lanczos,unsharp=5:5:0.6[fg];"
+        f"[bg][fg]overlay=0:{fg_y},"
+        f"drawbox=x=0:y={fg_y - 4}:w={VW}:h=4:color={GOLD_BAR}@0.9:t=fill,"
+        f"drawbox=x=0:y={fg_y + fg_h}:w={VW}:h=4:color={GOLD_BAR}@0.9:t=fill[lay]"
     )
-    filter_complex = f"[0:v]{vf}[base];[base][1:v]overlay=0:0[hud]"
-    maps = ["-map", "[vout]", "-map", "0:a?"]
-    if srt and srt.exists():
-        srt_esc = str(srt).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
-        filter_complex += (
-            f";[hud]subtitles='{srt_esc}':force_style="
-            "'FontName=Liberation Sans,FontSize=18,PrimaryColour=&H00E8C97A,"
-            "OutlineColour=&H001A0E0E,BorderStyle=3,Outline=2,Shadow=0,"
-            "Alignment=2,MarginV=320'[vout]"
+    return filt, fg_y, fg_h
+
+
+def _character_segment(plate_png: Path, overlay_png: Path, dur: float, out: Path, zoom: float = 0.06) -> Path:
+    n = int(round(dur * FPS))
+    fc = (
+        f"[0:v]scale=2160:3840:flags=lanczos,"
+        f"zoompan=z='1+{zoom}*on/{max(n - 1, 1)}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={VW}x{VH}:fps={FPS}[z];"
+        f"[z][1:v]overlay=0:0:format=auto,format=yuv420p[v]"
+    )
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        "-loop", "1", "-framerate", str(FPS), "-i", str(plate_png),
+        "-loop", "1", "-framerate", str(FPS), "-i", str(overlay_png),
+        "-filter_complex", fc, "-map", "[v]", "-frames:v", str(n),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-profile:v", "high",
+        "-r", str(FPS), "-pix_fmt", "yuv420p", str(out),
+    ], timeout=180)
+    return out
+
+
+def render_clip_body(
+    video: Path,
+    start: float,
+    duration: float,
+    ass_path: Path,
+    voice_wav: Path,
+    lang: str,
+    out_mp4: Path,
+) -> Path:
+    src_w, src_h = probe_video_size(video)
+    crop_bottom = 120 if src_h >= 720 else 0
+    lay, _, _ = layout_filter(src_w, src_h, crop_bottom)
+    ass_esc = ffmpeg_escape(ass_path)
+    fonts_esc = ffmpeg_escape(FONT_PATH.parent)
+    fc = (
+        f"{lay};[lay]ass='{ass_esc}':fontsdir='{fonts_esc}',format=yuv420p,fps={FPS}[v];"
+    )
+    if lang == "es":
+        fc += (
+            "[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-14:TP=-1.5[vo];"
+            "[0:a]volume=0.04,highpass=f=120,lowpass=f=5000,aresample=48000,aformat=channel_layouts=stereo[bed];"
+            "[vo][bed]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.89[a]"
         )
+        maps_audio = ["-map", "[a]"]
+        inputs = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(video), "-i", str(voice_wav)]
     else:
-        filter_complex += ";[hud]copy[vout]"
+        fc += "[0:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-14:TP=-1.5[a]"
+        maps_audio = ["-map", "[a]"]
+        inputs = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(video)]
     cmd = [
-        ffmpeg, "-y", "-ss", f"{start:.2f}", "-t", f"{duration:.2f}",
-        "-i", str(video), "-i", str(hud),
-        "-filter_complex", filter_complex,
-        *maps,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-        "-c:a", "aac", "-b:a", "128k", "-shortest",
-        "-movflags", "+faststart",
-        str(out_mp4),
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        *inputs,
+        "-filter_complex", fc, "-map", "[v]", *maps_audio,
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-profile:v", "high", "-r", str(FPS),
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-t", f"{duration:.3f}", "-movflags", "+faststart", str(out_mp4),
     ]
-    proc = subprocess.run(cmd, timeout=180, capture_output=True)
+    proc = subprocess.run(cmd, timeout=240, capture_output=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"clip render failed: {proc.stderr.decode('utf-8', 'replace')[-600:]}")
+        raise RuntimeError(f"clip body failed: {proc.stderr.decode('utf-8', 'replace')[-700:]}")
     return out_mp4
 
 
-def _ken_burns_concat(slide_paths: list[Path], work: Path, audio_path: Path, dur: float, out_mp4: Path) -> Path:
-    ffmpeg = which("ffmpeg") or "ffmpeg"
-    n = len(slide_paths)
-    per = dur / n
-    clip_files = []
-    for i, slide in enumerate(slide_paths):
-        clip = work / f"clip_{i:02d}.mp4"
-        frames = max(1, int(round(per * 30)))
-        z_expr = "min(1.08,1+0.0009*on)"
-        vf = (
-            f"scale={VW}:{VH},zoompan=z='{z_expr}':x='iw/2-(iw/zoom/2)':"
-            f"y='ih/2-(ih/zoom/2)':d={frames}:s={VW}x{VH}:fps=30,format=yuv420p"
-        )
-        proc = subprocess.run(
-            [ffmpeg, "-y", "-loop", "1", "-i", str(slide), "-vf", vf,
-             "-t", f"{per:.3f}", "-c:v", "libx264", "-preset", "veryfast",
-             "-pix_fmt", "yuv420p", str(clip)],
-            timeout=90, capture_output=True,
-        )
-        if proc.returncode != 0:
-            proc = subprocess.run(
-                [ffmpeg, "-y", "-loop", "1", "-i", str(slide), "-t", f"{per:.3f}",
-                 "-vf", f"scale={VW}:{VH},fps=30,format=yuv420p",
-                 "-c:v", "libx264", "-preset", "veryfast", str(clip)],
-                timeout=60, capture_output=True,
-            )
-            if proc.returncode != 0:
-                raise RuntimeError(proc.stderr.decode("utf-8", "replace")[-400:])
-        clip_files.append(clip)
-
-    concat_list = work / "concat.txt"
-    concat_list.write_text("".join(f"file '{p.resolve()}'\n" for p in clip_files), encoding="utf-8")
-    silent = work / "silent.mp4"
+def render_branded_body(
+    lang: str,
+    work: Path,
+    beats: list[dict],
+    badge: str,
+    duration: float,
+    ass_path: Path,
+    voice_wav: Path,
+    thumbnail: Path | None,
+    out_mp4: Path,
+) -> Path:
+    n_beats = max(4, min(8, int(round(duration / 4.0))))
+    per = duration / n_beats
+    clips = []
+    expressions = [CHAR_DIR / "analytical.png", CHAR_DIR / "confident.png"]
+    for i in range(n_beats):
+        beat = beats[i % len(beats)]
+        use_thumb = thumbnail and thumbnail.exists() and i == 1
+        plate_png = work / f"body_plate_{i:02d}.png"
+        overlay_png = work / f"body_ov_{i:02d}.png"
+        if use_thumb:
+            _thumbnail_plate(thumbnail, lang=lang, topic=badge).save(plate_png)
+            _callout_overlay(beat["callouts"], lang, badge=badge).save(overlay_png)
+        else:
+            _character_plate(expressions[i % 2]).save(plate_png)
+            _callout_overlay(beat["callouts"], lang).save(overlay_png)
+        clip = work / f"body_{i:02d}.mp4"
+        _character_segment(plate_png, overlay_png, per, clip, zoom=0.03)
+        clips.append(clip)
+    concat_list = work / "body_concat.txt"
+    concat_list.write_text("".join(f"file '{p.resolve()}'\n" for p in clips), encoding="utf-8")
+    silent = work / "body_silent.mp4"
+    run([
+        ffmpeg_bin(), "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+        "-c", "copy", str(silent),
+    ], timeout=60)
+    ass_esc = ffmpeg_escape(ass_path)
+    fonts_esc = ffmpeg_escape(FONT_PATH.parent)
     proc = subprocess.run(
-        [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
-         "-c", "copy", str(silent)],
-        timeout=60, capture_output=True,
+        [
+            ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(silent), "-i", str(voice_wav),
+            "-filter_complex",
+            f"[0:v]ass='{ass_esc}':fontsdir='{fonts_esc}',format=yuv420p,fps={FPS}[v];"
+            f"[1:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{duration:.3f}[a]",
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-profile:v", "high",
+            "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-t", f"{duration:.3f}", "-movflags", "+faststart", str(out_mp4),
+        ],
+        timeout=180, capture_output=True,
     )
     if proc.returncode != 0:
-        raise RuntimeError("concat failed: " + proc.stderr.decode("utf-8", "replace")[-400:])
-
-    out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(
-        [ffmpeg, "-y", "-i", str(silent), "-i", str(audio_path),
-         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-         "-c:a", "aac", "-b:a", "128k",
-         "-t", f"{dur:.2f}", "-shortest",
-         "-movflags", "+faststart", str(out_mp4)],
-        timeout=90, capture_output=True,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError("mux failed: " + proc.stderr.decode("utf-8", "replace")[-400:])
+        raise RuntimeError("branded body failed: " + proc.stderr.decode("utf-8", "replace")[-700:])
     return out_mp4
 
 
-def _fit_voice(voice: Path | None, sources: dict, work: Path, target_default: float) -> tuple[Path, float]:
-    audio_path = work / "bed.wav"
-    target = float(sources.get("faceless_duration_default") or target_default)
-    min_d = float(sources.get("faceless_duration_min") or 22)
-    max_d = float(sources.get("faceless_duration_max") or 30)
-    ffmpeg_bin = which("ffmpeg") or "ffmpeg"
-    if voice:
-        audio_path = voice
-        raw_dur = media_duration(voice) or target
-        if raw_dur > max_d + 0.15:
-            tempo = min(2.0, raw_dur / max_d)
-            sped = work / "voice_fit.mp3"
-            proc = subprocess.run(
-                [ffmpeg_bin, "-y", "-i", str(voice), "-filter:a", f"atempo={tempo:.4f}",
-                 "-c:a", "libmp3lame", "-q:a", "4", str(sped)],
-                timeout=40, capture_output=True,
-            )
-            if proc.returncode == 0 and sped.exists():
-                audio_path = sped
-                raw_dur = media_duration(sped) or max_d
-            else:
-                log("atempo failed; clamping duration")
-        dur = raw_dur
-    else:
-        log("TTS offline — using ambient synth tone")
-        dur = target
-        write_ambient_wav(audio_path, dur)
-    if dur < min_d:
-        dur = min_d
-    dur = max(min_d, min(max_d, dur if dur >= min_d else target))
-    return audio_path, dur
+def concat_scenes(intro: Path, body: Path, outro: Path, out_mp4: Path) -> Path:
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(intro), "-i", str(body), "-i", str(outro),
+        "-filter_complex",
+        f"[0:v]fps={FPS},setsar=1,format=yuv420p[v0];"
+        f"[1:v]fps={FPS},setsar=1,format=yuv420p[v1];"
+        f"[2:v]fps={FPS},setsar=1,format=yuv420p[v2];"
+        f"[v0][v1][v2]concat=n=3:v=1:a=0[v]",
+        "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+        "-r", str(FPS), "-pix_fmt", "yuv420p", str(out_mp4),
+    ], timeout=180)
+    return out_mp4
 
 
-def render_faceless(lang: str, sources: dict, work: Path, out_mp4: Path) -> Path:
-    slides_meta = faceless_script(lang)
-    slide_dir = work / "slides"
-    slide_dir.mkdir(parents=True, exist_ok=True)
-    slide_paths = []
-    for i, slide in enumerate(slides_meta):
-        p = slide_dir / f"slide_{i:02d}.png"
-        render_faceless_slide(slide, i, len(slides_meta), lang, p)
-        slide_paths.append(p)
-    voice = synthesize_voice(voiceover_text(lang), lang, work / "voice.mp3", sources)
-    audio_path, dur = _fit_voice(voice, sources, work, 26)
-    return _ken_burns_concat(slide_paths, work, audio_path, dur, out_mp4)
+def mix_final_audio(
+    video: Path,
+    intro_wav: Path,
+    body_media: Path,
+    outro_wav: Path,
+    music: Path,
+    whoosh: Path,
+    intro_d: float,
+    body_d: float,
+    outro_d: float,
+    out_mp4: Path,
+) -> Path:
+    total = intro_d + body_d + outro_d
+    lead = 0.12
+    v_lufs = lufs(intro_wav)
+    m_lufs = lufs(music)
+    music_gain = (v_lufs - 22.0) - m_lufs
+    w_lufs = lufs(whoosh)
+    whoosh_gain = ((v_lufs - 9.0) - w_lufs) if w_lufs > -60 else -6
+    fo = 0.8
+    t_outro = intro_d + body_d
+    ms = lambda s: int(round(s * 1000))
+    af = (
+        f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-14:TP=-1.5,aresample=48000,"
+        f"adelay={ms(lead)}|{ms(lead)},apad,atrim=0:{intro_d:.3f}[iv];"
+        f"[2:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{body_d:.3f}[mv];"
+        f"[3:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-14:TP=-1.5,aresample=48000,"
+        f"adelay={ms(lead)}|{ms(lead)},apad,atrim=0:{outro_d:.3f}[ov];"
+        f"[iv][mv][ov]concat=n=3:v=0:a=1[voice];"
+        f"[4:a]aresample=48000,aformat=channel_layouts=stereo,aloop=loop=-1:size=2880000,atrim=0:{total:.3f},"
+        f"volume={music_gain:.2f}dB,afade=t=in:st=0:d=0.5,afade=t=out:st={total - fo:.3f}:d={fo}[mus];"
+        f"[5:a]aresample=48000,aformat=channel_layouts=stereo,volume={whoosh_gain:.2f}dB,asplit=2[w1][w2];"
+        f"[w1]adelay={ms(intro_d)}|{ms(intro_d)}[w1d];"
+        f"[w2]adelay={ms(t_outro)}|{ms(t_outro)}[w2d];"
+        f"[voice][mus][w1d][w2d]amix=inputs=4:normalize=0:duration=longest,atrim=0:{total:.3f}[mix]"
+    )
+    premix = video.parent / "premix.wav"
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(video), "-i", str(intro_wav), "-i", str(body_media), "-i", str(outro_wav),
+        "-i", str(music), "-i", str(whoosh),
+        "-filter_complex", af, "-map", "[mix]", "-c:a", "pcm_s16le", str(premix),
+    ], timeout=120)
+    ln = loudnorm_filter(premix, "[1:a]", "[an]") + f";[an]apad,atrim=0:{total:.3f}[a]"
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(video), "-i", str(premix),
+        "-filter_complex", ln,
+        "-map", "0:v", "-map", "[a]",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-t", f"{total:.3f}", "-movflags", "+faststart", str(out_mp4),
+    ], timeout=120)
+    return out_mp4
 
 
-def render_daily_recap(lang: str, sources: dict, work: Path, out_mp4: Path, meta: dict) -> Path:
-    thumb_path = work / "thumb.jpg"
-    download_thumbnail(meta["video_id"], thumb_path, meta.get("thumbnail_url") or "")
-    slides_meta = daily_video_script(meta, lang)
-    slide_dir = work / "slides"
-    slide_dir.mkdir(parents=True, exist_ok=True)
-    slide_paths = []
-    for i, slide in enumerate(slides_meta):
-        p = slide_dir / f"slide_{i:02d}.png"
-        render_daily_slide(slide, i, len(slides_meta), lang, p, thumbnail=thumb_path)
-        slide_paths.append(p)
-    voice = synthesize_voice(daily_voiceover_text(meta, lang), lang, work / "voice.mp3", sources)
-    audio_path, dur = _fit_voice(voice, sources, work, 26)
-    _ken_burns_concat(slide_paths, work, audio_path, dur, out_mp4)
+def fit_voice_to_window(wav: Path, words: list, min_d: float, max_d: float, work: Path, tag: str) -> tuple[Path, list, float]:
+    dur = media_duration(wav)
+    tempo = 1.0
+    if dur > max_d and max_d > 0:
+        tempo = min(dur / max_d, 1.25)
+        sped = work / f"{tag}_fit.wav"
+        run([ffmpeg_bin(), "-y", "-i", str(wav), "-filter:a", f"atempo={tempo:.4f}", "-c:a", "pcm_s16le", str(sped)])
+        wav = sped
+        words = [(s / tempo, e / tempo, w) for s, e, w in words]
+        dur = media_duration(wav)
+    dur = max(min_d, min(max_d, dur + 0.25))
+    return wav, words, dur
+
+
+def render_short(
+    lang: str,
+    sources: dict,
+    work: Path,
+    out_mp4: Path,
+    meta: dict | None = None,
+    mode: str = "auto",
+    video_url: str = "",
+) -> dict:
+    work = Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    music, whoosh = ensure_audio_assets(work)
+    script = body_script(meta, lang)
+    intro = intro_copy(lang, script.get("topic") or "")
+    outro = outro_copy(lang)
+    if lang == "es":
+        assert_no_english_leak(script["voice"])
+        assert_no_english_leak(intro["voice_text"])
+        assert_no_english_leak(outro["voice_text"])
+
+    intro_wav, _, _ = synthesize_voice_words(intro["voice_text"], lang, sources, work, "intro_vo")
+    outro_wav, _, _ = synthesize_voice_words(outro["voice_text"], lang, sources, work, "outro_vo")
+    intro_vo_d = media_duration(intro_wav)
+    outro_vo_d = media_duration(outro_wav)
+    intro_d = round(max(2.5, min(4.2, 0.12 + intro_vo_d + 0.18)) * FPS) / FPS
+    outro_d = round(max(4.0, min(6.0, 0.12 + outro_vo_d + 0.22)) * FPS) / FPS
+
+    ip, io = work / "intro_plate.png", work / "intro_overlay.png"
+    op, oo = work / "outro_plate.png", work / "outro_overlay.png"
+    _character_plate(CHAR_DIR / "alert.png").save(ip)
+    _intro_overlay(intro, lang).save(io)
+    _character_plate(CHAR_DIR / "cta.png").save(op)
+    _outro_overlay(outro, lang).save(oo)
+    intro_mp4, outro_mp4 = work / "intro.mp4", work / "outro.mp4"
+    _character_segment(ip, io, intro_d, intro_mp4, zoom=0.06)
+    _character_segment(op, oo, outro_d, outro_mp4, zoom=0.05)
+
     preview = work / "preview.png"
-    if slide_paths:
-        shutil.copy2(slide_paths[0], preview)
-    return out_mp4
+    Image.open(ip).convert("RGBA")
+    composed = Image.open(ip).convert("RGBA")
+    composed.alpha_composite(Image.open(io).convert("RGBA"))
+    composed.convert("RGB").save(preview, "PNG")
+
+    thumb_path = None
+    if meta and meta.get("video_id"):
+        try:
+            thumb_path = download_thumbnail(meta["video_id"], work / "thumb.jpg", meta.get("thumbnail_url") or "")
+        except Exception as e:
+            log(f"thumbnail skipped: {e}")
+
+    body_mp4 = work / "body.mp4"
+    body_mode = "branded"
+    clip_info: dict = {}
+    want_clip = mode in {"auto", "clip"}
+    if want_clip:
+        try:
+            url = video_url or (meta or {}).get("url") or ""
+            if not url:
+                url = resolve_video_url_simple(sources, work, meta)
+            log(f"clip source: {url}")
+            video, _subs = download_video(url, work / "dl")
+            info = ffprobe_info(video)
+            duration_src = info["duration"] or 0
+            clip_len = float(sources.get("clip_duration_default") or 30)
+            clip_len = max(15.0, min(35.0, clip_len))
+            if duration_src and duration_src < clip_len:
+                clip_len = max(8.0, duration_src)
+            start = 0.0
+            try:
+                samples = extract_pcm(video)
+                start = pick_energy_window(samples, 16000, duration_src or (len(samples) / 16000), clip_len)
+            except Exception as e:
+                log(f"energy scan fallback to 0: {e}")
+            body_wav, body_words, _ = synthesize_voice_words(script["voice"], lang, sources, work, "body_vo")
+            if lang == "es":
+                body_wav, body_words, body_d = fit_voice_to_window(body_wav, body_words, 20.0, min(35.0, max(clip_len, 20.0)), work, "body")
+            else:
+                body_d = clip_len
+            phrases = group_phrases(body_words, max_words=4, max_chars=26)
+            ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d)
+            render_clip_body(video, start, body_d, ass_path, body_wav, lang, body_mp4)
+            body_mode = "clip"
+            clip_info = {"video_url": url, "start": start, "duration": body_d}
+        except Exception as e:
+            if mode == "clip":
+                raise
+            log(f"clip path failed ({e}); using branded character body")
+            body_mode = "branded"
+
+    if body_mode != "clip":
+        body_wav, body_words, _ = synthesize_voice_words(script["voice"], lang, sources, work, "body_vo")
+        body_wav, body_words, body_d = fit_voice_to_window(body_wav, body_words, 20.0, 35.0, work, "body")
+        phrases = group_phrases(body_words, max_words=4, max_chars=26)
+        ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d)
+        render_branded_body(
+            lang, work, script["beats"], script["badge"], body_d, ass_path, body_wav, thumb_path, body_mp4,
+        )
+
+    silent = work / "scenes_silent.mp4"
+    concat_scenes(intro_mp4, body_mp4, outro_mp4, silent)
+    mix_final_audio(
+        silent, intro_wav, body_mp4, outro_wav, music, whoosh,
+        intro_d, media_duration(body_mp4) or body_d, outro_d, out_mp4,
+    )
+    script_txt = "\n".join([
+        intro["voice_text"],
+        script["voice"],
+        outro["voice_text"],
+        footer_text(lang),
+    ])
+    (work / "script.txt").write_text(script_txt + "\n", encoding="utf-8")
+    return {
+        "mode": body_mode if body_mode == "clip" else ("recap" if meta else "faceless"),
+        "body_mode": body_mode,
+        "intro_s": intro_d,
+        "body_s": media_duration(body_mp4),
+        "outro_s": outro_d,
+        "script": script_txt,
+        "onscreen": onscreen_copy_for_lang(meta, lang),
+        **clip_info,
+    }
 
 
-def resolve_video_url(args, sources: dict, work: Path, meta: dict | None = None) -> str:
-    url = (getattr(args, "video_url", "") or "").strip()
-    if url:
-        return url
+def resolve_video_url_simple(sources: dict, work: Path, meta: dict | None = None) -> str:
     manuals = [u for u in sources.get("manual_video_urls") or [] if u]
     if manuals:
         return manuals[0]
@@ -1196,54 +1751,70 @@ def resolve_video_url(args, sources: dict, work: Path, meta: dict | None = None)
     raise RuntimeError("no YouTube video URL available")
 
 
+def render_faceless(lang: str, sources: dict, work: Path, out_mp4: Path) -> Path:
+    render_short(lang, sources, work, out_mp4, meta=None, mode="faceless")
+    return out_mp4
+
+
+def render_daily_recap(lang: str, sources: dict, work: Path, out_mp4: Path, meta: dict) -> Path:
+    render_short(lang, sources, work, out_mp4, meta=meta, mode="recap")
+    return out_mp4
+
+
+def render_clip(video: Path, start: float, duration: float, hud: Path, srt: Path | None, out_mp4: Path) -> Path:
+    """Legacy helper kept for callers; branded clip bodies use render_clip_body."""
+    src_w, src_h = probe_video_size(video)
+    lay, _, _ = layout_filter(src_w, src_h, 0)
+    run([
+        ffmpeg_bin(), "-y", "-ss", f"{start:.2f}", "-t", f"{duration:.2f}", "-i", str(video),
+        "-filter_complex", f"{lay};[lay]format=yuv420p[v]",
+        "-map", "[v]", "-map", "0:a?",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        "-c:a", "aac", "-b:a", "128k", "-shortest", str(out_mp4),
+    ], timeout=180)
+    return out_mp4
+
+
 def try_clip(args, sources: dict, work: Path, lang: str, out_mp4: Path, meta: dict | None = None) -> dict:
-    url = resolve_video_url(args, sources, work, meta)
-    log(f"clip source: {url}")
-    video, subs = download_video(url, work / "dl")
-    info = ffprobe_info(video)
-    duration_src = info["duration"] or 0
-    clip_len = float(sources.get("clip_duration_default") or 30)
-    clip_len = max(float(sources["clip_duration_min"]), min(float(sources["clip_duration_max"]), clip_len))
-    if duration_src and duration_src < clip_len:
-        clip_len = max(8.0, duration_src)
-    start = 0.0
-    try:
-        samples = extract_pcm(video)
-        start = pick_energy_window(samples, 16000, duration_src or (len(samples) / 16000), clip_len)
-    except Exception as e:
-        log(f"energy scan fallback to 0: {e}")
-        start = 0.0
-    hud = render_hud_overlay(lang, work / "hud.png")
-    sliced = None
-    if subs:
-        sliced = slice_srt(subs, start, clip_len, work / "clip.srt")
-    render_clip(video, start, clip_len, hud, sliced, out_mp4)
-    result = {"mode": "clip", "video_url": url, "start": start, "duration": clip_len, "captions": bool(sliced)}
+    result = render_short(lang, sources, work, out_mp4, meta=meta, mode="clip", video_url=getattr(args, "video_url", "") or "")
     if meta:
         result["video"] = {k: meta.get(k) for k in ("video_id", "title", "url", "points")}
+        result["video"]["display_title"] = localize_title(meta.get("title") or "", lang, meta)
     return result
 
 
 def try_daily_recap(args, sources: dict, work: Path, lang: str, out_mp4: Path, meta: dict | None = None) -> dict:
     if not meta:
         meta = fetch_latest_video_meta(sources, getattr(args, "video_url", "") or "")
-    log(f"daily recap: {meta.get('title')} ({meta.get('url')})")
-    render_daily_recap(lang, sources, work, out_mp4, meta)
-    return {
-        "mode": "recap",
+    log(f"daily recap: {localize_title(meta.get('title') or '', lang, meta)} ({meta.get('url')})")
+    result = render_short(lang, sources, work, out_mp4, meta=meta, mode="recap", video_url=getattr(args, "video_url", "") or "")
+    result.update({
+        "mode": "recap" if result.get("body_mode") != "clip" else result.get("mode"),
         "video_url": meta.get("url"),
         "video": {k: meta.get(k) for k in ("video_id", "title", "url", "points", "published")},
-    }
+    })
+    result["video"]["display_title"] = localize_title(meta.get("title") or "", lang, meta)
+    return result
 
 
 # ------------------------------------------------------------------ captions + distribution
+def public_video_view(lang: str, video: dict | None) -> dict:
+    video = dict(video or {})
+    raw_title = (video.get("title") or "").strip()
+    video["display_title"] = localize_title(raw_title, lang, video) if raw_title else ""
+    if lang == "es":
+        video["title"] = video["display_title"]
+        video["points"] = localize_points(list(video.get("points") or []), lang)
+    return video
+
+
 def tiktok_caption(lang: str, mode: str, video: dict | None = None) -> str:
-    video = video or {}
-    title = (video.get("title") or "").strip()
+    video = public_video_view(lang, video)
+    title = (video.get("display_title") or video.get("title") or "").strip()
     url = (video.get("url") or YOUTUBE).strip()
     if lang == "en":
         if title:
-            hook = f"Coach Zuri video of the day: {title}"
+            hook = f"Coach Zuri class of the day: {title}"
         elif mode == "clip":
             hook = "Coach Zuri live clip from Vector Games."
         else:
@@ -1251,57 +1822,60 @@ def tiktok_caption(lang: str, mode: str, video: dict | None = None) -> str:
         return (
             f"{hook}\n\n"
             f"{url}\n"
-            "5× Mode · Autopilot PAMM · 1% Shield\n"
+            "5× buying power · PAMM · 1% risk\n"
             f"{SITE_EN}\n"
             f"{TELEGRAM} · {YOUTUBE}\n\n"
             "#Shorts #VectorGames #Mercado930 #NYOpen #TradingStrategy #LotSize\n"
             f"{DISCLAIMER_EN}"
         )
     if title:
-        hook = f"Video del día del Coach Zuri: {title}"
+        hook = f"Clase de hoy del Coach Zuri: {title}"
     elif mode == "clip":
         hook = "Clip del Coach Zuri en Vector Games."
     else:
-        hook = "Nivel 9:30. Mapa de la apertura NY con el Coach Zuri."
-    return (
+        hook = "Nivel 9:30. Mapa de la apertura de Nueva York con el Coach Zuri."
+    caption = (
         f"{hook}\n\n"
         f"{url}\n"
-        "Modo 5× · Piloto automático PAMM · Escudo 1%\n"
+        "Cinco veces tu capital · PAMM · riesgo 1%\n"
         f"{SITE_ES}\n"
         f"{TELEGRAM} · {YOUTUBE}\n\n"
-        "#Shorts #VectorGames #Mercado930 #AperturaNY #Trading #Lotaje\n"
-        f"{DISCLAIMER_ES}"
+        "#Shorts #VectorGames #Mercado930 #AperturaNY #Lotaje\n"
+        f"{DISCLAIMER_ES} {DISCLAIMER_SHORT_ES}."
     )
+    assert_no_english_leak(hook + " " + title)
+    return caption
 
 
 def youtube_snippet(lang: str, mode: str, video: dict | None = None) -> dict:
-    video = video or {}
-    title_src = (video.get("title") or "").strip()
+    video = public_video_view(lang, video)
+    title_src = (video.get("display_title") or video.get("title") or "").strip()
     url = (video.get("url") or YOUTUBE).strip()
     if lang == "en":
-        title = "Coach Zuri video of the day · Vector Games #Shorts"
+        title = "Coach Zuri class of the day · Vector Games #Shorts"
         if title_src:
             title = f"{title_src[:70]} · Coach Zuri #Shorts"
         elif mode == "clip":
             title = "Coach Zuri clip · Vector Games #Shorts"
         desc = (
             f"{title_src}\n{url}\n\n"
-            "Daily NY open map, 5× Mode, Autopilot PAMM (~15%/mo approx., risk of loss), "
-            f"and the 1% Shield lot calculator.\n\n{SITE_EN}\n{TELEGRAM}\n{YOUTUBE}\n"
+            "Daily NY open map, 5× buying power, PAMM (~15%/mo approx., risk of loss), "
+            f"and the 1% risk lot calculator.\n\n{SITE_EN}\n{TELEGRAM}\n{YOUTUBE}\n"
             f"{CRUCIAL}\n{WHOP}\n\n{DISCLAIMER_EN}\n#Shorts"
         )
     else:
-        title = "Video del día · Coach Zuri #Shorts"
+        title = "Clase de hoy · Coach Zuri #Shorts"
         if title_src:
             title = f"{title_src[:70]} · Coach Zuri #Shorts"
         elif mode == "clip":
             title = "Clip Coach Zuri · Vector Games #Shorts"
         desc = (
             f"{title_src}\n{url}\n\n"
-            "Mapa de la apertura NY, Modo 5×, Piloto automático PAMM (~15%/mes aprox., riesgo de pérdida) "
-            f"y Escudo 1%.\n\n{SITE_ES}\n{TELEGRAM}\n{YOUTUBE}\n"
-            f"{CRUCIAL}\n{WHOP}\n\n{DISCLAIMER_ES}\n#Shorts"
+            "Mapa de la apertura de Nueva York, cinco veces tu capital, PAMM (~15%/mes aprox., riesgo de pérdida) "
+            f"y riesgo del 1%.\n\n{SITE_ES}\n{TELEGRAM}\n{YOUTUBE}\n"
+            f"{CRUCIAL}\n{WHOP}\n\n{DISCLAIMER_ES} {DISCLAIMER_SHORT_ES}.\n#Shorts"
         )
+        assert_no_english_leak(title + " " + title_src)
     return {
         "title": title[:100],
         "description": desc,
@@ -1361,6 +1935,10 @@ def upload_youtube_short(mp4: Path, lang: str, mode: str, video: dict | None = N
         return json.loads(resp.read().decode("utf-8"))
 
 
+def upload_to_youtube(mp4: Path, lang: str, mode: str, video: dict | None = None) -> dict:
+    return upload_youtube_short(mp4, lang, mode, video)
+
+
 def telegram_ready() -> bool:
     return bool(os.environ.get("MERCADO930_BOT_TOKEN", "").strip() and os.environ.get("TIKTOK_DELIVERY_CHAT_ID", "").strip())
 
@@ -1396,20 +1974,38 @@ def send_telegram_package(mp4: Path, caption: str) -> None:
 
 
 def write_package(out_dir: Path, mp4: Path, caption: str, meta: dict) -> None:
+    out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     dest_mp4 = out_dir / "short.mp4"
     if Path(mp4).resolve() != dest_mp4.resolve():
         shutil.copy2(mp4, dest_mp4)
+    video_alias = out_dir / "video.mp4"
+    if dest_mp4.resolve() != video_alias.resolve():
+        shutil.copy2(dest_mp4, video_alias)
     (out_dir / "caption_tiktok.txt").write_text(caption + "\n", encoding="utf-8")
-    (out_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    (out_dir / "caption.txt").write_text(caption + "\n", encoding="utf-8")
+    payload = json.dumps(meta, indent=2, ensure_ascii=False) + "\n"
+    (out_dir / "meta.json").write_text(payload, encoding="utf-8")
+    (out_dir / "metadata.json").write_text(payload, encoding="utf-8")
+    script = (meta.get("script") or "").strip()
+    if not script:
+        script_src = Path(mp4).parent / "script.txt"
+        if script_src.exists():
+            script = script_src.read_text(encoding="utf-8")
+    (out_dir / "script.txt").write_text((script or caption) + "\n", encoding="utf-8")
     preview_src = Path(mp4).parent / "preview.png"
     preview_dst = out_dir / "preview.png"
     if preview_src.exists() and preview_src.resolve() != preview_dst.resolve():
         shutil.copy2(preview_src, preview_dst)
+    elif not preview_dst.exists() and dest_mp4.exists():
+        subprocess.run(
+            [ffmpeg_bin(), "-y", "-ss", "1.0", "-i", str(dest_mp4), "-frames:v", "1", str(preview_dst)],
+            capture_output=True,
+        )
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description="Coach Zuri clipper + daily video Shorts")
+    p = argparse.ArgumentParser(description="Coach Zuri v2 branded Shorts engine")
     p.add_argument("--mode", default="auto", choices=["auto", "clip", "faceless", "recap"])
     p.add_argument("--video-url", default="")
     p.add_argument("--lang", default="es", choices=["es", "en"])
@@ -1445,33 +2041,27 @@ def main(argv=None) -> int:
     video_meta = None
     try:
         video_meta = fetch_latest_video_meta(sources, args.video_url)
-        meta["video"] = {k: video_meta.get(k) for k in ("video_id", "title", "url", "points", "published")}
+        public = public_video_view(lang, video_meta)
+        meta["video"] = {
+            "video_id": video_meta.get("video_id"),
+            "title": public.get("display_title") or public.get("title"),
+            "source_title": video_meta.get("title"),
+            "url": video_meta.get("url"),
+            "points": public.get("points") or video_meta.get("points"),
+            "published": video_meta.get("published"),
+        }
     except Exception as e:
         log(f"daily video metadata unavailable: {e}")
 
     try:
-        if args.mode == "faceless":
-            if video_meta:
-                meta.update(try_daily_recap(args, sources, work, lang, out_mp4, video_meta))
-            else:
-                render_faceless(lang, sources, work, out_mp4)
-                meta["mode"] = "faceless"
-        elif args.mode == "recap":
-            meta.update(try_daily_recap(args, sources, work, lang, out_mp4, video_meta))
-        elif args.mode == "clip":
-            meta.update(try_clip(args, sources, work, lang, out_mp4, video_meta))
-        else:
-            try:
-                meta.update(try_clip(args, sources, work, lang, out_mp4, video_meta))
-            except Exception as e:
-                log(f"auto clip failed ({e}); falling back to Coach Zuri daily recap")
-                if video_meta:
-                    meta.update(try_daily_recap(args, sources, work, lang, out_mp4, video_meta))
-                else:
-                    render_faceless(lang, sources, work, out_mp4)
-                    meta["mode"] = "faceless"
-                meta["fallback_reason"] = str(e)
-                mode_used = meta.get("mode") or "recap"
+        result = render_short(
+            lang, sources, work, out_mp4,
+            meta=video_meta,
+            mode=args.mode,
+            video_url=args.video_url,
+        )
+        meta.update(result)
+        mode_used = meta.get("mode") or mode_used
     except Exception as e:
         if args.mode == "clip":
             log(f"clip mode failed: {e}")
@@ -1486,6 +2076,11 @@ def main(argv=None) -> int:
     snippet = youtube_snippet(lang, meta.get("mode") or mode_used, video_for_copy)
     meta["youtube_title"] = snippet["title"]
     meta["youtube_description"] = snippet["description"]
+    if lang == "es":
+        assert_no_english_leak(caption)
+        assert_no_english_leak(snippet["title"])
+        # descriptions include URLs; check the spoken/title fields and the Spanish prose prefix
+        assert_no_english_leak(snippet["description"].split("http")[0])
     write_package(out_dir, out_mp4, caption, meta)
     log(f"wrote {out_dir / 'short.mp4'} {info['width']}x{info['height']} {info['duration']:.2f}s")
 
@@ -1494,9 +2089,10 @@ def main(argv=None) -> int:
         print(f"MP4 {out_dir / 'short.mp4'}  {info['width']}x{info['height']}  {info['duration']:.2f}s")
         return 0
 
+    upload_mp4 = out_dir / "video.mp4" if (out_dir / "video.mp4").exists() else out_dir / "short.mp4"
     if yt_secrets_present():
         try:
-            yt = upload_youtube_short(out_dir / "short.mp4", lang, meta.get("mode") or "recap", video_for_copy)
+            yt = upload_to_youtube(upload_mp4, lang, meta.get("mode") or "recap", video_for_copy)
             meta["youtube_id"] = yt.get("id")
             log(f"YouTube Short uploaded: {yt.get('id')}")
         except Exception as e:
@@ -1507,7 +2103,7 @@ def main(argv=None) -> int:
 
     if telegram_ready():
         try:
-            send_telegram_package(out_dir / "short.mp4", caption)
+            send_telegram_package(upload_mp4, caption)
             log("TikTok package sent to Telegram")
         except Exception as e:
             log(f"Telegram delivery failed: {e}")

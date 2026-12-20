@@ -52,7 +52,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
       - name: Install dependencies
-        run: pip install -r automation/requirements.txt
+        run: pip install -r automation/requirements.txt numpy
 
       - name: Scheduled Short
         if: github.event_name == 'schedule'
@@ -82,6 +82,11 @@ jobs:
           name: shorts-${{ github.run_id }}
           path: |
             output/shorts/short.mp4
+            output/shorts/video.mp4
+            output/shorts/preview.png
             output/shorts/caption_tiktok.txt
+            output/shorts/caption.txt
             output/shorts/meta.json
+            output/shorts/metadata.json
+            output/shorts/script.txt
           if-no-files-found: ignore

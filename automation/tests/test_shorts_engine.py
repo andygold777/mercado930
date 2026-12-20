@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the Coach Zuri clipper + faceless Shorts engine."""
+"""Unit tests for the Coach Zuri v2 branded Shorts engine."""
 from __future__ import annotations
 
 import array
@@ -21,6 +21,26 @@ import shorts_engine as se  # noqa: E402
 
 ET = ZoneInfo("America/New_York")
 
+RSS_FIXTURE = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015"
+      xmlns:media="http://search.yahoo.com/mrss/"
+      xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <yt:videoId>uoEznOQXQfI</yt:videoId>
+    <title>The Brutal Truth About Why You Keep Blowing Trading Accounts</title>
+    <published>2026-12-17T13:54:07+00:00</published>
+    <media:group>
+      <media:description>Zuri breaks down how accounts really grow.
+• Why 0.5%–1% risk and small lots take the emotion out
+• There are levels to this: 1% of $1K, $10K, $100K, $1M
+• Know the risk before you click — new? Stay on demo.
+</media:description>
+      <media:thumbnail url="https://i.ytimg.com/vi/uoEznOQXQfI/hqdefault.jpg" width="480" height="360"/>
+    </media:group>
+  </entry>
+</feed>
+"""
+
 
 class SourcesTests(unittest.TestCase):
     def test_default_channel_and_clip_window(self):
@@ -38,11 +58,21 @@ class SourcesTests(unittest.TestCase):
         self.assertEqual(src["voice_en"], "en-US-AndrewNeural")
         self.assertEqual(se.VOICE_ES_DEFAULT, "es-MX-JorgeNeural")
         self.assertEqual(se.VOICE_EN_DEFAULT, "en-US-AndrewNeural")
+        self.assertEqual(se.RATE_ES, "+10%")
+        self.assertEqual(se.RATE_EN, "+8%")
         self.assertIn("es-US-AlonsoNeural", src["voice_es_fallbacks"])
         self.assertIn("es-ES-AlvaroNeural", src["voice_es_fallbacks"])
         self.assertIn("en-US-GuyNeural", src["voice_en_fallbacks"])
         self.assertEqual(se.voice_candidates("es", src)[0], "es-MX-JorgeNeural")
         self.assertEqual(se.voice_candidates("en", src)[0], "en-US-AndrewNeural")
+
+    def test_numpy_is_declared(self):
+        req = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
+        self.assertIn("numpy", req)
+        self.assertTrue((ROOT / "assets" / "make_audio.py").exists())
+        self.assertTrue((ROOT / "assets" / "fonts" / "ArchivoBlack-Regular.ttf").exists())
+        for name in ("alert.png", "analytical.png", "confident.png", "cta.png"):
+            self.assertTrue((ROOT / "assets" / "character" / name).exists())
 
 
 class ScheduleTests(unittest.TestCase):
@@ -67,6 +97,13 @@ class OverlayAndSlideTests(unittest.TestCase):
                 self.assertEqual(im.size, (1080, 1920))
                 self.assertEqual(im.mode, "RGBA")
 
+    def test_character_plate_is_vertical(self):
+        plate = se._character_plate(se.CHAR_DIR / "alert.png")
+        self.assertEqual(plate.size, (1080, 1920))
+        preview = se.render_character_preview("es", Path(tempfile.mkdtemp()) / "preview.png")
+        with Image.open(preview) as im:
+            self.assertEqual(im.size, (1080, 1920))
+
     def test_faceless_slide_is_vertical(self):
         slide = se.faceless_script("es")[0]
         with tempfile.TemporaryDirectory() as tmp:
@@ -84,6 +121,9 @@ class OverlayAndSlideTests(unittest.TestCase):
         packed = (es + " " + en + " " + se.voiceover_text("es") + " " + se.voiceover_text("en")).lower()
         for term in ("gremio", "guild", "quest log"):
             self.assertNotIn(term, packed)
+        self.assertIn("asesoría financiera", se.voiceover_text("es").lower() + es.lower())
+        self.assertEqual(se.footer_text("es"), "Link en bio · No es asesoría financiera")
+        self.assertEqual(se.footer_text("en"), "Link in bio · Not financial advice")
 
 
 class AudioWindowTests(unittest.TestCase):
@@ -92,7 +132,6 @@ class AudioWindowTests(unittest.TestCase):
         duration = 40.0
         n = int(sr * duration)
         samples = array.array("h", [200] * n)
-        # loud burst from t=18s to t=28s
         for i in range(int(18 * sr), int(28 * sr)):
             samples[i] = 20000
         start = se.pick_energy_window(samples, sr, duration, 10.0)
@@ -128,7 +167,7 @@ class CaptionTests(unittest.TestCase):
         cap = se.tiktok_caption("es", "faceless")
         self.assertIn("@mercado930", cap)
         self.assertIn("#Shorts", cap)
-        self.assertIn("financiero", cap.lower())
+        self.assertIn("financier", cap.lower())
         yt = se.youtube_snippet("es", "clip")
         self.assertIn("#Shorts", yt["title"])
         self.assertLessEqual(len(yt["title"]), 100)
@@ -137,6 +176,19 @@ class CaptionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = se.write_ambient_wav(Path(tmp) / "bed.wav", 2.0)
             self.assertAlmostEqual(se.wav_duration(path), 2.0, places=1)
+
+    def test_karaoke_ass_uses_archivo_and_margin(self):
+        words = [(0.0, 0.3, "Lee"), (0.3, 0.6, "el"), (0.6, 1.0, "mapa")]
+        phrases = se.group_phrases(words)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = se.build_ass(Path(tmp) / "c.ass", phrases, se.FOOTER_ES, 3.0)
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("Archivo Black", text)
+            self.assertIn("MarginV", text)
+            self.assertIn(",480,", text)
+            self.assertIn("LEE", text)
+            self.assertIn(se.FOOTER_ES, text)
+            self.assertIn("\\pos(540,", text)
 
 
 class WritePackageTests(unittest.TestCase):
@@ -147,11 +199,15 @@ class WritePackageTests(unittest.TestCase):
             preview = out_dir / "preview.png"
             mp4.write_bytes(b"fake-mp4")
             preview.write_bytes(b"fake-preview")
-            se.write_package(out_dir, mp4, "caption", {"mode": "recap"})
+            se.write_package(out_dir, mp4, "caption", {"mode": "recap", "script": "hola"})
             self.assertEqual(preview.read_bytes(), b"fake-preview")
             self.assertEqual((out_dir / "short.mp4").read_bytes(), b"fake-mp4")
             self.assertTrue((out_dir / "caption_tiktok.txt").exists())
             self.assertTrue((out_dir / "meta.json").exists())
+            self.assertTrue((out_dir / "video.mp4").exists())
+            self.assertTrue((out_dir / "caption.txt").exists())
+            self.assertTrue((out_dir / "metadata.json").exists())
+            self.assertTrue((out_dir / "script.txt").exists())
 
 
 class CliTests(unittest.TestCase):
@@ -166,26 +222,11 @@ class CliTests(unittest.TestCase):
         self.assertEqual(data["voice_en"], "en-US-AndrewNeural")
         self.assertEqual(data["channel_id"], "UC5XXALyV0HwtjbGwiDtuGGA")
 
-
-RSS_FIXTURE = """<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015"
-      xmlns:media="http://search.yahoo.com/mrss/"
-      xmlns="http://www.w3.org/2005/Atom">
-  <entry>
-    <yt:videoId>uoEznOQXQfI</yt:videoId>
-    <title>The Brutal Truth About Why You Keep Blowing Trading Accounts</title>
-    <published>2026-12-17T13:54:07+00:00</published>
-    <media:group>
-      <media:description>Zuri breaks down how accounts really grow.
-• Why 0.5%–1% risk and small lots take the emotion out
-• There are levels to this: 1% of $1K, $10K, $100K, $1M
-• Know the risk before you click — new? Stay on demo.
-</media:description>
-      <media:thumbnail url="https://i.ytimg.com/vi/uoEznOQXQfI/hqdefault.jpg" width="480" height="360"/>
-    </media:group>
-  </entry>
-</feed>
-"""
+    def test_public_aliases_exist(self):
+        self.assertTrue(callable(se.write_package))
+        self.assertTrue(callable(se.upload_to_youtube))
+        self.assertTrue(callable(se.render_short))
+        self.assertTrue(callable(se.upload_youtube_short))
 
 
 class DailyVideoTests(unittest.TestCase):
@@ -205,26 +246,42 @@ class DailyVideoTests(unittest.TestCase):
         html2 = '{"externalId":"UC5XXALyV0HwtjbGwiDtuGGA"}'
         self.assertEqual(se.parse_channel_id(html2), "UC5XXALyV0HwtjbGwiDtuGGA")
 
-    def test_daily_video_fallback_script_uses_real_title(self):
+    def test_spanish_copy_never_pastes_english_youtube_title(self):
         meta = se.parse_rss_latest(RSS_FIXTURE)
         meta["points"] = se.extract_key_points(meta["title"], meta["description"])
-        slides = se.daily_video_script(meta, "es")
-        blob = " ".join(s["title"] + " " + s["body"] + " " + s["caption"] + " " + s["kicker"] for s in slides)
-        self.assertIn("VIDEO DEL DÍA", blob)
-        self.assertIn("COACH ZURI", blob)
-        self.assertIn(meta["title"], blob)
-        self.assertNotIn("gremio", blob.lower())
+        blob = se.onscreen_copy_for_lang(meta, "es")
         vo = se.daily_voiceover_text(meta, "es")
-        self.assertIn("Coach Zuri", vo)
-        self.assertIn(meta["title"], vo)
-        self.assertNotIn("gremio", vo.lower())
+        script = se.body_script(meta, "es")["voice"]
+        slides = se.daily_video_script(meta, "es")
+        slide_blob = " ".join(
+            s["title"] + " " + s["body"] + " " + s["caption"] + " " + s["kicker"] + " " + " ".join(s.get("points") or [])
+            for s in slides
+        )
         cap = se.tiktok_caption("es", "recap", meta)
-        self.assertIn(meta["title"], cap)
-        self.assertIn(meta["url"], cap)
         yt = se.youtube_snippet("es", "recap", meta)
-        self.assertIn("Coach Zuri", yt["title"])
-        self.assertIn(meta["url"], yt["description"])
+        packed = " ".join([blob, vo, script, slide_blob, cap, yt["title"], yt["description"].split("http")[0]])
+        for leak in (
+            "Brutal Truth",
+            "Blowing Trading Accounts",
+            "Why You Keep",
+            "The Brutal",
+            meta["title"],
+        ):
+            self.assertNotIn(leak, packed)
+        self.assertNotIn("hands-free", packed.lower())
+        self.assertIn("Coach Zuri", packed)
+        self.assertIn("CLASE DE HOY", slide_blob)
+        self.assertNotIn("gremio", packed.lower())
         self.assertLessEqual(len(yt["title"]), 100)
+        se.assert_no_english_leak(packed.replace("#Shorts", "").replace("https", ""))
+
+    def test_english_script_can_keep_english_title(self):
+        meta = se.parse_rss_latest(RSS_FIXTURE)
+        meta["points"] = se.extract_key_points(meta["title"], meta["description"])
+        vo = se.daily_voiceover_text(meta, "en")
+        self.assertIn("Coach Zuri", vo)
+        slides = se.daily_video_script(meta, "en")
+        self.assertIn("CLASS OF THE DAY", slides[0]["kicker"])
 
     def test_daily_thumbnail_slide_renders_vertical(self):
         meta = se.parse_rss_latest(RSS_FIXTURE)
