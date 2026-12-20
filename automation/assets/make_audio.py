@@ -2,6 +2,7 @@
 """Synthesize 100% original, copyright-free audio assets (no samples):
   bg_beat.wav  - 60 s seamless-loop dark-cinematic minimal beat, 96 BPM, A minor, 48 kHz stereo
   whoosh.wav   - 0.35 s soft filtered-noise swoosh, 48 kHz stereo
+  pop.wav      - 0.12 s crisp pitched wood/pop UI transient, 48 kHz stereo
 Usage: python3 automation/assets/make_audio.py [--out-dir DIR]
 """
 import argparse
@@ -177,15 +178,48 @@ def whoosh():
     print("whoosh.wav", round(N / SR, 3), "s")
 
 
+def pop():
+    """Crisp ~0.12 s pitched wood/pop transient for UI hits (hook, badge, CTA)."""
+    T = 0.12
+    N = int(round(T * SR))
+    t = np.arange(N) / SR
+    # Fast downward pitch sweep: woodblock-like body around 980 Hz -> 420 Hz.
+    freq = 420.0 + 560.0 * np.exp(-t / 0.018)
+    phase = 2 * np.pi * np.cumsum(freq) / SR
+    body = np.sin(phase) * np.exp(-t / 0.028)
+    body += 0.28 * np.sin(2 * phase) * np.exp(-t / 0.016)
+    # Tiny high click at the attack so the hit reads as a UI pop, not a dull thud.
+    click_n = int(0.012 * SR)
+    click = np.zeros(N)
+    click[:click_n] = rng.standard_normal(click_n) * np.exp(-np.arange(click_n) / SR / 0.0024)
+    click = fft_filter(click, lo=1800, hi=9000)
+    click /= max(np.max(np.abs(click)), 1e-9)
+    out = 0.86 * body + 0.22 * click
+    out *= np.minimum(t / 0.0016, 1.0)
+    out *= np.exp(-np.maximum(t - 0.085, 0) / 0.012)
+    out = fft_filter(out, lo=180, hi=9500)
+    peak = np.max(np.abs(out))
+    if peak > 0:
+        out /= peak
+    fade = int(0.006 * SR)
+    out[-fade:] *= np.linspace(1, 0, fade)
+    d = int(0.003 * SR)
+    st = np.stack([out, 0.92 * np.roll(out, d) + 0.08 * out], 1)
+    st *= 10 ** (-7 / 20)
+    write_wav(os.path.join(OUT_DIR, "pop.wav"), st)
+    print("pop.wav", round(N / SR, 3), "s")
+
+
 def main(argv=None):
     global OUT_DIR
-    parser = argparse.ArgumentParser(description="Synthesize bg_beat.wav and whoosh.wav")
+    parser = argparse.ArgumentParser(description="Synthesize bg_beat.wav, whoosh.wav, and pop.wav")
     parser.add_argument("--out-dir", default=HERE, help="Directory for generated WAV files")
     args = parser.parse_args(argv)
     OUT_DIR = os.path.abspath(args.out_dir)
     os.makedirs(OUT_DIR, exist_ok=True)
     beat()
     whoosh()
+    pop()
 
 
 if __name__ == "__main__":
