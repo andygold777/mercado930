@@ -14,7 +14,7 @@ El sitio (`site/`), la verificación de Google Search Console y el brief de Tele
 | Lun–Vie | **1:30 PM** | X · slot `midday` |
 | Lun–Vie | **6:30 PM** | X · slot `evening` |
 | Sábado | **11:00 AM** | X · slot `weekend` · Score Recap |
-| Lun / Mié / Vie | **11:00 AM** | Short vertical (clip del Coach Zuri o recap del video del día) |
+| Lun / Mié / Vie | **11:00 AM** | Short vertical v2: intro de personaje, cuerpo (clip o B-roll) y CTA |
 
 Los workflows disparan en UTC con pareja EDT/EST. El script solo publica cuando el reloj de `America/New_York` cae en la ventana. Así no se duplica el post al cambiar el horario de verano.
 
@@ -72,7 +72,8 @@ pip install -r automation/requirements.txt
 sudo apt-get install -y ffmpeg   # solo para Shorts
 python3 automation/x_autopost.py --dry-run --slot morning
 python3 automation/shorts_engine.py --mode auto --dry-run --lang es
-python3 -m unittest discover -s automation/tests -v
+python3 -m automation.shorts_engine --lang es --dry-run
+python3 -m pytest automation/tests -v
 ```
 
 ---
@@ -83,8 +84,10 @@ python3 -m unittest discover -s automation/tests -v
 - Cuenta 400% = **Modo 5×**
 - PAMM = **Piloto automático** (~15% mensual aprox., siempre con aviso de riesgo)
 - Calculadora = **Escudo 1%**
-- Vector Games / Coach Zuri = **Playbook del Coach Zuri**
-- Voz de Shorts = **masculina** (`es-MX-JorgeNeural` / `en-US-AndrewNeural`)
+- Vector Games / Coach Zuri = **clase de hoy del Coach Zuri**
+- Voz de Shorts = **masculina** (`es-MX-JorgeNeural` +10% / `en-US-AndrewNeural` +8%)
+- Shorts en español = **100% español** (nunca se pega el título en inglés del video de YouTube)
+- Pie persistente = `Link en bio · No es asesoría financiera`
 
 Enlaces fijos: [sitio ES](https://andygold777.github.io/mercado930/es/) · [sitio EN](https://andygold777.github.io/mercado930/) · `@mercado930` · [YouTube](https://youtube.com/@vectorgames_) · [Crucial](https://dashboard.crucialmarkets.com/r/401491) · [Whop](https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera)
 
