@@ -3,6 +3,11 @@ bot/cache/
 .env
 bot/.env
 
+# Automation outputs
+output/
+automation/work/
+automation/cache/
+
 # Python
 __pycache__/
 *.py[cod]
