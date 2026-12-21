@@ -134,12 +134,28 @@ class TopicScoringTests(unittest.TestCase):
         self.assertEqual(cs.select_windows(cues, 28.0), [])
 
 
+class SpanishTtsSanitizerTests(unittest.TestCase):
+    def test_la_x_amarilla_normalizes_to_equis_for_spanish_tts(self):
+        self.assertEqual(se.sanitize_spanish_tts("La X amarilla"), "La equis amarilla")
+        self.assertEqual(cs.sanitize_spanish_tts("La X amarilla"), "La equis amarilla")
+        self.assertEqual(
+            se.sanitize_spanish_tts("La X amarilla marca salida al cierre de la vela"),
+            "La equis amarilla marca salida al cierre de la vela",
+        )
+        self.assertEqual(se.sanitize_spanish_tts("SPX500 y NAS100"), "SPX500 y NAS100")
+        restored = se.restore_spanish_x_captions([(0.1, 0.4, "equis"), (0.4, 0.8, "amarilla")])
+        self.assertEqual(restored[0][2], "X")
+        self.assertEqual(se.stat_card_copy("es")[0]["kicker"], "9:30 AM NY")
+        exits = cs.stat_cards_for_topics(["exits", "atm_open"], "es")
+        self.assertEqual(exits[0]["kicker"], "X AMARILLA")
+
+
 class SyncedNarrationTests(unittest.TestCase):
     def test_spanish_narration_matches_detected_topics(self):
         script = cs.synced_body_script(["arrows_colors", "exits"], "es")
         self.assertIn("cierre de la vela", script["pre"].lower())
         self.assertIn("flecha", script["pre"].lower())
-        self.assertIn("x amarilla", script["post"].lower())
+        self.assertIn("equis amarilla", script["post"].lower())
         self.assertIn("estrella roja", script["post"].lower())
         self.assertIn(se.BODY_RISK_SENTENCE_ES, script["voice"])
         packed = script["voice"] + " " + script["pre"] + " " + script["post"]
@@ -157,7 +173,7 @@ class SyncedNarrationTests(unittest.TestCase):
         pre, post = se.split_body_voice(body["voice"], "es")
         self.assertIn("cierre de la vela", pre.lower())
         self.assertNotIn("arriesga como máximo", pre)
-        self.assertIn("x amarilla", post.lower())
+        self.assertIn("equis amarilla", post.lower())
 
     def test_engine_falls_back_to_default_script_without_sync(self):
         voice = se.body_script(None, "es")["voice"]
@@ -181,7 +197,7 @@ class SyncedNarrationTests(unittest.TestCase):
         self.assertIn("flecha blanca", packed)
         self.assertIn("atm", packed)
         self.assertIn("nueve y treinta", packed)
-        self.assertIn("x amarilla", packed)
+        self.assertIn("equis amarilla", packed)
         self.assertIn("estrella roja", packed)
         self.assertIn("uno por ciento por jugada", packed)
         self.assertIn("vector games", packed)

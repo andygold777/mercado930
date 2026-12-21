@@ -88,7 +88,7 @@ NARRATION_ES = {
         "El Super ATM es la versión morada de mayor calidad."
     ),
     "exits": (
-        "La X amarilla marca salida: espera a que cierre la vela. "
+        "La equis amarilla marca salida: espera a que cierre la vela. "
         "La estrella roja es salida obligatoria. "
         "Si pasan unas diez velas sin objetivo ni salida, se cierra en equilibrio."
     ),
@@ -143,7 +143,7 @@ RISK_SENTENCE_ES = "Y la regla de oro: arriesga como máximo el uno por ciento p
 FALLBACK_PRE_ES = NARRATION_ES["arrows_colors"]
 FALLBACK_POST_ES = (
     "A las nueve y treinta de Nueva York el ATM se arma y se deja. "
-    "La X amarilla marca salida al cierre de la vela y la estrella roja es salida obligatoria. "
+    "La equis amarilla marca salida al cierre de la vela y la estrella roja es salida obligatoria. "
     "Arriesga el uno por ciento por jugada. "
     "Ese plan se apoya en las herramientas de Vector Games y Crucial Markets."
 )
@@ -422,6 +422,16 @@ def narration_for_topic(topic: str, lang: str = "es") -> str:
     if lang != "es":
         return NARRATION_ES.get(topic) or NARRATION_ES["default"]
     return NARRATION_ES.get(topic) or NARRATION_ES["default"]
+
+
+SPANISH_TTS_X_RE = re.compile(
+    r"(?<![A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])X(?![A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])"
+)
+
+
+def sanitize_spanish_tts(text: str) -> str:
+    """Speak standalone X as 'equis' so Edge TTS does not read it as a Roman numeral."""
+    return SPANISH_TTS_X_RE.sub("equis", text or "")
 
 
 def video_id_from_url(url: str) -> str:

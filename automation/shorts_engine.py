@@ -1993,6 +1993,31 @@ def _norm_word(w: str) -> str:
     return "".join(c for c in w if c.isalnum())
 
 
+SPANISH_TTS_X_RE = re.compile(
+    r"(?<![A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])X(?![A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])"
+)
+
+
+def sanitize_spanish_tts(text: str) -> str:
+    """Speak standalone X as 'equis' so Edge TTS does not read it as a Roman numeral."""
+    return SPANISH_TTS_X_RE.sub("equis", text or "")
+
+
+def restore_spanish_x_captions(words: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
+    """Keep karaoke readable as X even after TTS spoke 'equis'."""
+    out = []
+    for start, end, word in words:
+        token = word or ""
+        core = re.sub(r"^[^\w]+|[^\w]+$", "", token)
+        if core.lower() == "equis":
+            lead = token[: len(token) - len(token.lstrip("¿¡\"'("))]
+            tail = token[len(token.rstrip(".,;:!?\"')")) :]
+            out.append((start, end, f"{lead}X{tail}"))
+        else:
+            out.append((start, end, word))
+    return out
+
+
 def restore_punct(text: str, words: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
     toks = text.split()
     out, j = [], 0
@@ -2147,11 +2172,14 @@ def tts_trimmed(text: str, voice: str, rate: str, mp3: Path, wav: Path, max_paus
 def synthesize_voice_words(text: str, lang: str, sources: dict, work: Path, tag: str) -> tuple[Path, list, str]:
     rate = voice_rate(lang)
     last_err = None
+    spoken = sanitize_spanish_tts(text) if lang == "es" else text
     for voice in voice_candidates(lang, sources):
         mp3 = work / f"{tag}.mp3"
         wav = work / f"{tag}.wav"
         try:
-            _, words = tts_trimmed(text, voice, rate, mp3, wav)
+            _, words = tts_trimmed(spoken, voice, rate, mp3, wav)
+            if lang == "es":
+                words = restore_spanish_x_captions(words)
             if wav.exists() and wav.stat().st_size > 1000:
                 log(f"voice {voice} {rate}")
                 return wav, words, voice
