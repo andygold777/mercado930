@@ -95,13 +95,41 @@ class ScheduleTests(unittest.TestCase):
         now = dt.datetime(2026, 12, 21, 11, 5, tzinfo=ET)
         self.assertTrue(se.scheduled_window_ok(now))
 
-    def test_tuesday_skips(self):
+    def test_every_day_of_week_runs_at_eleven(self):
+        # 2026-12-21 is Monday; cover Monday–Sunday.
+        for day in range(21, 28):
+            now = dt.datetime(2026, 12, day, 11, 0, tzinfo=ET)
+            self.assertTrue(se.scheduled_window_ok(now), now.strftime("%A"))
+
+    def test_tuesday_eleven_runs(self):
         now = dt.datetime(2026, 12, 22, 11, 0, tzinfo=ET)
-        self.assertFalse(se.scheduled_window_ok(now))
+        self.assertTrue(se.scheduled_window_ok(now))
+
+    def test_weekend_eleven_runs(self):
+        saturday = dt.datetime(2026, 12, 26, 11, 0, tzinfo=ET)
+        sunday = dt.datetime(2026, 12, 27, 11, 0, tzinfo=ET)
+        self.assertEqual(saturday.weekday(), 5)
+        self.assertEqual(sunday.weekday(), 6)
+        self.assertTrue(se.scheduled_window_ok(saturday))
+        self.assertTrue(se.scheduled_window_ok(sunday))
 
     def test_wrong_hour_skips(self):
         now = dt.datetime(2026, 12, 21, 9, 0, tzinfo=ET)
         self.assertFalse(se.scheduled_window_ok(now))
+
+    def test_et_window_edges(self):
+        self.assertTrue(se.scheduled_window_ok(dt.datetime(2026, 12, 22, 10, 50, tzinfo=ET)))
+        self.assertFalse(se.scheduled_window_ok(dt.datetime(2026, 12, 22, 10, 49, tzinfo=ET)))
+        self.assertTrue(se.scheduled_window_ok(dt.datetime(2026, 12, 22, 11, 50, tzinfo=ET)))
+        self.assertFalse(se.scheduled_window_ok(dt.datetime(2026, 12, 22, 11, 51, tzinfo=ET)))
+
+    def test_workflow_is_daily_dual_cron(self):
+        workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "shorts-autopost.yml"
+        text = workflow.read_text(encoding="utf-8")
+        self.assertIn("name: Mercado 930 Shorts engine v8 Pro (Daily)", text)
+        self.assertIn('cron: "0 15 * * *"', text)
+        self.assertIn('cron: "0 16 * * *"', text)
+        self.assertNotIn("1,3,5", text)
 
 
 class OverlayAndSlideTests(unittest.TestCase):
@@ -227,7 +255,7 @@ class WritePackageTests(unittest.TestCase):
 
 class CliTests(unittest.TestCase):
     def test_scheduled_skip(self):
-        rc = se.main(["--scheduled", "--now", "2026-12-22T11:00:00", "--dry-run"])
+        rc = se.main(["--scheduled", "--now", "2026-12-22T09:00:00", "--dry-run"])
         self.assertEqual(rc, 0)
 
     def test_sources_json_is_valid(self):

@@ -477,8 +477,7 @@ def ffprobe_info(path: Path) -> dict:
 
 
 def scheduled_window_ok(now: dt.datetime, window_before: int = 10, window_after: int = 50) -> bool:
-    if now.weekday() not in (0, 2, 4):  # Mon Wed Fri
-        return False
+    # Daily 11:00 AM ET window (10:50–11:50), Monday–Sunday.
     target = now.replace(hour=11, minute=0, second=0, microsecond=0)
     delta = (now - target).total_seconds() / 60.0
     return -window_before <= delta <= window_after
