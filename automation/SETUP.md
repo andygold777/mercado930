@@ -14,7 +14,7 @@ El sitio (`site/`), la verificación de Google Search Console y el brief de Tele
 | Lun–Vie | **1:30 PM** | X · slot `midday` |
 | Lun–Vie | **6:30 PM** | X · slot `evening` |
 | Sábado | **11:00 AM** | X · slot `weekend` · Score Recap |
-| Lun / Mié / Vie | **11:00 AM** | Short vertical: intro hablada Muse (ES, escenas `studio`/`office`/`levels`/`arrows`), gráficas clip-sync de Coach Zuri (o B-roll), corte hablado de riesgo, tarjetas de retención y CTA. `--character-scene studio\|office\|levels\|arrows` fuerza la escena; `--no-talking-character` vuelve al modo PNG/TTS v5 Pro |
+| Todos los días | **11:00 AM** | Short vertical: intro hablada Muse (ES, escenas `studio`/`office`/`levels`/`arrows`), gráficas clip-sync de Coach Zuri (o B-roll), corte hablado de riesgo, tarjetas de retención y CTA. `--character-scene studio\|office\|levels\|arrows` fuerza la escena; `--no-talking-character` vuelve al modo PNG/TTS v5 Pro |
 
 Los workflows disparan en UTC con pareja EDT/EST. El script solo publica cuando el reloj de `America/New_York` cae en la ventana. Así no se duplica el post al cambiar el horario de verano.
 
