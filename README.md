@@ -35,6 +35,8 @@ pip install -r bot/requirements.txt
 python3 bot/bot.py --dry-run --lang es
 python3 bot/bot.py --dry-run --lang en
 node site/tests/calculator.test.js
+node site/tests/ny-open.test.js
+python3 -m pytest site/tests/test_calculator_site.py
 pip install -r automation/requirements.txt
 python3 automation/x_autopost.py --dry-run --slot morning
 python3 -m unittest discover -s automation/tests -v
@@ -70,6 +72,8 @@ El horario se dispara dos veces cada día laborable (`13:00` y `14:00` UTC). `bo
 pip install -r bot/requirements.txt
 python3 bot/bot.py --dry-run --lang es
 node site/tests/calculator.test.js
+node site/tests/ny-open.test.js
+python3 -m pytest site/tests/test_calculator_site.py
 pip install -r automation/requirements.txt
 python3 automation/x_autopost.py --dry-run --slot morning
 python3 -m unittest discover -s automation/tests -v

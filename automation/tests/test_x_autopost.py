@@ -99,7 +99,7 @@ class CopyRotationTests(unittest.TestCase):
             self.assertIn(url, blob, pillar)
         shield_blob = "\n".join(item["tweet"] for item in xp.COPY["shield"])
         self.assertTrue(
-            "calculadora.html" in shield_blob or "whop.com" in shield_blob
+            "calculadora" in shield_blob or "whop.com" in shield_blob
         )
         recap = xp.pick_copy(now, "weekend", pillar="recap")
         self.assertTrue(recap["tweet"])
