@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """
-Coach Zuri v5 Pro branded Shorts engine for Mercado 930 / Vector Games.
+Coach Zuri branded Shorts engine for Mercado 930 / Vector Games.
 
 Every Short is a 3-scene 1080×1920 package:
-  1. Character hook intro
+  1. Character hook intro (Spanish talking clip when Muse assets exist)
   2. Main body (real clip when yt-dlp works, moving-chart B-roll otherwise)
-  3. Character CTA outro
+  3. Character CTA outro (Spanish talking clip when Muse assets exist)
 
 Usage:
   python3 automation/shorts_engine.py --mode auto --dry-run --lang es
   python3 -m automation.shorts_engine --lang es --dry-run
   python3 automation/shorts_engine.py --mode auto --scheduled
+  python3 automation/shorts_engine.py --lang es --dry-run --no-talking-character
+  python3 automation/shorts_engine.py --lang es --dry-run --character-scene office
 """
 from __future__ import annotations
 
@@ -63,12 +65,117 @@ WORK_DIR = HERE / "work"
 SOURCES_PATH = HERE / "sources.json"
 ASSETS_DIR = HERE / "assets"
 CHAR_DIR = ASSETS_DIR / "character"
+CHAR_VIDEO_DIR = ASSETS_DIR / "character_video"
 BROLL_DIR = ASSETS_DIR / "broll"
 FONT_PATH = ASSETS_DIR / "fonts" / "ArchivoBlack-Regular.ttf"
 MAKE_AUDIO = ASSETS_DIR / "make_audio.py"
 AUDIO_DIR = ASSETS_DIR / "audio"
 BROLL_NAMES = tuple(f"chart_{i:02d}.mp4" for i in range(1, 7))
 BEAT_NAMES = tuple(f"beat_{i:02d}.mp3" for i in range(1, 5))
+TALK_HOOK_ES = "talk_hook_es.mp4"
+TALK_RISK_ES = "talk_risk_es.mp4"
+TALK_OUTRO_ES = "talk_outro_es.mp4"
+TALK_HOOK_OFFICE_ES = "talk_hook_office_es.mp4"
+TALK_RISK_OFFICE_ES = "talk_risk_office_es.mp4"
+TALK_OUTRO_OFFICE_ES = "talk_outro_office_es.mp4"
+TALK_HOOK_LEVELS_ES = "talk_hook_levels_es.mp4"
+LOOP_HOOK = "loop_hook.mp4"
+LOOP_ANALYTICAL = "loop_analytical.mp4"
+LOOP_OFFICE_FOCUS = "loop_office_focus.mp4"
+BROLL_DESK = "broll_desk.mp4"
+BROLL_WATCH = "broll_watch.mp4"
+BROLL_MANHATTAN = "broll_manhattan.mp4"
+TALK_ES_NAMES = (TALK_HOOK_ES, TALK_RISK_ES, TALK_OUTRO_ES)
+TALK_OFFICE_ES_NAMES = (TALK_HOOK_OFFICE_ES, TALK_RISK_OFFICE_ES, TALK_OUTRO_OFFICE_ES)
+TALK_LEVELS_ES_NAMES = (TALK_HOOK_LEVELS_ES, TALK_RISK_OFFICE_ES, TALK_OUTRO_OFFICE_ES)
+LOOP_NAMES = (LOOP_HOOK, LOOP_ANALYTICAL)
+BROLL_CUTAWAY_NAMES = (BROLL_DESK, BROLL_WATCH, BROLL_MANHATTAN)
+BODY_RISK_SENTENCE_ES = "Y la regla de oro: arriesga como máximo el uno por ciento por operación."
+BODY_RISK_SENTENCE_EN = "And the golden rule: risk at most one percent per trade."
+TALK_CTA_INDEX_ES = 1
+POST_CUT_LEAD_S = 0.08
+CHARACTER_SCENES = ("studio", "office", "levels")
+TALKING_SCENES = {
+    "studio": {
+        "hook": TALK_HOOK_ES,
+        "risk": TALK_RISK_ES,
+        "outro": TALK_OUTRO_ES,
+        "hook_voice": "No operes la apertura de las nueve y media sin marcar esto primero.",
+        "risk_voice": "Máximo uno por ciento de riesgo. Sin excepciones.",
+        "outro_voice": "Disciplina primero. El dinero llega después. Entra al link en bio.",
+        "intro": {
+            "lines": [
+                [{"t": "NO OPERES"}],
+                [{"t": "LAS 9:30"}],
+                [{"t": "SIN MARCAR ESTO", "hl": True}],
+            ],
+            "voice_text": "No operes las nueve y treinta sin marcar esto.",
+            "font_size": 96,
+        },
+        "mid": ["MÁXIMO 1%", "DE RIESGO"],
+        "outro_copy": {
+            "catchphrase": [],
+            "cta": "LINK EN BIO",
+            "subline": ["En el link en bio"],
+            "voice_text": "Disciplina primero. El dinero llega después. Entra al link en bio.",
+            "cta_index": 1,
+        },
+    },
+    "office": {
+        "hook": TALK_HOOK_OFFICE_ES,
+        "risk": TALK_RISK_OFFICE_ES,
+        "outro": TALK_OUTRO_OFFICE_ES,
+        "hook_voice": "El noventa por ciento quema su cuenta en los primeros quince minutos.",
+        "risk_voice": "Un buen trader protege su capital primero y busca ganancias después.",
+        "outro_voice": "Guarda este video y usa la calculadora gratis en el link en bio.",
+        "intro": {
+            "lines": [
+                [{"t": "EL 90% QUEMA SU CUENTA"}],
+                [{"t": "EN 15 MINUTOS", "hl": True}],
+            ],
+            "voice_text": "El noventa por ciento quema su cuenta en los primeros quince minutos.",
+            "font_size": 72,
+        },
+        "mid": ["PROTEGE TU CAPITAL", "PRIMERO"],
+        "outro_copy": {
+            "catchphrase": [],
+            "cta": "USA LA CALCULADORA GRATIS",
+            "subline": ["En el link en bio"],
+            "voice_text": "Guarda este video y usa la calculadora gratis en el link en bio.",
+            "cta_index": 2,
+        },
+    },
+    "levels": {
+        "hook": TALK_HOOK_LEVELS_ES,
+        "risk": TALK_RISK_OFFICE_ES,
+        "outro": TALK_OUTRO_OFFICE_ES,
+        "hook_voice": (
+            "Antes de que abra Nueva York a las nueve y treinta, "
+            "marca estos niveles o el mercado te va a sacar."
+        ),
+        "risk_voice": "Un buen trader protege su capital primero y busca ganancias después.",
+        "outro_voice": "Guarda este video y usa la calculadora gratis en el link en bio.",
+        "intro": {
+            "lines": [
+                [{"t": "MARCA ESTOS NIVELES"}],
+                [{"t": "ANTES DE LAS 9:30", "hl": True}],
+            ],
+            "voice_text": (
+                "Antes de que abra Nueva York a las nueve y treinta, "
+                "marca estos niveles o el mercado te va a sacar."
+            ),
+            "font_size": 78,
+        },
+        "mid": ["PROTEGE TU CAPITAL", "PRIMERO"],
+        "outro_copy": {
+            "catchphrase": [],
+            "cta": "USA LA CALCULADORA GRATIS",
+            "subline": ["En el link en bio"],
+            "voice_text": "Guarda este video y usa la calculadora gratis en el link en bio.",
+            "cta_index": 2,
+        },
+    },
+}
 THEME_NAMES = ("gold", "emerald", "amber")
 CHART_FG_Y = 500
 ANIM_S = 0.20
@@ -92,6 +199,18 @@ STAT_CARD_Y = 668
 CHART_RIM_PX = 2
 CHART_CROP_LEFT = 54
 CHART_CROP_TOP = 36
+SPLIT_CHART_CROP_TOP = 52
+SPLIT_CHART_CROP_RIGHT = 56
+SPLIT_TOP_H = 920
+SPLIT_DIVIDER_H = 4
+SPLIT_BOTTOM_Y = 924
+SPLIT_BOTTOM_H = 996
+SPLIT_CHAR_CROP_Y = 48
+SPLIT_KARAOKE_Y = 1656
+BROLL_CUT_S = 2.70
+BROLL_PRE_START_S = 4.50
+BROLL_POST_START_S = 20.50
+TALK_CTA_Y = 1368
 VO_FADE_IN_S = 0.025
 VO_FADE_OUT_S = 0.035
 FOOTER_SIZE = 42
@@ -348,6 +467,142 @@ def voice_rate(lang: str) -> str:
 
 def ny_badge_text(lang: str) -> str:
     return "APERTURA NY · 9:30 AM" if lang == "es" else "NY OPEN · 9:30 AM"
+
+
+def character_video_path(name: str, directory: Path | None = None) -> Path:
+    return Path(directory or CHAR_VIDEO_DIR) / name
+
+
+def _clip_ready(path: Path, min_size: int = 1000) -> bool:
+    return path.exists() and path.stat().st_size >= min_size
+
+
+def talking_scene_ready(scene: str, directory: Path | None = None) -> bool:
+    spec = TALKING_SCENES.get(scene) or {}
+    folder = Path(directory or CHAR_VIDEO_DIR)
+    names = (spec.get("hook"), spec.get("risk"), spec.get("outro"))
+    return bool(spec) and all(_clip_ready(folder / name) for name in names if name)
+
+
+def available_talking_scenes(directory: Path | None = None) -> list[str]:
+    return [scene for scene in CHARACTER_SCENES if talking_scene_ready(scene, directory)]
+
+
+def talking_clips_ready(directory: Path | None = None) -> bool:
+    return bool(available_talking_scenes(directory))
+
+
+def resolve_character_scene(
+    seed: str | None = None,
+    override: str | None = None,
+    directory: Path | None = None,
+    hook_variant: str | None = None,
+) -> str:
+    ready = available_talking_scenes(directory)
+    key = (override or "").strip().lower()
+    if key in ready:
+        return key
+    hook = (hook_variant or "").strip().lower()
+    if hook in ready:
+        return hook
+    if not ready:
+        return "studio"
+    return ready[_seed_index(seed, len(ready), salt="character-scene")]
+
+
+def split_screen_ready(directory: Path | None = None) -> bool:
+    return _clip_ready(character_video_path(LOOP_OFFICE_FOCUS, directory))
+
+
+def broll_cutaways_ready(directory: Path | None = None) -> bool:
+    folder = Path(directory or CHAR_VIDEO_DIR)
+    return all(_clip_ready(folder / name) for name in BROLL_CUTAWAY_NAMES)
+
+
+def pick_broll_cutaways(seed: str | None = None, directory: Path | None = None) -> list[Path]:
+    folder = Path(directory or CHAR_VIDEO_DIR)
+    names = [name for name in BROLL_CUTAWAY_NAMES if _clip_ready(folder / name)]
+    if len(names) < 2:
+        return [folder / name for name in names]
+    start = _seed_index(seed, len(names), salt="broll-cutaway")
+    chosen = [names[start], names[(start + 1) % len(names)]]
+    return [folder / name for name in chosen]
+
+
+def _clamp_cutaway(start: float, duration: float, lo: float, hi: float) -> tuple[float, float] | None:
+    lo = max(0.0, float(lo))
+    hi = max(lo, float(hi))
+    start = max(lo, float(start))
+    end = min(hi, start + float(duration))
+    if end - start < 2.50:
+        start = max(lo, end - 2.50)
+        end = min(hi, start + float(duration))
+    if end - start < 2.45:
+        return None
+    if end - start > 3.00:
+        end = start + 3.00
+    return fr30(start), fr30(min(end, hi))
+
+
+def broll_cutaway_windows(pre_d: float, char_end: float, body_d: float) -> list[tuple[float, float]]:
+    windows: list[tuple[float, float]] = []
+    pre = _clamp_cutaway(BROLL_PRE_START_S, BROLL_CUT_S, 0.35, float(pre_d) - 0.22)
+    post = _clamp_cutaway(BROLL_POST_START_S, BROLL_CUT_S, float(char_end) + 0.22, float(body_d) - 0.18)
+    if pre:
+        windows.append(pre)
+    if post:
+        windows.append(post)
+    return windows
+
+
+def talking_scene_spec(scene: str | None = None) -> dict:
+    key = (scene or "studio").strip().lower()
+    return TALKING_SCENES.get(key) or TALKING_SCENES["studio"]
+
+
+def loop_clips_ready(directory: Path | None = None) -> bool:
+    folder = Path(directory or CHAR_VIDEO_DIR)
+    return all(_clip_ready(folder / name) for name in LOOP_NAMES)
+
+
+def resolve_character_mode(lang: str, talking_character: bool = True, directory: Path | None = None) -> str:
+    """Return talking (ES Muse speech), animated (muted loops), or png fallback."""
+    if not talking_character:
+        return "png"
+    if lang == "es" and talking_clips_ready(directory):
+        return "talking"
+    if loop_clips_ready(directory):
+        return "animated"
+    return "png"
+
+
+def split_body_voice(voice: str, lang: str) -> tuple[str, str]:
+    """Split body narration on the risk-rule sentence so the talking cut can own it."""
+    text = (voice or "").strip()
+    needle = BODY_RISK_SENTENCE_ES if lang == "es" else BODY_RISK_SENTENCE_EN
+    if needle in text:
+        pre, post = text.split(needle, 1)
+        return pre.strip(), post.strip()
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", text) if p.strip()]
+    if len(parts) < 2:
+        return text, ""
+    mid = max(1, len(parts) // 2)
+    return " ".join(parts[:mid]).strip(), " ".join(parts[mid:]).strip()
+
+
+def pick_chart_cut_count(total: float, preferred: int) -> int:
+    total = max(float(total), 0.4)
+    preferred = max(1, int(preferred))
+    best_n = preferred
+    best_score = 1e9
+    for n in range(1, 7):
+        each = total / n
+        in_band = (CHART_CUT_MIN - 0.05) <= each <= (CHART_CUT_MAX + 0.05)
+        score = abs(each - 3.4) + (0.0 if in_band else 4.0) + 0.15 * abs(n - preferred)
+        if score < best_score:
+            best_score = score
+            best_n = n
+    return best_n
 
 
 def list_broll_clips(directory: Path | None = None) -> list[Path]:
@@ -647,10 +902,35 @@ def outro_copy(lang: str, seed: str | None = None, index: int | None = None) -> 
     }
 
 
-def mid_callout_copy(lang: str) -> list[str]:
+def mid_callout_copy(lang: str, scene: str | None = None) -> list[str]:
     if lang == "en":
         return ["MAX 1%", "RISK RULE"]
+    if scene:
+        return list(talking_scene_spec(scene)["mid"])
     return ["MÁXIMO 1%", "DE RIESGO"]
+
+
+def talking_intro_copy(scene: str, lang: str = "es") -> dict:
+    if lang != "es":
+        return intro_copy(lang)
+    spec = talking_scene_spec(scene)
+    intro = dict(spec["intro"])
+    intro["lines"] = [list(line) for line in spec["intro"]["lines"]]
+    return intro
+
+
+def talking_outro_copy(scene: str, lang: str = "es") -> dict:
+    if lang != "es":
+        return outro_copy(lang)
+    spec = talking_scene_spec(scene)["outro_copy"]
+    return {
+        "catchphrase": list(spec["catchphrase"]),
+        "cta": spec["cta"],
+        "subline": list(spec["subline"]),
+        "footer": FOOTER_ES,
+        "voice_text": spec["voice_text"],
+        "cta_index": spec.get("cta_index", 0),
+    }
 
 
 def stat_card_copy(lang: str) -> tuple[dict, ...]:
@@ -825,11 +1105,137 @@ def stat_card_windows(
     return windows
 
 
-def _mid_overlay(lang: str, theme: dict | None = None) -> Image.Image:
+def _scrim_overlay(start_y: int = 980, strength: int = 214) -> Image.Image:
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(ov)
+    span = max(VH - start_y, 1)
+    for y in range(start_y, VH):
+        alpha = int(strength * ((y - start_y) / span) ** 1.12)
+        draw.line([(0, y), (VW, y)], fill=(0, 0, 0, alpha))
+    return ov
+
+
+def _top_ny_badge_overlay(lang: str, theme: dict | None = None) -> Image.Image:
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    theme = _theme_or_default(theme)
+    txt = ny_badge_text(lang)
+    f = _fit_font(d, txt, 46, VW - 180, 0)
+    bb = d.textbbox((0, 0), txt, font=f)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    px, py = 44, 22
+    bw, bh = tw + 2 * px, th + 2 * py
+    y0 = 92
+    y1 = y0 + bh
+    x0 = (VW - bw) / 2
+    x1 = (VW + bw) / 2
+    d.rounded_rectangle(
+        [x0, y0, x1, y1], radius=bh / 2, fill=(14, 14, 18, 235),
+        outline=theme["pill_outline"], width=4,
+    )
+    d.text((VW / 2, (y0 + y1) / 2), txt, font=f, fill=theme["accent"] + (255,), anchor="mm")
+    return ov
+
+
+def _talking_intro_overlay(intro: dict, lang: str, theme: dict | None = None) -> Image.Image:
+    ov = _scrim_overlay()
+    ov.alpha_composite(_top_ny_badge_overlay(lang, theme=theme))
+    ov.alpha_composite(_intro_hook_overlay(intro, theme=theme))
+    return ov
+
+
+def _talking_mid_overlay(lang: str, theme: dict | None = None, scene: str | None = None) -> Image.Image:
+    ov = _scrim_overlay(start_y=1040, strength=200)
+    ov.alpha_composite(_mid_overlay(lang, theme=theme, scene=scene))
+    return ov
+
+
+def _talking_outro_cta_overlay(outro: dict) -> Image.Image:
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    cta = outro["cta"]
+    f = _fit_font(d, cta, 72, VW - 220, 0)
+    tw = _text_w(d, cta, f)
+    bb = d.textbbox((0, 0), cta, font=f)
+    th = bb[3] - bb[1]
+    pad_x, pad_y = 48, 28
+    yb = TALK_CTA_Y
+    x0 = (VW - tw) / 2 - pad_x
+    x1 = (VW + tw) / 2 + pad_x
+    y1 = yb + th + 2 * pad_y
+    d.rounded_rectangle([x0 + 8, yb + 10, x1 + 8, y1 + 10], radius=36, fill=(0, 0, 0, 150))
+    d.rounded_rectangle([x0, yb, x1, y1], radius=36, fill=YELLOW_RGB + (255,))
+    d.text((VW / 2, yb + pad_y - bb[1]), cta, font=f, fill=(10, 10, 10), anchor="ma")
+    return ov
+
+
+def _talking_outro_static(outro: dict, lang: str) -> Image.Image:
+    ov = _scrim_overlay(start_y=1280, strength=210)
+    d = ImageDraw.Draw(ov)
+    sub = outro.get("subline") or ["En el link en bio"]
+    line = sub[0] if isinstance(sub, (list, tuple)) else str(sub)
+    _draw_centered_runs(d, [{"t": line}], TALK_CTA_Y + 148, 46, stroke=6)
+    ov.alpha_composite(_footer_overlay(lang))
+    return ov
+
+
+def _split_ny_badge_overlay(lang: str, theme: dict | None = None) -> Image.Image:
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    theme = _theme_or_default(theme)
+    for y in range(0, 168):
+        alpha = int(150 * (1 - y / 168) ** 1.05)
+        d.line([(0, y), (VW, y)], fill=(0, 0, 0, alpha))
+    txt = ny_badge_text(lang)
+    f = _fit_font(d, txt, 42, VW - 180, 0)
+    bb = d.textbbox((0, 0), txt, font=f)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    px, py = 40, 18
+    bw, bh = tw + 2 * px, th + 2 * py
+    y0 = 36
+    y1 = y0 + bh
+    x0 = (VW - bw) / 2
+    x1 = (VW + bw) / 2
+    d.rounded_rectangle(
+        [x0, y0, x1, y1], radius=bh / 2, fill=(14, 14, 18, 235),
+        outline=theme["pill_outline"], width=4,
+    )
+    d.text((VW / 2, (y0 + y1) / 2), txt, font=f, fill=theme["accent"] + (255,), anchor="mm")
+    return ov
+
+
+def _split_stat_card_overlay(card: dict, theme: dict | None = None) -> Image.Image:
+    """Keep retention cards inside the top chart panel, above the character."""
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    theme = _theme_or_default(theme)
+    accent = theme["accent"]
+    kicker = str(card.get("kicker") or "")
+    headline = str(card.get("headline") or "")
+    kf = _fit_font(d, kicker, 30, VW - 280, 0)
+    hf = _fit_font(d, headline, 48, VW - 240, 4)
+    kw = _text_w(d, kicker, kf)
+    hw = _text_w(d, headline, hf, 4)
+    card_w = min(VW - 120, max(kw, hw) + 96)
+    card_h = 132
+    x0 = (VW - card_w) / 2
+    y0 = 700
+    x1 = x0 + card_w
+    y1 = y0 + card_h
+    d.rounded_rectangle([x0 + 6, y0 + 8, x1 + 6, y1 + 8], radius=26, fill=(0, 0, 0, 140))
+    d.rounded_rectangle([x0, y0, x1, y1], radius=26, fill=(8, 10, 14, 230), outline=accent + (255,), width=3)
+    d.rounded_rectangle([VW / 2 - 46, y0 + 14, VW / 2 + 46, y0 + 22], radius=4, fill=accent + (255,))
+    d.text((VW / 2, y0 + 44), kicker, font=kf, fill=accent + (255,), anchor="mm")
+    d.text((VW / 2, y0 + 92), headline, font=hf, fill=(255, 255, 255, 255), anchor="mm",
+           stroke_width=4, stroke_fill=(0, 0, 0, 255))
+    return ov
+
+
+def _mid_overlay(lang: str, theme: dict | None = None, scene: str | None = None) -> Image.Image:
     ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
     accent = _theme_or_default(theme)["accent"]
-    lines = mid_callout_copy(lang)
+    lines = mid_callout_copy(lang, scene=scene)
     size = 104
     lh = int(size * 1.28)
     y0 = 1330 - lh + 60
@@ -1080,6 +1486,13 @@ def onscreen_copy_for_lang(meta: dict | None, lang: str) -> str:
         outro["footer"],
         ny_badge_text(lang),
         " ".join(mid_callout_copy(lang)),
+        " ".join(mid_callout_copy(lang, scene="office")),
+        " ".join(run["t"] for line in talking_intro_copy("office")["lines"] for run in line),
+        talking_outro_copy("office")["cta"],
+        " ".join(talking_outro_copy("office")["subline"]),
+        " ".join(run["t"] for line in talking_intro_copy("levels")["lines"] for run in line),
+        talking_scene_spec("levels")["hook_voice"],
+        talking_outro_copy("levels")["cta"],
         outro["voice_text"],
         footer_text(lang),
     ]
@@ -2041,6 +2454,108 @@ def _character_segment(
     return out
 
 
+def extract_audio_wav(src: Path, dest: Path) -> Path:
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(src), "-vn", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(dest),
+    ])
+    return dest
+
+
+def clip_scene_duration(path: Path) -> float:
+    info = ffprobe_info(path)
+    video_d = float(info.get("duration") or 0.0)
+    audio_d = 0.0
+    try:
+        proc = run([
+            ffprobe_bin(), "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=duration", "-of", "default=nw=1:nk=1", str(path),
+        ], timeout=30)
+        audio_d = float((proc.stdout.decode("utf-8") or "0").strip() or 0)
+    except Exception:
+        audio_d = 0.0
+    raw = max(video_d, audio_d, 0.1)
+    frames = max(1, int(math.ceil(raw * FPS - 1e-6)))
+    return frames / FPS
+
+
+def _video_character_segment(
+    src: Path,
+    overlay_png: Path,
+    dur: float,
+    out: Path,
+    loop: bool = False,
+    static_png: Path | None = None,
+    animate: bool = True,
+) -> Path:
+    n = max(int(round(dur * FPS)), 1)
+    src_d = float(ffprobe_info(src).get("duration") or 0.0)
+    fade = f"format=rgba,fade=t=in:st=0:d={ANIM_S:.2f}:alpha=1" if animate else "format=rgba"
+    inputs: list[str] = []
+    if loop:
+        inputs.extend(["-stream_loop", "-1"])
+    inputs.extend(["-i", str(src), "-loop", "1", "-framerate", str(FPS), "-i", str(overlay_png)])
+    pad = ""
+    if not loop and src_d > 0 and src_d + (1 / FPS) < dur:
+        pad = f",tpad=stop_mode=clone:stop_duration={max(dur - src_d, 0):.3f}"
+    fc = (
+        f"[0:v]scale={VW}:{VH}:force_original_aspect_ratio=increase,crop={VW}:{VH},"
+        f"fps={FPS},setsar=1{pad},format=yuv420p[base];"
+        f"[1:v]{fade}[ov];"
+        f"[base][ov]overlay=0:0:format=auto[v1]"
+    )
+    current = "v1"
+    next_idx = 2
+    if static_png:
+        inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", str(static_png)])
+        fc += f";[{next_idx}:v]format=rgba[ft];[{current}][ft]overlay=0:0:format=auto[v2]"
+        current = "v2"
+    fc += f";[{current}]fps={FPS},format=yuv420p,setsar=1[v]"
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        *inputs,
+        "-filter_complex", fc, "-map", "[v]", "-an",
+        "-frames:v", str(n), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+        "-profile:v", "high", "-r", str(FPS), "-pix_fmt", "yuv420p", str(out),
+    ], timeout=180)
+    return out
+
+
+def assemble_delayed_voices(
+    parts: list[tuple[Path, float]],
+    total: float,
+    out: Path,
+) -> Path:
+    if not parts:
+        raise RuntimeError("assemble_delayed_voices needs at least one voice part")
+    inputs: list[str] = []
+    filters: list[str] = []
+    labels: list[str] = []
+    for i, (wav, delay) in enumerate(parts):
+        inputs.extend(["-i", str(wav)])
+        ms = int(round(max(0.0, delay) * 1000))
+        voice_d = media_duration(wav)
+        filters.append(
+            f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,"
+            f"afade=t=in:st=0:d={VO_FADE_IN_S:.3f},"
+            f"afade=t=out:st={max(voice_d - VO_FADE_OUT_S, 0):.3f}:d={VO_FADE_OUT_S:.3f},"
+            f"adelay={ms}|{ms}[v{i}]"
+        )
+        labels.append(f"[v{i}]")
+    filters.append(
+        "".join(labels)
+        + f"amix=inputs={len(labels)}:normalize=0:duration=longest,apad,atrim=0:{total:.3f}[a]"
+    )
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        *inputs, "-filter_complex", ";".join(filters), "-map", "[a]",
+        "-c:a", "pcm_s16le", str(out),
+    ], timeout=60)
+    return out
+
+
 def render_clip_body(
     video: Path,
     start: float,
@@ -2239,6 +2754,177 @@ def _layout_chart_clip(
     return out
 
 
+def _layout_split_chart_clip(
+    chart_mp4: Path,
+    badge_png: Path,
+    duration: float,
+    out: Path,
+    animate_badge: bool,
+    footer_png: Path | None = None,
+    theme: dict | None = None,
+    cards: list[tuple[Path, float, float]] | None = None,
+    focus_loop: Path | None = None,
+) -> Path:
+    info = ffprobe_info(chart_mp4)
+    src_w, src_h = info["width"] or 1080, info["height"] or 492
+    crop_l = min(CHART_CROP_LEFT, max(src_w - 2, 0))
+    crop_t = min(SPLIT_CHART_CROP_TOP, max(src_h - 2, 0))
+    crop_r = min(SPLIT_CHART_CROP_RIGHT, max(src_w - crop_l - 2, 0))
+    crop_w = max(2, src_w - crop_l - crop_r)
+    crop_h = max(2, src_h - crop_t)
+    theme = _theme_or_default(theme)
+    rim = theme["accent_hex"]
+    fade = f"format=rgba,fade=t=in:st=0:d={ANIM_S:.2f}:alpha=1" if animate_badge else "format=rgba"
+    slide = (
+        f"overlay=0:'if(lt(t,{ANIM_S:.2f}),-18*(1-t/{ANIM_S:.2f}),0)':format=auto"
+        if animate_badge else "overlay=0:0:format=auto"
+    )
+    crop = f"crop={crop_w}:{crop_h}:{crop_l}:{crop_t}"
+    focus = Path(focus_loop or character_video_path(LOOP_OFFICE_FOCUS))
+    lay = (
+        f"[0:v]{crop},scale={VW}:{SPLIT_TOP_H}:force_original_aspect_ratio=increase,"
+        f"crop={VW}:{SPLIT_TOP_H},eq=gamma=1.5:contrast=1.12:saturation=1.35,unsharp=5:5:1.0[top];"
+        f"[1:v]crop={VW}:{SPLIT_BOTTOM_H}:0:{SPLIT_CHAR_CROP_Y},scale={VW}:{SPLIT_BOTTOM_H}:flags=lanczos,setsar=1[bot];"
+        f"color=c=black:s={VW}x{VH}:d={duration:.3f}:r={FPS}[base];"
+        f"[base][top]overlay=0:0[layt];"
+        f"[layt][bot]overlay=0:{SPLIT_BOTTOM_Y}[layb];"
+        f"[layb]drawbox=x=0:y={SPLIT_TOP_H}:w={VW}:h={SPLIT_DIVIDER_H}:color={rim}@0.98:t=fill[lay0];"
+        f"[2:v]{fade}[bd];"
+        f"[lay0][bd]{slide}[lay1]"
+    )
+    inputs = [
+        "-i", str(chart_mp4),
+        "-stream_loop", "-1", "-i", str(focus),
+        "-loop", "1", "-framerate", str(FPS), "-i", str(badge_png),
+    ]
+    next_idx = 3
+    current = "lay1"
+    scrim_png = out.with_name(out.stem + "_scrim.png")
+    _scrim_overlay(start_y=1280, strength=210).save(scrim_png)
+    lay += f";[{next_idx}:v]format=rgba[sc];[{current}][sc]overlay=0:0:format=auto[lays]"
+    inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", str(scrim_png)])
+    current = "lays"
+    next_idx += 1
+    if footer_png:
+        lay += f";[{next_idx}:v]format=rgba[ft];[{current}][ft]overlay=0:0:format=auto[layf]"
+        inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", str(footer_png)])
+        current = "layf"
+        next_idx += 1
+    for i, (card_png, start, end) in enumerate(cards or []):
+        pop = STAT_CARD_POP_S
+        fade_out_at = max(start, end - 0.12)
+        lay += (
+            f";[{next_idx}:v]format=rgba,"
+            f"fade=t=in:st={start:.3f}:d={pop:.2f}:alpha=1,"
+            f"fade=t=out:st={fade_out_at:.3f}:d=0.12:alpha=1[cd{i}];"
+            f"[{current}][cd{i}]overlay=0:"
+            f"'if(lt(t,{start + pop:.3f}),18*(1-max(t-{start:.3f},0)/{pop:.2f}),0)':"
+            f"enable='between(t,{start:.3f},{end:.3f})':format=auto[lc{i}]"
+        )
+        inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", str(card_png)])
+        current = f"lc{i}"
+        next_idx += 1
+    lay += f";[{current}]fps={FPS},setsar=1,format=yuv420p[v]"
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        *inputs,
+        "-filter_complex", lay, "-map", "[v]", "-an",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-r", str(FPS),
+        "-pix_fmt", "yuv420p", "-t", f"{duration:.3f}", str(out),
+    ], timeout=180)
+    return out
+
+
+def _render_broll_cutaway(
+    src: Path,
+    duration: float,
+    out: Path,
+    footer_png: Path,
+) -> Path:
+    n = max(int(round(duration * FPS)), 1)
+    scrim_png = out.with_name(out.stem + "_scrim.png")
+    _scrim_overlay(start_y=1280, strength=214).save(scrim_png)
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        "-stream_loop", "-1", "-i", str(src),
+        "-loop", "1", "-framerate", str(FPS), "-i", str(scrim_png),
+        "-loop", "1", "-framerate", str(FPS), "-i", str(footer_png),
+        "-filter_complex",
+        f"[0:v]scale={VW}:{VH}:force_original_aspect_ratio=increase,crop={VW}:{VH},"
+        f"fps={FPS},setsar=1,format=yuv420p[base];"
+        f"[1:v]format=rgba[sc];[base][sc]overlay=0:0:format=auto[lays];"
+        f"[2:v]format=rgba[ft];[lays][ft]overlay=0:0:format=auto,fps={FPS},format=yuv420p[v]",
+        "-map", "[v]", "-an", "-frames:v", str(n),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-r", str(FPS),
+        "-pix_fmt", "yuv420p", str(out),
+    ], timeout=90)
+    return out
+
+
+def apply_broll_cutaways(
+    body_mp4: Path,
+    work: Path,
+    seed: str | None,
+    windows: list[tuple[float, float]],
+    footer_png: Path,
+    out: Path,
+) -> tuple[Path, list[dict]]:
+    if not windows or not broll_cutaways_ready():
+        return body_mp4, []
+    clips = pick_broll_cutaways(seed)
+    if len(clips) < len(windows):
+        return body_mp4, []
+    rendered = []
+    meta = []
+    for i, ((start, end), clip) in enumerate(zip(windows, clips)):
+        cut = work / f"broll_cut_{i}.mp4"
+        _render_broll_cutaway(clip, max(0.4, end - start), cut, footer_png)
+        rendered.append(cut)
+        meta.append({"clip": clip.name, "start": start, "end": end})
+    inputs = ["-i", str(body_mp4)]
+    fc = "[0:v]fps=30,setsar=1,format=yuv420p[base]"
+    current = "base"
+    for i, ((start, end), _clip) in enumerate(zip(windows, clips)):
+        inputs.extend(["-i", str(rendered[i])])
+        fc += (
+            f";[{i + 1}:v]fps={FPS},setsar=1,format=yuv420p,setpts=PTS-STARTPTS+{start:.3f}/TB[br{i}];"
+            f"[{current}][br{i}]overlay=0:0:enable='between(t,{start:.3f},{end:.3f})':eof_action=pass[ov{i}]"
+        )
+        current = f"ov{i}"
+    fc += f";[{current}]fps={FPS},format=yuv420p[v]"
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        *inputs, "-filter_complex", fc, "-map", "[v]", "-an",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-r", str(FPS),
+        "-pix_fmt", "yuv420p", str(out),
+    ], timeout=180)
+    return out, meta
+
+
+def layout_chart_segment(
+    chart_mp4: Path,
+    badge_png: Path,
+    duration: float,
+    out: Path,
+    animate_badge: bool,
+    footer_png: Path | None = None,
+    theme: dict | None = None,
+    cards: list[tuple[Path, float, float]] | None = None,
+    lang: str = "es",
+) -> Path:
+    if split_screen_ready():
+        split_badge = out.with_name(out.stem + "_badge.png")
+        _split_ny_badge_overlay(lang, theme=theme).save(split_badge)
+        return _layout_split_chart_clip(
+            chart_mp4, split_badge, duration, out, animate_badge,
+            footer_png=footer_png, theme=theme, cards=cards,
+        )
+    return _layout_chart_clip(
+        chart_mp4, badge_png, duration, out, animate_badge,
+        footer_png=footer_png, theme=theme, cards=cards,
+    )
+
+
 def _concat_videos(paths: list[Path], out: Path) -> Path:
     listing = out.with_suffix(".txt")
     listing.write_text("".join(f"file '{p.resolve()}'\n" for p in paths), encoding="utf-8")
@@ -2260,6 +2946,7 @@ def render_chart_body(
     words: list | None = None,
     seed: str | None = None,
     theme: dict | None = None,
+    mid_video: Path | None = None,
 ) -> dict:
     words = words or []
     theme = _theme_or_default(theme)
@@ -2282,9 +2969,10 @@ def render_chart_body(
     _footer_overlay(lang).save(footer_png)
     card_copy = stat_card_copy(lang)
     card_pngs = []
+    card_fn = _split_stat_card_overlay if split_screen_ready() else _stat_card_overlay
     for i, card in enumerate(card_copy):
         path = work / f"stat_card_{i}.png"
-        _stat_card_overlay(card, theme=theme).save(path)
+        card_fn(card, theme=theme).save(path)
         card_pngs.append(path)
     windows = stat_card_windows(pre_durs, ch_s, ch_e, post_durs, duration)
     pre_cards = []
@@ -2300,23 +2988,30 @@ def render_chart_body(
     _concat_videos(zoomed[3:], post_silent)
     lay_pre = work / "lay_pre.mp4"
     lay_post = work / "lay_post.mp4"
-    _layout_chart_clip(
+    layout_chart_segment(
         pre_silent, badge_png, pre_total, lay_pre, animate_badge=True,
-        footer_png=footer_png, theme=theme, cards=pre_cards,
+        footer_png=footer_png, theme=theme, cards=pre_cards, lang=lang,
     )
-    _layout_chart_clip(
+    layout_chart_segment(
         post_silent, badge_png, post_total, lay_post, animate_badge=False,
-        footer_png=footer_png, theme=theme, cards=post_cards,
+        footer_png=footer_png, theme=theme, cards=post_cards, lang=lang,
     )
 
-    plate_png = work / "mid_plate.png"
     overlay_png = work / "mid_overlay.png"
-    _character_plate(CHAR_DIR / "analytical.png").save(plate_png)
-    _mid_overlay(lang, theme=theme).save(overlay_png)
     mid_mp4 = work / "mid.mp4"
-    _character_segment(
-        plate_png, overlay_png, ch_e - ch_s, mid_mp4, zoom=0.06, static_png=footer_png, animate=True,
-    )
+    if mid_video and Path(mid_video).exists():
+        _talking_mid_overlay(lang, theme=theme).save(overlay_png)
+        _video_character_segment(
+            Path(mid_video), overlay_png, ch_e - ch_s, mid_mp4,
+            loop=True, static_png=footer_png, animate=True,
+        )
+    else:
+        plate_png = work / "mid_plate.png"
+        _character_plate(CHAR_DIR / "analytical.png").save(plate_png)
+        _mid_overlay(lang, theme=theme).save(overlay_png)
+        _character_segment(
+            plate_png, overlay_png, ch_e - ch_s, mid_mp4, zoom=0.06, static_png=footer_png, animate=True,
+        )
 
     raw = work / "body_raw.mp4"
     run([
@@ -2331,6 +3026,10 @@ def render_chart_body(
         "-r", str(FPS), "-pix_fmt", "yuv420p", str(raw),
     ], timeout=180)
 
+    cut_windows = broll_cutaway_windows(pre_total, ch_e, duration)
+    raw, cutaway_meta = apply_broll_cutaways(
+        raw, work, seed, cut_windows, footer_png, work / "body_broll.mp4",
+    )
     hide_ass_windows(ass_path, [(ch_s, ch_e)])
     burn_ass = ass_without_footer(ass_path, work / "body_burn.ass")
     ass_esc = ffmpeg_escape(burn_ass)
@@ -2362,6 +3061,163 @@ def render_chart_body(
         "broll": [p.name for p in clips[:5]],
         "stat_cards": [(s, e, i) for s, e, i in windows],
         "theme": theme["name"],
+        "broll_cutaways": cutaway_meta,
+        "split_screen": split_screen_ready(),
+    }
+
+
+def render_talking_chart_body(
+    lang: str,
+    work: Path,
+    script_voice: str,
+    sources: dict,
+    out_mp4: Path,
+    seed: str | None = None,
+    theme: dict | None = None,
+    scene: str | None = None,
+) -> dict:
+    """Chart body with a native-audio talking risk cut and paused Edge-TTS."""
+    theme = _theme_or_default(theme)
+    scene_spec = talking_scene_spec(scene)
+    clips = broll_order(seed)
+    pre_text, post_text = split_body_voice(script_voice, lang)
+    if not pre_text or not post_text:
+        raise RuntimeError("talking body split produced an empty pre/post narration")
+    pre_wav, pre_words, _ = synthesize_voice_words(pre_text, lang, sources, work, "body_pre_vo")
+    post_wav, post_words, _ = synthesize_voice_words(post_text, lang, sources, work, "body_post_vo")
+    risk_clip = character_video_path(scene_spec["risk"])
+    risk_wav = extract_audio_wav(risk_clip, work / "talk_risk.wav")
+    pre_audio = media_duration(pre_wav)
+    post_audio = media_duration(post_wav)
+    risk_d = clip_scene_duration(risk_clip)
+    pre_d = fr30(max(BODY_LEAD_S + pre_audio + 0.28, 3 * CHART_CUT_MIN))
+    post_d = fr30(max(POST_CUT_LEAD_S + post_audio + BODY_PAD_S, 2 * CHART_CUT_MIN))
+    ch_s = pre_d
+    ch_e = fr30(pre_d + risk_d)
+    body_d = fr30(ch_e + post_d)
+    pre_n = pick_chart_cut_count(pre_d, 3)
+    post_n = pick_chart_cut_count(post_d, 2)
+    pre_durs = split_cut_durations(pre_d, pre_n)
+    post_durs = split_cut_durations(post_d, post_n)
+    zoomed = []
+    for i, dur in enumerate(pre_durs + post_durs):
+        src = clips[i % len(clips)]
+        cut = work / f"chart_cut_{i:02d}.mp4"
+        _render_chart_cut(src, dur, cut)
+        zoomed.append(cut)
+    badge_png = work / "ny_badge.png"
+    footer_png = work / "body_footer.png"
+    _ny_badge_overlay(lang, theme=theme).save(badge_png)
+    _footer_overlay(lang).save(footer_png)
+    card_copy = stat_card_copy(lang)
+    card_pngs = []
+    card_fn = _split_stat_card_overlay if split_screen_ready() else _stat_card_overlay
+    for i, card in enumerate(card_copy):
+        path = work / f"stat_card_{i}.png"
+        card_fn(card, theme=theme).save(path)
+        card_pngs.append(path)
+    windows = stat_card_windows(pre_durs, ch_s, ch_e, post_durs, body_d)
+    pre_cards = []
+    post_cards = []
+    for start, end, idx in windows:
+        if idx < 2:
+            pre_cards.append((card_pngs[idx], start, end))
+        else:
+            post_cards.append((card_pngs[idx], max(0.0, start - ch_e), max(0.2, end - ch_e)))
+    pre_silent = work / "charts_pre.mp4"
+    post_silent = work / "charts_post.mp4"
+    _concat_videos(zoomed[:pre_n], pre_silent)
+    _concat_videos(zoomed[pre_n:], post_silent)
+    lay_pre = work / "lay_pre.mp4"
+    lay_post = work / "lay_post.mp4"
+    layout_chart_segment(
+        pre_silent, badge_png, pre_d, lay_pre, animate_badge=True,
+        footer_png=footer_png, theme=theme, cards=pre_cards, lang=lang,
+    )
+    layout_chart_segment(
+        post_silent, badge_png, post_d, lay_post, animate_badge=False,
+        footer_png=footer_png, theme=theme, cards=post_cards, lang=lang,
+    )
+    overlay_png = work / "mid_overlay.png"
+    _talking_mid_overlay(lang, theme=theme, scene=scene).save(overlay_png)
+    mid_mp4 = work / "mid.mp4"
+    _video_character_segment(
+        risk_clip, overlay_png, risk_d, mid_mp4, loop=False, static_png=footer_png, animate=True,
+    )
+    raw = work / "body_raw.mp4"
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(lay_pre), "-i", str(mid_mp4), "-i", str(lay_post),
+        "-filter_complex",
+        f"[0:v]fps={FPS},setsar=1,format=yuv420p[a];"
+        f"[1:v]fps={FPS},setsar=1,format=yuv420p[b];"
+        f"[2:v]fps={FPS},setsar=1,format=yuv420p[c];"
+        f"[a][b][c]concat=n=3:v=1:a=0[v]",
+        "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+        "-r", str(FPS), "-pix_fmt", "yuv420p", str(raw),
+    ], timeout=180)
+
+    cut_windows = broll_cutaway_windows(pre_d, ch_e, body_d)
+    raw, cutaway_meta = apply_broll_cutaways(
+        raw, work, seed, cut_windows, footer_png, work / "body_broll.mp4",
+    )
+    pre_shift = [(s + BODY_LEAD_S, e + BODY_LEAD_S, w) for s, e, w in pre_words]
+    post_shift = [(s + ch_e + POST_CUT_LEAD_S, e + ch_e + POST_CUT_LEAD_S, w) for s, e, w in post_words]
+    phrases = group_phrases(pre_shift + post_shift, max_words=4, max_chars=26)
+    caption_y = SPLIT_KARAOKE_Y if split_screen_ready() else 1480
+    ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d, caption_y=caption_y)
+    hide_ass_windows(ass_path, [(ch_s, ch_e)])
+    burn_ass = ass_without_footer(ass_path, work / "body_burn.ass")
+    body_wav = work / "body_talk_mix.wav"
+    assemble_delayed_voices(
+        [
+            (pre_wav, BODY_LEAD_S),
+            (risk_wav, ch_s),
+            (post_wav, ch_e + POST_CUT_LEAD_S),
+        ],
+        body_d,
+        body_wav,
+    )
+    ass_esc = ffmpeg_escape(burn_ass)
+    fonts_esc = ffmpeg_escape(FONT_PATH.parent)
+    proc = subprocess.run(
+        [
+            ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(raw), "-i", str(body_wav),
+            "-filter_complex",
+            f"[0:v]ass='{ass_esc}':fontsdir='{fonts_esc}',format=yuv420p,fps={FPS}[v];"
+            f"[1:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{body_d:.3f}[a]",
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-profile:v", "high",
+            "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-t", f"{body_d:.3f}", "-movflags", "+faststart", str(out_mp4),
+        ],
+        timeout=180, capture_output=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError("talking chart body failed: " + proc.stderr.decode("utf-8", "replace")[-700:])
+    return {
+        "char_start": ch_s,
+        "char_end": ch_e,
+        "cuts": pre_durs + post_durs,
+        "broll": [p.name for p in clips[: pre_n + post_n]],
+        "stat_cards": [(s, e, i) for s, e, i in windows],
+        "theme": theme["name"],
+        "body_d": body_d,
+        "body_wav": str(body_wav),
+        "pre_voice": pre_text,
+        "post_voice": post_text,
+        "risk_voice": scene_spec["risk_voice"],
+        "character_scene": scene or "studio",
+        "broll_cutaways": cutaway_meta,
+        "split_screen": split_screen_ready(),
+        "pre_words": pre_shift,
+        "post_words": post_shift,
+        "voice_windows": [
+            (BODY_LEAD_S, BODY_LEAD_S + pre_audio, "pre_tts"),
+            (ch_s, ch_s + media_duration(risk_wav), "talk_risk"),
+            (ch_e + POST_CUT_LEAD_S, ch_e + POST_CUT_LEAD_S + post_audio, "post_tts"),
+        ],
     }
 
 
@@ -2378,8 +3234,12 @@ def render_branded_body(
     words: list | None = None,
     seed: str | None = None,
     theme: dict | None = None,
+    mid_video: Path | None = None,
 ) -> Path:
-    render_chart_body(lang, work, duration, ass_path, voice_wav, out_mp4, words=words, seed=seed, theme=theme)
+    render_chart_body(
+        lang, work, duration, ass_path, voice_wav, out_mp4,
+        words=words, seed=seed, theme=theme, mid_video=mid_video,
+    )
     return out_mp4
 
 
@@ -2415,9 +3275,12 @@ def mix_final_audio(
     riser: Path | None = None,
     bass_hit: Path | None = None,
     stat_card_times: list[float] | None = None,
+    intro_lead: float | None = None,
+    outro_lead: float | None = None,
 ) -> Path:
     total = intro_d + body_d + outro_d
-    lead = INTRO_LEAD_S
+    lead = INTRO_LEAD_S if intro_lead is None else float(intro_lead)
+    outro_delay = OUTRO_LEAD_S if outro_lead is None else float(outro_lead)
     v_lufs = lufs(intro_wav)
     m_lufs = lufs(music)
     music_gain = (v_lufs - MUSIC_BELOW_VOICE_DB) - m_lufs
@@ -2464,7 +3327,7 @@ def mix_final_audio(
         f"afade=t=in:st=0:d={VO_FADE_IN_S:.3f},apad,atrim=0:{body_d:.3f}[mv];"
         f"[3:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-14:TP=-1.5,aresample=48000,"
         f"afade=t=in:st=0:d={VO_FADE_IN_S:.3f},afade=t=out:st={max(outro_vo_d - VO_FADE_OUT_S, 0):.3f}:d={VO_FADE_OUT_S:.3f},"
-        f"adelay={ms(OUTRO_LEAD_S)}|{ms(OUTRO_LEAD_S)},apad,atrim=0:{outro_d:.3f}[ov];"
+        f"adelay={ms(outro_delay)}|{ms(outro_delay)},apad,atrim=0:{outro_d:.3f}[ov];"
         f"[iv][mv][ov]concat=n=3:v=0:a=1,asplit=2[voice][sc];"
         f"[4:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{total:.3f},"
         f"volume={music_gain:.2f}dB,afade=t=in:st=0:d=0.5,afade=t=out:st={max(total - fo, 0):.3f}:d={fo}[musraw];"
@@ -2560,6 +3423,9 @@ def render_short(
     beat: str | None = None,
     theme_name: str | None = None,
     now: dt.datetime | None = None,
+    talking_character: bool = True,
+    character_scene: str | None = None,
+    hook_variant: str | None = None,
 ) -> dict:
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
@@ -2567,48 +3433,102 @@ def render_short(
     theme = resolve_theme(theme_name, seed=seed)
     music, whoosh, pop, riser, bass_hit = ensure_audio_assets(work, seed=seed, beat=beat)
     script = body_script(meta, lang)
-    intro = intro_copy(lang, script.get("topic") or "")
-    outro = outro_copy(lang, seed=seed)
+    char_mode = resolve_character_mode(lang, talking_character=talking_character)
+    scene = (
+        resolve_character_scene(seed=seed, override=character_scene, hook_variant=hook_variant)
+        if char_mode == "talking" else ""
+    )
+    scene_spec = talking_scene_spec(scene) if scene else None
+    intro = talking_intro_copy(scene, lang) if char_mode == "talking" else intro_copy(lang, script.get("topic") or "")
+    outro = talking_outro_copy(scene, lang) if char_mode == "talking" else outro_copy(lang, seed=seed)
     if lang == "es":
         assert_no_english_leak(script["voice"])
         assert_no_english_leak(intro["voice_text"])
         assert_no_english_leak(outro["voice_text"])
         for card in stat_card_copy(lang):
             assert_no_english_leak(card["kicker"] + " " + card["headline"])
+        if char_mode == "talking":
+            pre_voice, post_voice = split_body_voice(script["voice"], lang)
+            assert_no_english_leak(pre_voice)
+            assert_no_english_leak(post_voice)
+            assert_no_english_leak(scene_spec["hook_voice"])
+            assert_no_english_leak(scene_spec["risk_voice"])
+            assert_no_english_leak(scene_spec["outro_voice"])
+            assert_no_english_leak(" ".join(scene_spec["mid"]))
 
-    intro_wav, intro_words, _ = synthesize_voice_words(intro["voice_text"], lang, sources, work, "intro_vo")
-    outro_wav, outro_words, _ = synthesize_voice_words(outro["voice_text"], lang, sources, work, "outro_vo")
-    intro_wav, _, intro_vo_d = fit_voice_to_window(intro_wav, intro_words, 1.6, 3.55, work, "intro", pad=INTRO_PAD_S)
-    outro_wav, _, outro_vo_d = fit_voice_to_window(
-        outro_wav, outro_words, 3.6, OUTRO_VOICE_MAX_S, work, "outro",
-        pad=OUTRO_PAD_S, max_tempo=OUTRO_MAX_TEMPO,
-    )
-    intro_vo_d = media_duration(intro_wav)
-    outro_vo_d = media_duration(outro_wav)
-    intro_d = fr30(scene_window(intro_vo_d, INTRO_LEAD_S, INTRO_PAD_S, min_d=3.0) + HOOK_PAUSE_S)
-    outro_d = scene_window(outro_vo_d, OUTRO_LEAD_S, OUTRO_PAD_S, min_d=4.2)
-
-    ip, io, ifr = work / "intro_plate.png", work / "intro_overlay.png", work / "intro_footer.png"
-    op, oo, ost = work / "outro_plate.png", work / "outro_overlay.png", work / "outro_static.png"
-    footer_ov = _footer_overlay(lang)
-    _character_plate(CHAR_DIR / theme["intro_pose"]).save(ip)
-    _intro_hook_overlay(intro, theme=theme).save(io)
-    footer_ov.save(ifr)
-    _character_plate(CHAR_DIR / "cta.png").save(op)
-    _outro_cta_overlay(outro).save(oo)
-    outro_static = _outro_static_overlay(outro, lang)
-    outro_static.alpha_composite(footer_ov)
-    outro_static.save(ost)
+    intro_lead = INTRO_LEAD_S
+    outro_lead = OUTRO_LEAD_S
     intro_mp4, outro_mp4 = work / "intro.mp4", work / "outro.mp4"
-    _character_segment(ip, io, intro_d, intro_mp4, zoom=0.06, static_png=ifr, animate=True)
-    _character_segment(op, oo, outro_d, outro_mp4, zoom=0.05, static_png=ost, animate=True)
-
     preview = work / "preview.png"
-    Image.open(ip).convert("RGBA")
-    composed = Image.open(ip).convert("RGBA")
-    composed.alpha_composite(Image.open(io).convert("RGBA"))
-    composed.alpha_composite(Image.open(ifr).convert("RGBA"))
-    composed.convert("RGB").save(preview, "PNG")
+    footer_ov = _footer_overlay(lang)
+    ifr = work / "intro_footer.png"
+    footer_ov.save(ifr)
+
+    if char_mode == "talking":
+        hook_clip = character_video_path(scene_spec["hook"])
+        outro_clip = character_video_path(scene_spec["outro"])
+        log(f"character scene {scene}")
+        intro_wav = extract_audio_wav(hook_clip, work / "intro_vo.wav")
+        outro_wav = extract_audio_wav(outro_clip, work / "outro_vo.wav")
+        intro_vo_d = media_duration(intro_wav)
+        outro_vo_d = media_duration(outro_wav)
+        intro_d = clip_scene_duration(hook_clip)
+        outro_d = clip_scene_duration(outro_clip)
+        intro_lead = 0.0
+        outro_lead = 0.0
+        io = work / "intro_overlay.png"
+        oo, ost = work / "outro_overlay.png", work / "outro_static.png"
+        _talking_intro_overlay(intro, lang, theme=theme).save(io)
+        _talking_outro_cta_overlay(outro).save(oo)
+        _talking_outro_static(outro, lang).save(ost)
+        _video_character_segment(hook_clip, io, intro_d, intro_mp4, loop=False, static_png=ifr, animate=True)
+        _video_character_segment(outro_clip, oo, outro_d, outro_mp4, loop=False, static_png=ost, animate=True)
+        subprocess.run(
+            [ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error", "-ss", "1.0",
+             "-i", str(intro_mp4), "-frames:v", "1", str(preview)],
+            capture_output=True,
+        )
+        log("character mode talking: native Spanish Muse clips")
+    else:
+        intro_wav, intro_words, _ = synthesize_voice_words(intro["voice_text"], lang, sources, work, "intro_vo")
+        outro_wav, outro_words, _ = synthesize_voice_words(outro["voice_text"], lang, sources, work, "outro_vo")
+        intro_wav, _, intro_vo_d = fit_voice_to_window(intro_wav, intro_words, 1.6, 3.55, work, "intro", pad=INTRO_PAD_S)
+        outro_wav, _, outro_vo_d = fit_voice_to_window(
+            outro_wav, outro_words, 3.6, OUTRO_VOICE_MAX_S, work, "outro",
+            pad=OUTRO_PAD_S, max_tempo=OUTRO_MAX_TEMPO,
+        )
+        intro_vo_d = media_duration(intro_wav)
+        outro_vo_d = media_duration(outro_wav)
+        intro_d = fr30(scene_window(intro_vo_d, INTRO_LEAD_S, INTRO_PAD_S, min_d=3.0) + HOOK_PAUSE_S)
+        outro_d = scene_window(outro_vo_d, OUTRO_LEAD_S, OUTRO_PAD_S, min_d=4.2)
+        ip, io = work / "intro_plate.png", work / "intro_overlay.png"
+        op, oo, ost = work / "outro_plate.png", work / "outro_overlay.png", work / "outro_static.png"
+        _intro_hook_overlay(intro, theme=theme).save(io)
+        _outro_cta_overlay(outro).save(oo)
+        outro_static = _outro_static_overlay(outro, lang)
+        outro_static.alpha_composite(footer_ov)
+        outro_static.save(ost)
+        if char_mode == "animated":
+            hook_loop = character_video_path(LOOP_HOOK)
+            analytical_loop = character_video_path(LOOP_ANALYTICAL)
+            _video_character_segment(hook_loop, io, intro_d, intro_mp4, loop=True, static_png=ifr, animate=True)
+            _video_character_segment(analytical_loop, oo, outro_d, outro_mp4, loop=True, static_png=ost, animate=True)
+            subprocess.run(
+                [ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error", "-ss", "1.0",
+                 "-i", str(intro_mp4), "-frames:v", "1", str(preview)],
+                capture_output=True,
+            )
+            log("character mode animated: muted Muse loops")
+        else:
+            _character_plate(CHAR_DIR / theme["intro_pose"]).save(ip)
+            _character_plate(CHAR_DIR / "cta.png").save(op)
+            _character_segment(ip, io, intro_d, intro_mp4, zoom=0.06, static_png=ifr, animate=True)
+            _character_segment(op, oo, outro_d, outro_mp4, zoom=0.05, static_png=ost, animate=True)
+            composed = Image.open(ip).convert("RGBA")
+            composed.alpha_composite(Image.open(io).convert("RGBA"))
+            composed.alpha_composite(Image.open(ifr).convert("RGBA"))
+            composed.convert("RGB").save(preview, "PNG")
+            log("character mode png: v5 Pro still portraits")
 
     thumb_path = None
     if meta and meta.get("video_id"):
@@ -2663,22 +3583,32 @@ def render_short(
             body_mode = "branded"
 
     if body_mode != "clip":
-        body_wav, body_words, _ = synthesize_voice_words(script["voice"], lang, sources, work, "body_vo")
-        body_wav, body_words, _fitted = fit_voice_to_window(
-            body_wav, body_words, 19.2, 24.0, work, "body", pad=BODY_PAD_S,
-        )
-        body_audio_d = media_duration(body_wav)
-        body_d = scene_window(body_audio_d, BODY_LEAD_S, BODY_PAD_S, min_d=19.2)
-        if body_d < body_audio_d + 0.2:
-            body_d = fr30(body_audio_d + BODY_PAD_S + BODY_LEAD_S)
-        phrases = group_phrases(
-            [(s + BODY_LEAD_S, e + BODY_LEAD_S, w) for s, e, w in body_words],
-            max_words=4, max_chars=26,
-        )
-        ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d)
-        chart_info = render_chart_body(
-            lang, work, body_d, ass_path, body_wav, body_mp4, words=body_words, seed=seed, theme=theme,
-        )
+        if char_mode == "talking":
+            chart_info = render_talking_chart_body(
+                lang, work, script["voice"], sources, body_mp4, seed=seed, theme=theme, scene=scene,
+            )
+            body_d = float(chart_info.get("body_d") or media_duration(body_mp4))
+            body_wav = Path(chart_info["body_wav"])
+        else:
+            body_wav, body_words, _ = synthesize_voice_words(script["voice"], lang, sources, work, "body_vo")
+            body_wav, body_words, _fitted = fit_voice_to_window(
+                body_wav, body_words, 19.2, 24.0, work, "body", pad=BODY_PAD_S,
+            )
+            body_audio_d = media_duration(body_wav)
+            body_d = scene_window(body_audio_d, BODY_LEAD_S, BODY_PAD_S, min_d=19.2)
+            if body_d < body_audio_d + 0.2:
+                body_d = fr30(body_audio_d + BODY_PAD_S + BODY_LEAD_S)
+            phrases = group_phrases(
+                [(s + BODY_LEAD_S, e + BODY_LEAD_S, w) for s, e, w in body_words],
+                max_words=4, max_chars=26,
+            )
+            caption_y = SPLIT_KARAOKE_Y if split_screen_ready() else 1480
+            ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d, caption_y=caption_y)
+            mid_video = character_video_path(LOOP_ANALYTICAL) if char_mode == "animated" else None
+            chart_info = render_chart_body(
+                lang, work, body_d, ass_path, body_wav, body_mp4,
+                words=body_words, seed=seed, theme=theme, mid_video=mid_video,
+            )
 
     silent = work / "scenes_silent.mp4"
     concat_scenes(intro_mp4, body_mp4, outro_mp4, silent)
@@ -2691,13 +3621,26 @@ def render_short(
         riser=riser,
         bass_hit=bass_hit,
         stat_card_times=[start for start, _end, _idx in (chart_info.get("stat_cards") or [])],
+        intro_lead=intro_lead,
+        outro_lead=outro_lead,
     )
-    script_txt = "\n".join([
-        intro["voice_text"],
-        script["voice"],
-        outro["voice_text"],
-        footer_text(lang),
-    ])
+    if char_mode == "talking":
+        pre_voice, post_voice = split_body_voice(script["voice"], lang)
+        script_txt = "\n".join([
+            scene_spec["hook_voice"],
+            pre_voice,
+            scene_spec["risk_voice"],
+            post_voice,
+            scene_spec["outro_voice"],
+            footer_text(lang),
+        ])
+    else:
+        script_txt = "\n".join([
+            intro["voice_text"],
+            script["voice"],
+            outro["voice_text"],
+            footer_text(lang),
+        ])
     (work / "script.txt").write_text(script_txt + "\n", encoding="utf-8")
     return {
         "mode": body_mode if body_mode == "clip" else ("recap" if meta else "faceless"),
@@ -2716,8 +3659,15 @@ def render_short(
         "beat": Path(music).name,
         "cta": outro["cta"],
         "cta_index": outro.get("cta_index", 0),
-        "hook_pause_s": HOOK_PAUSE_S,
+        "hook_pause_s": HOOK_PAUSE_S if char_mode != "talking" else 0.0,
         "stat_cards": chart_info.get("stat_cards") or [],
+        "character_mode": char_mode,
+        "character_scene": scene or None,
+        "talking_character": char_mode == "talking",
+        "voice_windows": chart_info.get("voice_windows") or [],
+        "broll_cutaways": chart_info.get("broll_cutaways") or [],
+        "split_screen": bool(chart_info.get("split_screen")),
+        "hook_clip": (scene_spec or {}).get("hook") if scene_spec else None,
         **clip_info,
     }
 
@@ -2999,6 +3949,23 @@ def parse_args(argv=None):
     p.add_argument("--now", default="")
     p.add_argument("--beat", default="", help="Optional beat override: 1-4, beat_01, or a file path")
     p.add_argument("--theme", default="", choices=["", "gold", "emerald", "amber"])
+    p.add_argument(
+        "--no-talking-character",
+        action="store_true",
+        help="Fall back to v5 Pro PNG portraits and Edge-TTS intro/outro",
+    )
+    p.add_argument(
+        "--character-scene",
+        default="",
+        choices=["", "studio", "office", "levels"],
+        help="Optional talking-scene override: studio, office, or levels",
+    )
+    p.add_argument(
+        "--hook-variant",
+        default="",
+        choices=["", "studio", "office", "levels"],
+        help="Optional Spanish hook override; levels pairs the levels hook with the Night Office risk/outro",
+    )
     return p.parse_args(argv)
 
 
@@ -3047,6 +4014,9 @@ def main(argv=None) -> int:
             beat=args.beat or None,
             theme_name=args.theme or None,
             now=now,
+            talking_character=not args.no_talking_character,
+            character_scene=args.character_scene or None,
+            hook_variant=args.hook_variant or None,
         )
         meta.update(result)
         mode_used = meta.get("mode") or mode_used
