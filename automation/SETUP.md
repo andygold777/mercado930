@@ -14,7 +14,7 @@ El sitio (`site/`), la verificación de Google Search Console y el brief de Tele
 | Lun–Vie | **1:30 PM** | X · slot `midday` |
 | Lun–Vie | **6:30 PM** | X · slot `evening` |
 | Sábado | **11:00 AM** | X · slot `weekend` · Score Recap |
-| Lun / Mié / Vie | **11:00 AM** | Short vertical v5 Pro: intro de personaje, gráficas en movimiento (o clip), tarjetas de retención, corte de riesgo 1% y CTA |
+| Lun / Mié / Vie | **11:00 AM** | Short vertical: intro hablada Muse (ES), gráficas en movimiento (o clip), corte de riesgo 1% con el personaje hablando, tarjetas de retención y CTA. `--no-talking-character` vuelve al modo PNG/TTS v5 Pro |
 
 Los workflows disparan en UTC con pareja EDT/EST. El script solo publica cuando el reloj de `America/New_York` cae en la ventana. Así no se duplica el post al cambiar el horario de verano.
 
@@ -73,6 +73,7 @@ sudo apt-get install -y ffmpeg   # solo para Shorts
 python3 automation/x_autopost.py --dry-run --slot morning
 python3 automation/shorts_engine.py --mode auto --dry-run --lang es
 python3 -m automation.shorts_engine --lang es --dry-run
+python3 automation/shorts_engine.py --mode faceless --lang es --dry-run --no-talking-character
 python3 -m pytest automation/tests -q
 ```
 
@@ -85,7 +86,7 @@ python3 -m pytest automation/tests -q
 - PAMM = **Piloto automático** (~15% mensual aprox., siempre con aviso de riesgo)
 - Calculadora = **Escudo 1%**
 - Vector Games / Coach Zuri = **clase de hoy del Coach Zuri**
-- Voz de Shorts = **masculina** (`es-MX-JorgeNeural` +12% / `en-US-AndrewNeural` +8%)
+- Voz de Shorts = **masculina** (`es-MX-JorgeNeural` +12% / `en-US-AndrewNeural` +8%); en español el intro, el corte de riesgo y el outro usan los clips hablados Muse
 - Shorts en español = **100% español** (nunca se pega el título en inglés del video de YouTube)
 - Pie persistente = `Link en bio · No es asesoría financiera`
 

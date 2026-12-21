@@ -78,6 +78,12 @@ class SourcesTests(unittest.TestCase):
         for clip in clips:
             self.assertTrue(clip.exists())
             self.assertGreater(clip.stat().st_size, 1000)
+        video_dir = ROOT / "assets" / "character_video"
+        for name in se.TALK_ES_NAMES + se.LOOP_NAMES:
+            path = video_dir / name
+            self.assertTrue(path.exists(), path)
+            self.assertGreater(path.stat().st_size, 1000)
+        self.assertFalse((video_dir / "loop_confident.mp4").exists())
 
 
 class ScheduleTests(unittest.TestCase):
@@ -627,6 +633,103 @@ class V5ProTemplateTests(unittest.TestCase):
         self.assertEqual(args.beat, "3")
         self.assertEqual(args.theme, "emerald")
         self.assertEqual(se.HOOK_PAUSE_S, 0.18)
+        flagged = se.parse_args(["--dry-run", "--lang", "es", "--no-talking-character"])
+        self.assertTrue(flagged.no_talking_character)
+        defaulted = se.parse_args(["--dry-run", "--lang", "es"])
+        self.assertFalse(defaulted.no_talking_character)
+
+
+class TalkingCharacterTests(unittest.TestCase):
+    def test_muse_clips_are_vertical_30fps(self):
+        expected = {
+            "talk_hook_es.mp4": (6.03, True),
+            "talk_risk_es.mp4": (4.90, True),
+            "talk_outro_es.mp4": (7.30, True),
+            "loop_hook.mp4": (5.00, False),
+            "loop_analytical.mp4": (5.00, False),
+        }
+        for name, (duration, has_audio) in expected.items():
+            path = se.character_video_path(name)
+            info = se.ffprobe_info(path)
+            self.assertEqual(info["width"], 1080)
+            self.assertEqual(info["height"], 1920)
+            self.assertGreaterEqual(info["fps"], 29.0)
+            self.assertAlmostEqual(info["duration"], duration, delta=0.08)
+            self.assertEqual(info["codec"], "h264")
+            if has_audio:
+                self.assertEqual(info["audio_codec"], "aac")
+            else:
+                self.assertFalse(info["audio_codec"])
+
+    def test_character_mode_defaults_and_png_fallback(self):
+        self.assertEqual(se.resolve_character_mode("es"), "talking")
+        self.assertEqual(se.resolve_character_mode("en"), "animated")
+        self.assertEqual(se.resolve_character_mode("es", talking_character=False), "png")
+        self.assertEqual(se.resolve_character_mode("en", talking_character=False), "png")
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp)
+            self.assertEqual(se.resolve_character_mode("es", directory=empty), "png")
+            self.assertEqual(se.resolve_character_mode("en", directory=empty), "png")
+
+    def test_body_split_pauses_before_risk_sentence(self):
+        voice = se.body_script(None, "es")["voice"]
+        pre, post = se.split_body_voice(voice, "es")
+        self.assertIn("confirmación limpia", pre)
+        self.assertNotIn("arriesga como máximo", pre)
+        self.assertNotIn("regla de oro", pre)
+        self.assertIn("Ese mismo plan", post)
+        self.assertNotIn("arriesga como máximo", post)
+        packed = pre + " " + post
+        se.assert_no_english_leak(packed)
+        self.assertNotIn("gremio", packed.lower())
+
+    def test_talking_overlays_keep_footer_and_cta(self):
+        intro = se._talking_intro_overlay(se.intro_copy("es"), "es", theme=se.THEMES["gold"])
+        mid = se._talking_mid_overlay("es", theme=se.THEMES["emerald"])
+        outro = se.outro_copy("es", index=se.TALK_CTA_INDEX_ES)
+        static = se._talking_outro_static(outro, "es")
+        self.assertEqual(intro.size, (1080, 1920))
+        self.assertEqual(mid.size, (1080, 1920))
+        self.assertEqual(outro["cta"], "LINK EN BIO")
+        self.assertEqual(outro["subline"], ["guía gratis de apertura NY", "y herramientas"])
+        footer_band = static.crop((80, se.FOOTER_Y - 50, 1000, se.FOOTER_Y + 50))
+        self.assertGreater(footer_band.getextrema()[3][1], 0)
+        badge = se._top_ny_badge_overlay("es", theme=se.THEMES["amber"])
+        self.assertLess(badge.getbbox()[3], 220)
+        self.assertEqual(se.ny_badge_text("es"), "APERTURA NY · 9:30 AM")
+        self.assertEqual(se.mid_callout_copy("es"), ["MÁXIMO 1%", "DE RIESGO"])
+
+    def test_post_cut_karaoke_is_shifted_by_talk_duration(self):
+        pre_words = [(0.25, 0.55, "Antes"), (8.70, 9.00, "limpia.")]
+        post_words = [(0.10, 0.40, "Ese"), (6.50, 6.90, "disciplina.")]
+        risk_d = 4.90
+        pre_d = 9.55
+        ch_e = pre_d + risk_d
+        shifted_pre = [(s + se.BODY_LEAD_S, e + se.BODY_LEAD_S, w) for s, e, w in pre_words]
+        shifted_post = [(s + ch_e + se.POST_CUT_LEAD_S, e + ch_e + se.POST_CUT_LEAD_S, w) for s, e, w in post_words]
+        self.assertAlmostEqual(shifted_pre[0][0], 0.50, places=3)
+        self.assertAlmostEqual(shifted_post[0][0], ch_e + se.POST_CUT_LEAD_S + 0.10, places=3)
+        self.assertGreater(shifted_post[0][0], ch_e)
+        phrases = se.group_phrases(shifted_pre + shifted_post, max_words=4, max_chars=26)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = se.build_ass(Path(tmp) / "c.ass", phrases, se.FOOTER_ES, ch_e + 8.0)
+            se.hide_ass_windows(path, [(pre_d, ch_e)])
+            events = se.parse_ass_captions(path)
+            packed = " ".join(text for _, _, text in events).upper()
+            self.assertIn("ANTES", packed)
+            self.assertIn("DISCIPLINA", packed)
+            for start, end, text in events:
+                if "DISCIPLINA" in text.upper() or text.upper().startswith("ESE"):
+                    self.assertGreaterEqual(start, ch_e - 0.02)
+
+    def test_chart_cut_count_stays_near_band(self):
+        self.assertEqual(se.pick_chart_cut_count(9.6, 3), 3)
+        self.assertEqual(se.pick_chart_cut_count(7.2, 2), 2)
+        self.assertGreaterEqual(se.pick_chart_cut_count(12.4, 3), 3)
+        src = Path(se.__file__).read_text(encoding="utf-8")
+        self.assertIn("--no-talking-character", src)
+        self.assertIn("OUTRO_MAX_TEMPO = 1.0", src)
+        self.assertIn("sidechaincompress=threshold=0.05:ratio=2.2:attack=50:release=400:makeup=1", src)
 
 
 if __name__ == "__main__":
