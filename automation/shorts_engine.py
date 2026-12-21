@@ -12,6 +12,7 @@ Usage:
   python3 -m automation.shorts_engine --lang es --dry-run
   python3 automation/shorts_engine.py --mode auto --scheduled
   python3 automation/shorts_engine.py --lang es --dry-run --no-talking-character
+  python3 automation/shorts_engine.py --lang es --dry-run --character-scene office
 """
 from __future__ import annotations
 
@@ -74,14 +75,70 @@ BEAT_NAMES = tuple(f"beat_{i:02d}.mp3" for i in range(1, 5))
 TALK_HOOK_ES = "talk_hook_es.mp4"
 TALK_RISK_ES = "talk_risk_es.mp4"
 TALK_OUTRO_ES = "talk_outro_es.mp4"
+TALK_HOOK_OFFICE_ES = "talk_hook_office_es.mp4"
+TALK_RISK_OFFICE_ES = "talk_risk_office_es.mp4"
+TALK_OUTRO_OFFICE_ES = "talk_outro_office_es.mp4"
 LOOP_HOOK = "loop_hook.mp4"
 LOOP_ANALYTICAL = "loop_analytical.mp4"
 TALK_ES_NAMES = (TALK_HOOK_ES, TALK_RISK_ES, TALK_OUTRO_ES)
+TALK_OFFICE_ES_NAMES = (TALK_HOOK_OFFICE_ES, TALK_RISK_OFFICE_ES, TALK_OUTRO_OFFICE_ES)
 LOOP_NAMES = (LOOP_HOOK, LOOP_ANALYTICAL)
 BODY_RISK_SENTENCE_ES = "Y la regla de oro: arriesga como máximo el uno por ciento por operación."
 BODY_RISK_SENTENCE_EN = "And the golden rule: risk at most one percent per trade."
 TALK_CTA_INDEX_ES = 1
 POST_CUT_LEAD_S = 0.08
+CHARACTER_SCENES = ("studio", "office")
+TALKING_SCENES = {
+    "studio": {
+        "hook": TALK_HOOK_ES,
+        "risk": TALK_RISK_ES,
+        "outro": TALK_OUTRO_ES,
+        "hook_voice": "No operes la apertura de las nueve y media sin marcar esto primero.",
+        "risk_voice": "Máximo uno por ciento de riesgo. Sin excepciones.",
+        "outro_voice": "Disciplina primero. El dinero llega después. Entra al link en bio.",
+        "intro": {
+            "lines": [
+                [{"t": "NO OPERES"}],
+                [{"t": "LAS 9:30"}],
+                [{"t": "SIN MARCAR ESTO", "hl": True}],
+            ],
+            "voice_text": "No operes las nueve y treinta sin marcar esto.",
+            "font_size": 96,
+        },
+        "mid": ["MÁXIMO 1%", "DE RIESGO"],
+        "outro_copy": {
+            "catchphrase": ["Disciplina primero.", "El dinero llega después."],
+            "cta": "LINK EN BIO",
+            "subline": ["guía gratis de apertura NY", "y herramientas"],
+            "voice_text": "Disciplina primero. El dinero llega después. Entra al link en bio.",
+            "cta_index": 1,
+        },
+    },
+    "office": {
+        "hook": TALK_HOOK_OFFICE_ES,
+        "risk": TALK_RISK_OFFICE_ES,
+        "outro": TALK_OUTRO_OFFICE_ES,
+        "hook_voice": "El noventa por ciento quema su cuenta en los primeros quince minutos.",
+        "risk_voice": "Un buen trader protege su capital primero y busca ganancias después.",
+        "outro_voice": "Guarda este video y usa la calculadora gratis en el link en bio.",
+        "intro": {
+            "lines": [
+                [{"t": "EL 90% QUEMA SU CUENTA"}],
+                [{"t": "EN 15 MINUTOS", "hl": True}],
+            ],
+            "voice_text": "El noventa por ciento quema su cuenta en los primeros quince minutos.",
+            "font_size": 72,
+        },
+        "mid": ["PROTEGE TU CAPITAL", "PRIMERO"],
+        "outro_copy": {
+            "catchphrase": ["Guarda este video.", "Usa la calculadora gratis."],
+            "cta": "GUARDA ESTE VIDEO",
+            "subline": ["usa la calculadora gratis", "en el link en bio"],
+            "voice_text": "Guarda este video y usa la calculadora gratis en el link en bio.",
+            "cta_index": 2,
+        },
+    },
+}
 THEME_NAMES = ("gold", "emerald", "amber")
 CHART_FG_Y = 500
 ANIM_S = 0.20
@@ -371,9 +428,38 @@ def _clip_ready(path: Path, min_size: int = 1000) -> bool:
     return path.exists() and path.stat().st_size >= min_size
 
 
-def talking_clips_ready(directory: Path | None = None) -> bool:
+def talking_scene_ready(scene: str, directory: Path | None = None) -> bool:
+    spec = TALKING_SCENES.get(scene) or {}
     folder = Path(directory or CHAR_VIDEO_DIR)
-    return all(_clip_ready(folder / name) for name in TALK_ES_NAMES)
+    names = (spec.get("hook"), spec.get("risk"), spec.get("outro"))
+    return bool(spec) and all(_clip_ready(folder / name) for name in names if name)
+
+
+def available_talking_scenes(directory: Path | None = None) -> list[str]:
+    return [scene for scene in CHARACTER_SCENES if talking_scene_ready(scene, directory)]
+
+
+def talking_clips_ready(directory: Path | None = None) -> bool:
+    return bool(available_talking_scenes(directory))
+
+
+def resolve_character_scene(
+    seed: str | None = None,
+    override: str | None = None,
+    directory: Path | None = None,
+) -> str:
+    ready = available_talking_scenes(directory)
+    key = (override or "").strip().lower()
+    if key in ready:
+        return key
+    if not ready:
+        return "studio"
+    return ready[_seed_index(seed, len(ready), salt="character-scene")]
+
+
+def talking_scene_spec(scene: str | None = None) -> dict:
+    key = (scene or "studio").strip().lower()
+    return TALKING_SCENES.get(key) or TALKING_SCENES["studio"]
 
 
 def loop_clips_ready(directory: Path | None = None) -> bool:
@@ -718,10 +804,35 @@ def outro_copy(lang: str, seed: str | None = None, index: int | None = None) -> 
     }
 
 
-def mid_callout_copy(lang: str) -> list[str]:
+def mid_callout_copy(lang: str, scene: str | None = None) -> list[str]:
     if lang == "en":
         return ["MAX 1%", "RISK RULE"]
+    if scene:
+        return list(talking_scene_spec(scene)["mid"])
     return ["MÁXIMO 1%", "DE RIESGO"]
+
+
+def talking_intro_copy(scene: str, lang: str = "es") -> dict:
+    if lang != "es":
+        return intro_copy(lang)
+    spec = talking_scene_spec(scene)
+    intro = dict(spec["intro"])
+    intro["lines"] = [list(line) for line in spec["intro"]["lines"]]
+    return intro
+
+
+def talking_outro_copy(scene: str, lang: str = "es") -> dict:
+    if lang != "es":
+        return outro_copy(lang)
+    spec = talking_scene_spec(scene)["outro_copy"]
+    return {
+        "catchphrase": list(spec["catchphrase"]),
+        "cta": spec["cta"],
+        "subline": list(spec["subline"]),
+        "footer": FOOTER_ES,
+        "voice_text": spec["voice_text"],
+        "cta_index": spec.get("cta_index", 0),
+    }
 
 
 def stat_card_copy(lang: str) -> tuple[dict, ...]:
@@ -935,9 +1046,9 @@ def _talking_intro_overlay(intro: dict, lang: str, theme: dict | None = None) ->
     return ov
 
 
-def _talking_mid_overlay(lang: str, theme: dict | None = None) -> Image.Image:
+def _talking_mid_overlay(lang: str, theme: dict | None = None, scene: str | None = None) -> Image.Image:
     ov = _scrim_overlay(start_y=1040, strength=200)
-    ov.alpha_composite(_mid_overlay(lang, theme=theme))
+    ov.alpha_composite(_mid_overlay(lang, theme=theme, scene=scene))
     return ov
 
 
@@ -948,11 +1059,11 @@ def _talking_outro_static(outro: dict, lang: str) -> Image.Image:
     return ov
 
 
-def _mid_overlay(lang: str, theme: dict | None = None) -> Image.Image:
+def _mid_overlay(lang: str, theme: dict | None = None, scene: str | None = None) -> Image.Image:
     ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
     accent = _theme_or_default(theme)["accent"]
-    lines = mid_callout_copy(lang)
+    lines = mid_callout_copy(lang, scene=scene)
     size = 104
     lh = int(size * 1.28)
     y0 = 1330 - lh + 60
@@ -1203,6 +1314,10 @@ def onscreen_copy_for_lang(meta: dict | None, lang: str) -> str:
         outro["footer"],
         ny_badge_text(lang),
         " ".join(mid_callout_copy(lang)),
+        " ".join(mid_callout_copy(lang, scene="office")),
+        " ".join(run["t"] for line in talking_intro_copy("office")["lines"] for run in line),
+        talking_outro_copy("office")["cta"],
+        " ".join(talking_outro_copy("office")["subline"]),
         outro["voice_text"],
         footer_text(lang),
     ]
@@ -2606,16 +2721,18 @@ def render_talking_chart_body(
     out_mp4: Path,
     seed: str | None = None,
     theme: dict | None = None,
+    scene: str | None = None,
 ) -> dict:
     """Chart body with a native-audio talking risk cut and paused Edge-TTS."""
     theme = _theme_or_default(theme)
+    scene_spec = talking_scene_spec(scene)
     clips = broll_order(seed)
     pre_text, post_text = split_body_voice(script_voice, lang)
     if not pre_text or not post_text:
         raise RuntimeError("talking body split produced an empty pre/post narration")
     pre_wav, pre_words, _ = synthesize_voice_words(pre_text, lang, sources, work, "body_pre_vo")
     post_wav, post_words, _ = synthesize_voice_words(post_text, lang, sources, work, "body_post_vo")
-    risk_clip = character_video_path(TALK_RISK_ES)
+    risk_clip = character_video_path(scene_spec["risk"])
     risk_wav = extract_audio_wav(risk_clip, work / "talk_risk.wav")
     pre_audio = media_duration(pre_wav)
     post_audio = media_duration(post_wav)
@@ -2668,7 +2785,7 @@ def render_talking_chart_body(
         footer_png=footer_png, theme=theme, cards=post_cards,
     )
     overlay_png = work / "mid_overlay.png"
-    _talking_mid_overlay(lang, theme=theme).save(overlay_png)
+    _talking_mid_overlay(lang, theme=theme, scene=scene).save(overlay_png)
     mid_mp4 = work / "mid.mp4"
     _video_character_segment(
         risk_clip, overlay_png, risk_d, mid_mp4, loop=False, static_png=footer_png, animate=True,
@@ -2731,7 +2848,8 @@ def render_talking_chart_body(
         "body_wav": str(body_wav),
         "pre_voice": pre_text,
         "post_voice": post_text,
-        "risk_voice": "Máximo uno por ciento de riesgo. Sin excepciones.",
+        "risk_voice": scene_spec["risk_voice"],
+        "character_scene": scene or "studio",
         "pre_words": pre_shift,
         "post_words": post_shift,
         "voice_windows": [
@@ -2945,6 +3063,7 @@ def render_short(
     theme_name: str | None = None,
     now: dt.datetime | None = None,
     talking_character: bool = True,
+    character_scene: str | None = None,
 ) -> dict:
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
@@ -2952,9 +3071,11 @@ def render_short(
     theme = resolve_theme(theme_name, seed=seed)
     music, whoosh, pop, riser, bass_hit = ensure_audio_assets(work, seed=seed, beat=beat)
     script = body_script(meta, lang)
-    intro = intro_copy(lang, script.get("topic") or "")
     char_mode = resolve_character_mode(lang, talking_character=talking_character)
-    outro = outro_copy(lang, seed=seed, index=TALK_CTA_INDEX_ES if char_mode == "talking" else None)
+    scene = resolve_character_scene(seed=seed, override=character_scene) if char_mode == "talking" else ""
+    scene_spec = talking_scene_spec(scene) if scene else None
+    intro = talking_intro_copy(scene, lang) if char_mode == "talking" else intro_copy(lang, script.get("topic") or "")
+    outro = talking_outro_copy(scene, lang) if char_mode == "talking" else outro_copy(lang, seed=seed)
     if lang == "es":
         assert_no_english_leak(script["voice"])
         assert_no_english_leak(intro["voice_text"])
@@ -2965,6 +3086,10 @@ def render_short(
             pre_voice, post_voice = split_body_voice(script["voice"], lang)
             assert_no_english_leak(pre_voice)
             assert_no_english_leak(post_voice)
+            assert_no_english_leak(scene_spec["hook_voice"])
+            assert_no_english_leak(scene_spec["risk_voice"])
+            assert_no_english_leak(scene_spec["outro_voice"])
+            assert_no_english_leak(" ".join(scene_spec["mid"]))
 
     intro_lead = INTRO_LEAD_S
     outro_lead = OUTRO_LEAD_S
@@ -2975,8 +3100,9 @@ def render_short(
     footer_ov.save(ifr)
 
     if char_mode == "talking":
-        hook_clip = character_video_path(TALK_HOOK_ES)
-        outro_clip = character_video_path(TALK_OUTRO_ES)
+        hook_clip = character_video_path(scene_spec["hook"])
+        outro_clip = character_video_path(scene_spec["outro"])
+        log(f"character scene {scene}")
         intro_wav = extract_audio_wav(hook_clip, work / "intro_vo.wav")
         outro_wav = extract_audio_wav(outro_clip, work / "outro_vo.wav")
         intro_vo_d = media_duration(intro_wav)
@@ -3094,7 +3220,7 @@ def render_short(
     if body_mode != "clip":
         if char_mode == "talking":
             chart_info = render_talking_chart_body(
-                lang, work, script["voice"], sources, body_mp4, seed=seed, theme=theme,
+                lang, work, script["voice"], sources, body_mp4, seed=seed, theme=theme, scene=scene,
             )
             body_d = float(chart_info.get("body_d") or media_duration(body_mp4))
             body_wav = Path(chart_info["body_wav"])
@@ -3135,11 +3261,11 @@ def render_short(
     if char_mode == "talking":
         pre_voice, post_voice = split_body_voice(script["voice"], lang)
         script_txt = "\n".join([
-            "No operes la apertura de las nueve y media sin marcar esto primero.",
+            scene_spec["hook_voice"],
             pre_voice,
-            "Máximo uno por ciento de riesgo. Sin excepciones.",
+            scene_spec["risk_voice"],
             post_voice,
-            "Disciplina primero. El dinero llega después. Entra al link en bio.",
+            scene_spec["outro_voice"],
             footer_text(lang),
         ])
     else:
@@ -3170,6 +3296,7 @@ def render_short(
         "hook_pause_s": HOOK_PAUSE_S if char_mode != "talking" else 0.0,
         "stat_cards": chart_info.get("stat_cards") or [],
         "character_mode": char_mode,
+        "character_scene": scene or None,
         "talking_character": char_mode == "talking",
         "voice_windows": chart_info.get("voice_windows") or [],
         **clip_info,
@@ -3458,6 +3585,12 @@ def parse_args(argv=None):
         action="store_true",
         help="Fall back to v5 Pro PNG portraits and Edge-TTS intro/outro",
     )
+    p.add_argument(
+        "--character-scene",
+        default="",
+        choices=["", "studio", "office"],
+        help="Optional talking-scene override: studio or office",
+    )
     return p.parse_args(argv)
 
 
@@ -3507,6 +3640,7 @@ def main(argv=None) -> int:
             theme_name=args.theme or None,
             now=now,
             talking_character=not args.no_talking_character,
+            character_scene=args.character_scene or None,
         )
         meta.update(result)
         mode_used = meta.get("mode") or mode_used

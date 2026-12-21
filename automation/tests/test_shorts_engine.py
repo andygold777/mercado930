@@ -79,7 +79,7 @@ class SourcesTests(unittest.TestCase):
             self.assertTrue(clip.exists())
             self.assertGreater(clip.stat().st_size, 1000)
         video_dir = ROOT / "assets" / "character_video"
-        for name in se.TALK_ES_NAMES + se.LOOP_NAMES:
+        for name in se.TALK_ES_NAMES + se.TALK_OFFICE_ES_NAMES + se.LOOP_NAMES:
             path = video_dir / name
             self.assertTrue(path.exists(), path)
             self.assertGreater(path.stat().st_size, 1000)
@@ -645,6 +645,9 @@ class TalkingCharacterTests(unittest.TestCase):
             "talk_hook_es.mp4": (6.03, True),
             "talk_risk_es.mp4": (4.90, True),
             "talk_outro_es.mp4": (7.30, True),
+            "talk_hook_office_es.mp4": (6.44, True),
+            "talk_risk_office_es.mp4": (5.96, True),
+            "talk_outro_office_es.mp4": (6.44, True),
             "loop_hook.mp4": (5.00, False),
             "loop_analytical.mp4": (5.00, False),
         }
@@ -728,8 +731,55 @@ class TalkingCharacterTests(unittest.TestCase):
         self.assertGreaterEqual(se.pick_chart_cut_count(12.4, 3), 3)
         src = Path(se.__file__).read_text(encoding="utf-8")
         self.assertIn("--no-talking-character", src)
+        self.assertIn("--character-scene", src)
         self.assertIn("OUTRO_MAX_TEMPO = 1.0", src)
         self.assertIn("sidechaincompress=threshold=0.05:ratio=2.2:attack=50:release=400:makeup=1", src)
+
+    def test_studio_and_office_scenes_rotate_and_override(self):
+        a = se.resolve_character_scene(seed="2026-12-21:uoEznOQXQfI")
+        b = se.resolve_character_scene(seed="2026-12-21:uoEznOQXQfI")
+        self.assertEqual(a, b)
+        self.assertIn(a, se.CHARACTER_SCENES)
+        seen = {se.resolve_character_scene(seed=f"day-{i}") for i in range(24)}
+        self.assertEqual(seen, set(se.CHARACTER_SCENES))
+        self.assertEqual(se.resolve_character_scene(override="office"), "office")
+        self.assertEqual(se.resolve_character_scene(override="studio"), "studio")
+        args = se.parse_args(["--dry-run", "--lang", "es", "--character-scene", "office"])
+        self.assertEqual(args.character_scene, "office")
+        studio = se.talking_scene_spec("studio")
+        office = se.talking_scene_spec("office")
+        self.assertEqual(studio["hook"], "talk_hook_es.mp4")
+        self.assertEqual(office["risk"], "talk_risk_office_es.mp4")
+        self.assertTrue(se.talking_scene_ready("studio"))
+        self.assertTrue(se.talking_scene_ready("office"))
+
+    def test_office_overlays_match_spoken_scenario(self):
+        intro = se.talking_intro_copy("office")
+        blob = " ".join(run["t"] for line in intro["lines"] for run in line)
+        self.assertIn("EL 90% QUEMA SU CUENTA", blob)
+        self.assertIn("EN 15 MINUTOS", blob)
+        self.assertEqual(se.mid_callout_copy("es", scene="office"), ["PROTEGE TU CAPITAL", "PRIMERO"])
+        outro = se.talking_outro_copy("office")
+        self.assertEqual(outro["cta"], "GUARDA ESTE VIDEO")
+        self.assertEqual(outro["subline"], ["usa la calculadora gratis", "en el link en bio"])
+        packed = " ".join([
+            blob, intro["voice_text"], " ".join(se.mid_callout_copy("es", scene="office")),
+            outro["cta"], " ".join(outro["subline"]), outro["voice_text"],
+            se.talking_scene_spec("office")["hook_voice"],
+            se.talking_scene_spec("office")["risk_voice"],
+        ])
+        se.assert_no_english_leak(packed)
+        overlay = se._talking_intro_overlay(intro, "es", theme=se.THEMES["gold"])
+        mid = se._talking_mid_overlay("es", theme=se.THEMES["amber"], scene="office")
+        static = se._talking_outro_static(outro, "es")
+        self.assertEqual(overlay.size, (1080, 1920))
+        self.assertEqual(mid.size, (1080, 1920))
+        footer_band = static.crop((80, se.FOOTER_Y - 50, 1000, se.FOOTER_Y + 50))
+        self.assertGreater(footer_band.getextrema()[3][1], 0)
+        studio_intro = " ".join(run["t"] for line in se.talking_intro_copy("studio")["lines"] for run in line)
+        self.assertIn("NO OPERES", studio_intro)
+        self.assertIn("SIN MARCAR ESTO", studio_intro)
+        self.assertEqual(se.talking_outro_copy("studio")["cta"], "LINK EN BIO")
 
 
 if __name__ == "__main__":
