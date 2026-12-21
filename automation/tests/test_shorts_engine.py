@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the Coach Zuri v4 Pro branded Shorts engine."""
+"""Unit tests for the Coach Zuri v5 Pro branded Shorts engine."""
 from __future__ import annotations
 
 import array
@@ -347,13 +347,19 @@ class V4ProTemplateTests(unittest.TestCase):
 
     def test_pop_wav_is_generated(self):
         with tempfile.TemporaryDirectory() as tmp:
-            music, whoosh, pop = se.ensure_audio_assets(Path(tmp))
+            music, whoosh, pop, riser, bass_hit = se.ensure_audio_assets(Path(tmp), seed="2026-12-21")
             self.assertTrue(music.exists())
             self.assertTrue(whoosh.exists())
             self.assertTrue(pop.exists())
+            self.assertTrue(riser.exists())
+            self.assertTrue(bass_hit.exists())
             dur = se.wav_duration(pop)
             self.assertGreaterEqual(dur, 0.10)
             self.assertLessEqual(dur, 0.16)
+            self.assertGreaterEqual(se.wav_duration(riser), 0.40)
+            self.assertLessEqual(se.wav_duration(riser), 0.50)
+            self.assertGreaterEqual(se.wav_duration(bass_hit), 0.30)
+            self.assertLessEqual(se.wav_duration(bass_hit), 0.40)
 
     def test_v4_spanish_copy_is_pure_and_tension_driven(self):
         intro = se.intro_copy("es")
@@ -516,6 +522,111 @@ class V4QaRegressionTests(unittest.TestCase):
         self.assertGreater(diff, 0)
         self.assertNotEqual(a.tobytes(), plate.tobytes())
         self.assertNotEqual(a.tobytes(), b.tobytes())
+
+
+class V5ProTemplateTests(unittest.TestCase):
+    def test_cc0_beats_are_committed_and_documented(self):
+        audio = ROOT / "assets" / "audio"
+        credits = (audio / "CREDITS.md").read_text(encoding="utf-8")
+        self.assertIn("CC0", credits)
+        self.assertIn("Public Domain", credits)
+        for i, title in enumerate(("Chill Dark", "Hip Hop B Thick Beat", "Beat One", "Goodnightmare"), start=1):
+            path = audio / f"beat_{i:02d}.mp3"
+            self.assertTrue(path.exists(), path)
+            self.assertGreater(path.stat().st_size, 10000)
+            info = se.ffprobe_info(path)
+            self.assertAlmostEqual(info["duration"], 50.0, delta=0.08)
+            self.assertEqual(info["audio_codec"], "mp3")
+            self.assertIn(title, credits)
+            self.assertIn("archive.org/download/freepd", credits)
+        self.assertIn("Frank Nora", credits)
+        self.assertIn("Kevin MacLeod", credits)
+
+    def test_beat_and_theme_rotation_are_deterministic(self):
+        a = se.pick_background_beat("2026-12-21")
+        b = se.pick_background_beat("2026-12-21")
+        c = se.pick_background_beat("2026-12-22")
+        self.assertEqual(a, b)
+        self.assertTrue(a.name.startswith("beat_"))
+        names = {se.pick_background_beat(f"2026-12-{day:02d}").name for day in range(20, 28)}
+        self.assertGreaterEqual(len(names), 2)
+        self.assertEqual(se.pick_background_beat("x", override="2").name, "beat_02.mp3")
+        self.assertEqual(se.pick_background_beat("x", override="beat_04").name, "beat_04.mp3")
+        gold = se.resolve_theme(seed="2026-12-21")
+        self.assertEqual(gold["name"], se.resolve_theme(seed="2026-12-21")["name"])
+        self.assertEqual(se.resolve_theme("emerald")["intro_pose"], "analytical.png")
+        self.assertEqual(se.resolve_theme("amber")["intro_pose"], "confident.png")
+        self.assertEqual(se.resolve_theme("gold")["intro_pose"], "alert.png")
+        themes = {se.resolve_theme(seed=f"day-{i}")["name"] for i in range(12)}
+        self.assertEqual(themes, set(se.THEME_NAMES))
+        self.assertNotEqual(a.name, "")  # keep rotation live
+        self.assertTrue(c.exists())
+
+    def test_missing_beats_fall_back_to_synth(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "empty"
+            empty.mkdir()
+            self.assertEqual(se.list_background_beats(empty), [])
+            self.assertIsNone(se.pick_background_beat("2026-12-21", directory=empty))
+
+    def test_stat_cards_and_cta_rotation_stay_pure_spanish(self):
+        cards = se.stat_card_copy("es")
+        self.assertEqual(cards[0]["headline"], "VOLATILIDAD REAL")
+        self.assertEqual(cards[1]["kicker"], "SIN FOMO")
+        self.assertEqual(cards[2]["headline"], "DISCIPLINA DIARIA")
+        packed = " ".join(c["kicker"] + " " + c["headline"] for c in cards)
+        se.assert_no_english_leak(packed)
+        seen = {se.outro_copy("es", index=i)["cta"] for i in range(3)}
+        self.assertEqual(seen, {'COMENTA "SETUP"', "LINK EN BIO", "GUARDA ESTE VIDEO"})
+        for i in range(3):
+            outro = se.outro_copy("es", index=i)
+            se.assert_no_english_leak(outro["cta"] + " " + " ".join(outro["subline"]) + " " + outro["voice_text"])
+            self.assertEqual(se.OUTRO_MAX_TEMPO, 1.0)
+        self.assertEqual(se.outro_copy("en", index=1)["cta"], "LINK IN BIO")
+        self.assertEqual(se.stat_card_copy("en")[1]["headline"], "WAIT FOR CONFIRMATION")
+        a = se.pick_cta_index("2026-12-21", "es")
+        self.assertEqual(a, se.pick_cta_index("2026-12-21", "es"))
+
+    def test_stat_card_overlay_sits_in_safe_zone(self):
+        overlay = se._stat_card_overlay(se.stat_card_copy("es")[0], theme=se.THEMES["emerald"])
+        self.assertEqual(overlay.size, (1080, 1920))
+        bbox = overlay.getbbox()
+        self.assertIsNotNone(bbox)
+        self.assertGreaterEqual(bbox[1], 560)
+        self.assertLessEqual(bbox[3], 900)
+        self.assertLess(bbox[3], 1400)
+        badge = se._ny_badge_overlay("es", theme=se.THEMES["amber"])
+        badge_box = badge.getbbox()
+        self.assertLess(badge_box[3], bbox[1])
+
+    def test_chart_layout_uses_bright_eq_and_two_pixel_rim(self):
+        src = Path(se.__file__).read_text(encoding="utf-8")
+        self.assertIn("eq=gamma=1.5:contrast=1.12:saturation=1.35,unsharp=5:5:1.0", src)
+        self.assertIn("CHART_RIM_PX = 2", src)
+        self.assertIn("CHART_CROP_LEFT = 54", src)
+        self.assertIn("CHART_CROP_TOP = 36", src)
+        self.assertNotIn("[fgsrc]scale={VW}:{fg_h}:flags=lanczos,unsharp=5:5:0.8[fg]", src)
+        self.assertIn("HOOK_PAUSE_S = 0.18", src)
+        self.assertIn("sidechaincompress=threshold=0.05:ratio=2.2:attack=50:release=400:makeup=1", src)
+
+    def test_stat_card_windows_follow_chart_cuts(self):
+        pre = [3.4, 3.4, 3.4]
+        post = [3.5, 3.5]
+        windows = se.stat_card_windows(pre, 10.2, 13.1, post, 20.2)
+        self.assertEqual(len(windows), 3)
+        self.assertLess(windows[0][1], 10.2)
+        self.assertGreaterEqual(windows[0][1] - windows[0][0], 2.15)
+        self.assertLessEqual(windows[0][1] - windows[0][0], 2.65)
+        self.assertGreaterEqual(windows[2][0], 13.1)
+        self.assertEqual(windows[0][2], 0)
+        self.assertEqual(windows[1][2], 1)
+        self.assertEqual(windows[2][2], 2)
+
+    def test_cli_accepts_beat_and_theme_overrides(self):
+        args = se.parse_args(["--dry-run", "--lang", "es", "--beat", "3", "--theme", "emerald"])
+        self.assertEqual(args.beat, "3")
+        self.assertEqual(args.theme, "emerald")
+        self.assertEqual(se.HOOK_PAUSE_S, 0.18)
 
 
 if __name__ == "__main__":
