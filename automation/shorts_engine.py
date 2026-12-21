@@ -78,16 +78,23 @@ TALK_OUTRO_ES = "talk_outro_es.mp4"
 TALK_HOOK_OFFICE_ES = "talk_hook_office_es.mp4"
 TALK_RISK_OFFICE_ES = "talk_risk_office_es.mp4"
 TALK_OUTRO_OFFICE_ES = "talk_outro_office_es.mp4"
+TALK_HOOK_LEVELS_ES = "talk_hook_levels_es.mp4"
 LOOP_HOOK = "loop_hook.mp4"
 LOOP_ANALYTICAL = "loop_analytical.mp4"
+LOOP_OFFICE_FOCUS = "loop_office_focus.mp4"
+BROLL_DESK = "broll_desk.mp4"
+BROLL_WATCH = "broll_watch.mp4"
+BROLL_MANHATTAN = "broll_manhattan.mp4"
 TALK_ES_NAMES = (TALK_HOOK_ES, TALK_RISK_ES, TALK_OUTRO_ES)
 TALK_OFFICE_ES_NAMES = (TALK_HOOK_OFFICE_ES, TALK_RISK_OFFICE_ES, TALK_OUTRO_OFFICE_ES)
+TALK_LEVELS_ES_NAMES = (TALK_HOOK_LEVELS_ES, TALK_RISK_OFFICE_ES, TALK_OUTRO_OFFICE_ES)
 LOOP_NAMES = (LOOP_HOOK, LOOP_ANALYTICAL)
+BROLL_CUTAWAY_NAMES = (BROLL_DESK, BROLL_WATCH, BROLL_MANHATTAN)
 BODY_RISK_SENTENCE_ES = "Y la regla de oro: arriesga como máximo el uno por ciento por operación."
 BODY_RISK_SENTENCE_EN = "And the golden rule: risk at most one percent per trade."
 TALK_CTA_INDEX_ES = 1
 POST_CUT_LEAD_S = 0.08
-CHARACTER_SCENES = ("studio", "office")
+CHARACTER_SCENES = ("studio", "office", "levels")
 TALKING_SCENES = {
     "studio": {
         "hook": TALK_HOOK_ES,
@@ -107,9 +114,9 @@ TALKING_SCENES = {
         },
         "mid": ["MÁXIMO 1%", "DE RIESGO"],
         "outro_copy": {
-            "catchphrase": ["Disciplina primero.", "El dinero llega después."],
+            "catchphrase": [],
             "cta": "LINK EN BIO",
-            "subline": ["guía gratis de apertura NY", "y herramientas"],
+            "subline": ["En el link en bio"],
             "voice_text": "Disciplina primero. El dinero llega después. Entra al link en bio.",
             "cta_index": 1,
         },
@@ -131,9 +138,39 @@ TALKING_SCENES = {
         },
         "mid": ["PROTEGE TU CAPITAL", "PRIMERO"],
         "outro_copy": {
-            "catchphrase": ["Guarda este video.", "Usa la calculadora gratis."],
-            "cta": "GUARDA ESTE VIDEO",
-            "subline": ["usa la calculadora gratis", "en el link en bio"],
+            "catchphrase": [],
+            "cta": "USA LA CALCULADORA GRATIS",
+            "subline": ["En el link en bio"],
+            "voice_text": "Guarda este video y usa la calculadora gratis en el link en bio.",
+            "cta_index": 2,
+        },
+    },
+    "levels": {
+        "hook": TALK_HOOK_LEVELS_ES,
+        "risk": TALK_RISK_OFFICE_ES,
+        "outro": TALK_OUTRO_OFFICE_ES,
+        "hook_voice": (
+            "Antes de que abra Nueva York a las nueve y treinta, "
+            "marca estos niveles o el mercado te va a sacar."
+        ),
+        "risk_voice": "Un buen trader protege su capital primero y busca ganancias después.",
+        "outro_voice": "Guarda este video y usa la calculadora gratis en el link en bio.",
+        "intro": {
+            "lines": [
+                [{"t": "MARCA ESTOS NIVELES"}],
+                [{"t": "ANTES DE LAS 9:30", "hl": True}],
+            ],
+            "voice_text": (
+                "Antes de que abra Nueva York a las nueve y treinta, "
+                "marca estos niveles o el mercado te va a sacar."
+            ),
+            "font_size": 78,
+        },
+        "mid": ["PROTEGE TU CAPITAL", "PRIMERO"],
+        "outro_copy": {
+            "catchphrase": [],
+            "cta": "USA LA CALCULADORA GRATIS",
+            "subline": ["En el link en bio"],
             "voice_text": "Guarda este video y usa la calculadora gratis en el link en bio.",
             "cta_index": 2,
         },
@@ -162,6 +199,18 @@ STAT_CARD_Y = 668
 CHART_RIM_PX = 2
 CHART_CROP_LEFT = 54
 CHART_CROP_TOP = 36
+SPLIT_CHART_CROP_TOP = 52
+SPLIT_CHART_CROP_RIGHT = 56
+SPLIT_TOP_H = 920
+SPLIT_DIVIDER_H = 4
+SPLIT_BOTTOM_Y = 924
+SPLIT_BOTTOM_H = 996
+SPLIT_CHAR_CROP_Y = 48
+SPLIT_KARAOKE_Y = 1656
+BROLL_CUT_S = 2.70
+BROLL_PRE_START_S = 4.50
+BROLL_POST_START_S = 20.50
+TALK_CTA_Y = 1368
 VO_FADE_IN_S = 0.025
 VO_FADE_OUT_S = 0.035
 FOOTER_SIZE = 42
@@ -447,14 +496,63 @@ def resolve_character_scene(
     seed: str | None = None,
     override: str | None = None,
     directory: Path | None = None,
+    hook_variant: str | None = None,
 ) -> str:
     ready = available_talking_scenes(directory)
     key = (override or "").strip().lower()
     if key in ready:
         return key
+    hook = (hook_variant or "").strip().lower()
+    if hook in ready:
+        return hook
     if not ready:
         return "studio"
     return ready[_seed_index(seed, len(ready), salt="character-scene")]
+
+
+def split_screen_ready(directory: Path | None = None) -> bool:
+    return _clip_ready(character_video_path(LOOP_OFFICE_FOCUS, directory))
+
+
+def broll_cutaways_ready(directory: Path | None = None) -> bool:
+    folder = Path(directory or CHAR_VIDEO_DIR)
+    return all(_clip_ready(folder / name) for name in BROLL_CUTAWAY_NAMES)
+
+
+def pick_broll_cutaways(seed: str | None = None, directory: Path | None = None) -> list[Path]:
+    folder = Path(directory or CHAR_VIDEO_DIR)
+    names = [name for name in BROLL_CUTAWAY_NAMES if _clip_ready(folder / name)]
+    if len(names) < 2:
+        return [folder / name for name in names]
+    start = _seed_index(seed, len(names), salt="broll-cutaway")
+    chosen = [names[start], names[(start + 1) % len(names)]]
+    return [folder / name for name in chosen]
+
+
+def _clamp_cutaway(start: float, duration: float, lo: float, hi: float) -> tuple[float, float] | None:
+    lo = max(0.0, float(lo))
+    hi = max(lo, float(hi))
+    start = max(lo, float(start))
+    end = min(hi, start + float(duration))
+    if end - start < 2.50:
+        start = max(lo, end - 2.50)
+        end = min(hi, start + float(duration))
+    if end - start < 2.45:
+        return None
+    if end - start > 3.00:
+        end = start + 3.00
+    return fr30(start), fr30(min(end, hi))
+
+
+def broll_cutaway_windows(pre_d: float, char_end: float, body_d: float) -> list[tuple[float, float]]:
+    windows: list[tuple[float, float]] = []
+    pre = _clamp_cutaway(BROLL_PRE_START_S, BROLL_CUT_S, 0.35, float(pre_d) - 0.22)
+    post = _clamp_cutaway(BROLL_POST_START_S, BROLL_CUT_S, float(char_end) + 0.22, float(body_d) - 0.18)
+    if pre:
+        windows.append(pre)
+    if post:
+        windows.append(post)
+    return windows
 
 
 def talking_scene_spec(scene: str | None = None) -> dict:
@@ -1052,10 +1150,84 @@ def _talking_mid_overlay(lang: str, theme: dict | None = None, scene: str | None
     return ov
 
 
+def _talking_outro_cta_overlay(outro: dict) -> Image.Image:
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    cta = outro["cta"]
+    f = _fit_font(d, cta, 72, VW - 220, 0)
+    tw = _text_w(d, cta, f)
+    bb = d.textbbox((0, 0), cta, font=f)
+    th = bb[3] - bb[1]
+    pad_x, pad_y = 48, 28
+    yb = TALK_CTA_Y
+    x0 = (VW - tw) / 2 - pad_x
+    x1 = (VW + tw) / 2 + pad_x
+    y1 = yb + th + 2 * pad_y
+    d.rounded_rectangle([x0 + 8, yb + 10, x1 + 8, y1 + 10], radius=36, fill=(0, 0, 0, 150))
+    d.rounded_rectangle([x0, yb, x1, y1], radius=36, fill=YELLOW_RGB + (255,))
+    d.text((VW / 2, yb + pad_y - bb[1]), cta, font=f, fill=(10, 10, 10), anchor="ma")
+    return ov
+
+
 def _talking_outro_static(outro: dict, lang: str) -> Image.Image:
-    ov = _scrim_overlay(start_y=900, strength=220)
-    ov.alpha_composite(_outro_static_overlay(outro, lang))
+    ov = _scrim_overlay(start_y=1280, strength=210)
+    d = ImageDraw.Draw(ov)
+    sub = outro.get("subline") or ["En el link en bio"]
+    line = sub[0] if isinstance(sub, (list, tuple)) else str(sub)
+    _draw_centered_runs(d, [{"t": line}], TALK_CTA_Y + 148, 46, stroke=6)
     ov.alpha_composite(_footer_overlay(lang))
+    return ov
+
+
+def _split_ny_badge_overlay(lang: str, theme: dict | None = None) -> Image.Image:
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    theme = _theme_or_default(theme)
+    for y in range(0, 168):
+        alpha = int(150 * (1 - y / 168) ** 1.05)
+        d.line([(0, y), (VW, y)], fill=(0, 0, 0, alpha))
+    txt = ny_badge_text(lang)
+    f = _fit_font(d, txt, 42, VW - 180, 0)
+    bb = d.textbbox((0, 0), txt, font=f)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    px, py = 40, 18
+    bw, bh = tw + 2 * px, th + 2 * py
+    y0 = 36
+    y1 = y0 + bh
+    x0 = (VW - bw) / 2
+    x1 = (VW + bw) / 2
+    d.rounded_rectangle(
+        [x0, y0, x1, y1], radius=bh / 2, fill=(14, 14, 18, 235),
+        outline=theme["pill_outline"], width=4,
+    )
+    d.text((VW / 2, (y0 + y1) / 2), txt, font=f, fill=theme["accent"] + (255,), anchor="mm")
+    return ov
+
+
+def _split_stat_card_overlay(card: dict, theme: dict | None = None) -> Image.Image:
+    """Keep retention cards inside the top chart panel, above the character."""
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    theme = _theme_or_default(theme)
+    accent = theme["accent"]
+    kicker = str(card.get("kicker") or "")
+    headline = str(card.get("headline") or "")
+    kf = _fit_font(d, kicker, 30, VW - 280, 0)
+    hf = _fit_font(d, headline, 48, VW - 240, 4)
+    kw = _text_w(d, kicker, kf)
+    hw = _text_w(d, headline, hf, 4)
+    card_w = min(VW - 120, max(kw, hw) + 96)
+    card_h = 132
+    x0 = (VW - card_w) / 2
+    y0 = 700
+    x1 = x0 + card_w
+    y1 = y0 + card_h
+    d.rounded_rectangle([x0 + 6, y0 + 8, x1 + 6, y1 + 8], radius=26, fill=(0, 0, 0, 140))
+    d.rounded_rectangle([x0, y0, x1, y1], radius=26, fill=(8, 10, 14, 230), outline=accent + (255,), width=3)
+    d.rounded_rectangle([VW / 2 - 46, y0 + 14, VW / 2 + 46, y0 + 22], radius=4, fill=accent + (255,))
+    d.text((VW / 2, y0 + 44), kicker, font=kf, fill=accent + (255,), anchor="mm")
+    d.text((VW / 2, y0 + 92), headline, font=hf, fill=(255, 255, 255, 255), anchor="mm",
+           stroke_width=4, stroke_fill=(0, 0, 0, 255))
     return ov
 
 
@@ -1318,6 +1490,9 @@ def onscreen_copy_for_lang(meta: dict | None, lang: str) -> str:
         " ".join(run["t"] for line in talking_intro_copy("office")["lines"] for run in line),
         talking_outro_copy("office")["cta"],
         " ".join(talking_outro_copy("office")["subline"]),
+        " ".join(run["t"] for line in talking_intro_copy("levels")["lines"] for run in line),
+        talking_scene_spec("levels")["hook_voice"],
+        talking_outro_copy("levels")["cta"],
         outro["voice_text"],
         footer_text(lang),
     ]
@@ -2579,6 +2754,177 @@ def _layout_chart_clip(
     return out
 
 
+def _layout_split_chart_clip(
+    chart_mp4: Path,
+    badge_png: Path,
+    duration: float,
+    out: Path,
+    animate_badge: bool,
+    footer_png: Path | None = None,
+    theme: dict | None = None,
+    cards: list[tuple[Path, float, float]] | None = None,
+    focus_loop: Path | None = None,
+) -> Path:
+    info = ffprobe_info(chart_mp4)
+    src_w, src_h = info["width"] or 1080, info["height"] or 492
+    crop_l = min(CHART_CROP_LEFT, max(src_w - 2, 0))
+    crop_t = min(SPLIT_CHART_CROP_TOP, max(src_h - 2, 0))
+    crop_r = min(SPLIT_CHART_CROP_RIGHT, max(src_w - crop_l - 2, 0))
+    crop_w = max(2, src_w - crop_l - crop_r)
+    crop_h = max(2, src_h - crop_t)
+    theme = _theme_or_default(theme)
+    rim = theme["accent_hex"]
+    fade = f"format=rgba,fade=t=in:st=0:d={ANIM_S:.2f}:alpha=1" if animate_badge else "format=rgba"
+    slide = (
+        f"overlay=0:'if(lt(t,{ANIM_S:.2f}),-18*(1-t/{ANIM_S:.2f}),0)':format=auto"
+        if animate_badge else "overlay=0:0:format=auto"
+    )
+    crop = f"crop={crop_w}:{crop_h}:{crop_l}:{crop_t}"
+    focus = Path(focus_loop or character_video_path(LOOP_OFFICE_FOCUS))
+    lay = (
+        f"[0:v]{crop},scale={VW}:{SPLIT_TOP_H}:force_original_aspect_ratio=increase,"
+        f"crop={VW}:{SPLIT_TOP_H},eq=gamma=1.5:contrast=1.12:saturation=1.35,unsharp=5:5:1.0[top];"
+        f"[1:v]crop={VW}:{SPLIT_BOTTOM_H}:0:{SPLIT_CHAR_CROP_Y},scale={VW}:{SPLIT_BOTTOM_H}:flags=lanczos,setsar=1[bot];"
+        f"color=c=black:s={VW}x{VH}:d={duration:.3f}:r={FPS}[base];"
+        f"[base][top]overlay=0:0[layt];"
+        f"[layt][bot]overlay=0:{SPLIT_BOTTOM_Y}[layb];"
+        f"[layb]drawbox=x=0:y={SPLIT_TOP_H}:w={VW}:h={SPLIT_DIVIDER_H}:color={rim}@0.98:t=fill[lay0];"
+        f"[2:v]{fade}[bd];"
+        f"[lay0][bd]{slide}[lay1]"
+    )
+    inputs = [
+        "-i", str(chart_mp4),
+        "-stream_loop", "-1", "-i", str(focus),
+        "-loop", "1", "-framerate", str(FPS), "-i", str(badge_png),
+    ]
+    next_idx = 3
+    current = "lay1"
+    scrim_png = out.with_name(out.stem + "_scrim.png")
+    _scrim_overlay(start_y=1280, strength=210).save(scrim_png)
+    lay += f";[{next_idx}:v]format=rgba[sc];[{current}][sc]overlay=0:0:format=auto[lays]"
+    inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", str(scrim_png)])
+    current = "lays"
+    next_idx += 1
+    if footer_png:
+        lay += f";[{next_idx}:v]format=rgba[ft];[{current}][ft]overlay=0:0:format=auto[layf]"
+        inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", str(footer_png)])
+        current = "layf"
+        next_idx += 1
+    for i, (card_png, start, end) in enumerate(cards or []):
+        pop = STAT_CARD_POP_S
+        fade_out_at = max(start, end - 0.12)
+        lay += (
+            f";[{next_idx}:v]format=rgba,"
+            f"fade=t=in:st={start:.3f}:d={pop:.2f}:alpha=1,"
+            f"fade=t=out:st={fade_out_at:.3f}:d=0.12:alpha=1[cd{i}];"
+            f"[{current}][cd{i}]overlay=0:"
+            f"'if(lt(t,{start + pop:.3f}),18*(1-max(t-{start:.3f},0)/{pop:.2f}),0)':"
+            f"enable='between(t,{start:.3f},{end:.3f})':format=auto[lc{i}]"
+        )
+        inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", str(card_png)])
+        current = f"lc{i}"
+        next_idx += 1
+    lay += f";[{current}]fps={FPS},setsar=1,format=yuv420p[v]"
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        *inputs,
+        "-filter_complex", lay, "-map", "[v]", "-an",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-r", str(FPS),
+        "-pix_fmt", "yuv420p", "-t", f"{duration:.3f}", str(out),
+    ], timeout=180)
+    return out
+
+
+def _render_broll_cutaway(
+    src: Path,
+    duration: float,
+    out: Path,
+    footer_png: Path,
+) -> Path:
+    n = max(int(round(duration * FPS)), 1)
+    scrim_png = out.with_name(out.stem + "_scrim.png")
+    _scrim_overlay(start_y=1280, strength=214).save(scrim_png)
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        "-stream_loop", "-1", "-i", str(src),
+        "-loop", "1", "-framerate", str(FPS), "-i", str(scrim_png),
+        "-loop", "1", "-framerate", str(FPS), "-i", str(footer_png),
+        "-filter_complex",
+        f"[0:v]scale={VW}:{VH}:force_original_aspect_ratio=increase,crop={VW}:{VH},"
+        f"fps={FPS},setsar=1,format=yuv420p[base];"
+        f"[1:v]format=rgba[sc];[base][sc]overlay=0:0:format=auto[lays];"
+        f"[2:v]format=rgba[ft];[lays][ft]overlay=0:0:format=auto,fps={FPS},format=yuv420p[v]",
+        "-map", "[v]", "-an", "-frames:v", str(n),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-r", str(FPS),
+        "-pix_fmt", "yuv420p", str(out),
+    ], timeout=90)
+    return out
+
+
+def apply_broll_cutaways(
+    body_mp4: Path,
+    work: Path,
+    seed: str | None,
+    windows: list[tuple[float, float]],
+    footer_png: Path,
+    out: Path,
+) -> tuple[Path, list[dict]]:
+    if not windows or not broll_cutaways_ready():
+        return body_mp4, []
+    clips = pick_broll_cutaways(seed)
+    if len(clips) < len(windows):
+        return body_mp4, []
+    rendered = []
+    meta = []
+    for i, ((start, end), clip) in enumerate(zip(windows, clips)):
+        cut = work / f"broll_cut_{i}.mp4"
+        _render_broll_cutaway(clip, max(0.4, end - start), cut, footer_png)
+        rendered.append(cut)
+        meta.append({"clip": clip.name, "start": start, "end": end})
+    inputs = ["-i", str(body_mp4)]
+    fc = "[0:v]fps=30,setsar=1,format=yuv420p[base]"
+    current = "base"
+    for i, ((start, end), _clip) in enumerate(zip(windows, clips)):
+        inputs.extend(["-i", str(rendered[i])])
+        fc += (
+            f";[{i + 1}:v]fps={FPS},setsar=1,format=yuv420p,setpts=PTS-STARTPTS+{start:.3f}/TB[br{i}];"
+            f"[{current}][br{i}]overlay=0:0:enable='between(t,{start:.3f},{end:.3f})':eof_action=pass[ov{i}]"
+        )
+        current = f"ov{i}"
+    fc += f";[{current}]fps={FPS},format=yuv420p[v]"
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        *inputs, "-filter_complex", fc, "-map", "[v]", "-an",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-r", str(FPS),
+        "-pix_fmt", "yuv420p", str(out),
+    ], timeout=180)
+    return out, meta
+
+
+def layout_chart_segment(
+    chart_mp4: Path,
+    badge_png: Path,
+    duration: float,
+    out: Path,
+    animate_badge: bool,
+    footer_png: Path | None = None,
+    theme: dict | None = None,
+    cards: list[tuple[Path, float, float]] | None = None,
+    lang: str = "es",
+) -> Path:
+    if split_screen_ready():
+        split_badge = out.with_name(out.stem + "_badge.png")
+        _split_ny_badge_overlay(lang, theme=theme).save(split_badge)
+        return _layout_split_chart_clip(
+            chart_mp4, split_badge, duration, out, animate_badge,
+            footer_png=footer_png, theme=theme, cards=cards,
+        )
+    return _layout_chart_clip(
+        chart_mp4, badge_png, duration, out, animate_badge,
+        footer_png=footer_png, theme=theme, cards=cards,
+    )
+
+
 def _concat_videos(paths: list[Path], out: Path) -> Path:
     listing = out.with_suffix(".txt")
     listing.write_text("".join(f"file '{p.resolve()}'\n" for p in paths), encoding="utf-8")
@@ -2623,9 +2969,10 @@ def render_chart_body(
     _footer_overlay(lang).save(footer_png)
     card_copy = stat_card_copy(lang)
     card_pngs = []
+    card_fn = _split_stat_card_overlay if split_screen_ready() else _stat_card_overlay
     for i, card in enumerate(card_copy):
         path = work / f"stat_card_{i}.png"
-        _stat_card_overlay(card, theme=theme).save(path)
+        card_fn(card, theme=theme).save(path)
         card_pngs.append(path)
     windows = stat_card_windows(pre_durs, ch_s, ch_e, post_durs, duration)
     pre_cards = []
@@ -2641,13 +2988,13 @@ def render_chart_body(
     _concat_videos(zoomed[3:], post_silent)
     lay_pre = work / "lay_pre.mp4"
     lay_post = work / "lay_post.mp4"
-    _layout_chart_clip(
+    layout_chart_segment(
         pre_silent, badge_png, pre_total, lay_pre, animate_badge=True,
-        footer_png=footer_png, theme=theme, cards=pre_cards,
+        footer_png=footer_png, theme=theme, cards=pre_cards, lang=lang,
     )
-    _layout_chart_clip(
+    layout_chart_segment(
         post_silent, badge_png, post_total, lay_post, animate_badge=False,
-        footer_png=footer_png, theme=theme, cards=post_cards,
+        footer_png=footer_png, theme=theme, cards=post_cards, lang=lang,
     )
 
     overlay_png = work / "mid_overlay.png"
@@ -2679,6 +3026,10 @@ def render_chart_body(
         "-r", str(FPS), "-pix_fmt", "yuv420p", str(raw),
     ], timeout=180)
 
+    cut_windows = broll_cutaway_windows(pre_total, ch_e, duration)
+    raw, cutaway_meta = apply_broll_cutaways(
+        raw, work, seed, cut_windows, footer_png, work / "body_broll.mp4",
+    )
     hide_ass_windows(ass_path, [(ch_s, ch_e)])
     burn_ass = ass_without_footer(ass_path, work / "body_burn.ass")
     ass_esc = ffmpeg_escape(burn_ass)
@@ -2710,6 +3061,8 @@ def render_chart_body(
         "broll": [p.name for p in clips[:5]],
         "stat_cards": [(s, e, i) for s, e, i in windows],
         "theme": theme["name"],
+        "broll_cutaways": cutaway_meta,
+        "split_screen": split_screen_ready(),
     }
 
 
@@ -2758,9 +3111,10 @@ def render_talking_chart_body(
     _footer_overlay(lang).save(footer_png)
     card_copy = stat_card_copy(lang)
     card_pngs = []
+    card_fn = _split_stat_card_overlay if split_screen_ready() else _stat_card_overlay
     for i, card in enumerate(card_copy):
         path = work / f"stat_card_{i}.png"
-        _stat_card_overlay(card, theme=theme).save(path)
+        card_fn(card, theme=theme).save(path)
         card_pngs.append(path)
     windows = stat_card_windows(pre_durs, ch_s, ch_e, post_durs, body_d)
     pre_cards = []
@@ -2776,13 +3130,13 @@ def render_talking_chart_body(
     _concat_videos(zoomed[pre_n:], post_silent)
     lay_pre = work / "lay_pre.mp4"
     lay_post = work / "lay_post.mp4"
-    _layout_chart_clip(
+    layout_chart_segment(
         pre_silent, badge_png, pre_d, lay_pre, animate_badge=True,
-        footer_png=footer_png, theme=theme, cards=pre_cards,
+        footer_png=footer_png, theme=theme, cards=pre_cards, lang=lang,
     )
-    _layout_chart_clip(
+    layout_chart_segment(
         post_silent, badge_png, post_d, lay_post, animate_badge=False,
-        footer_png=footer_png, theme=theme, cards=post_cards,
+        footer_png=footer_png, theme=theme, cards=post_cards, lang=lang,
     )
     overlay_png = work / "mid_overlay.png"
     _talking_mid_overlay(lang, theme=theme, scene=scene).save(overlay_png)
@@ -2803,10 +3157,15 @@ def render_talking_chart_body(
         "-r", str(FPS), "-pix_fmt", "yuv420p", str(raw),
     ], timeout=180)
 
+    cut_windows = broll_cutaway_windows(pre_d, ch_e, body_d)
+    raw, cutaway_meta = apply_broll_cutaways(
+        raw, work, seed, cut_windows, footer_png, work / "body_broll.mp4",
+    )
     pre_shift = [(s + BODY_LEAD_S, e + BODY_LEAD_S, w) for s, e, w in pre_words]
     post_shift = [(s + ch_e + POST_CUT_LEAD_S, e + ch_e + POST_CUT_LEAD_S, w) for s, e, w in post_words]
     phrases = group_phrases(pre_shift + post_shift, max_words=4, max_chars=26)
-    ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d)
+    caption_y = SPLIT_KARAOKE_Y if split_screen_ready() else 1480
+    ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d, caption_y=caption_y)
     hide_ass_windows(ass_path, [(ch_s, ch_e)])
     burn_ass = ass_without_footer(ass_path, work / "body_burn.ass")
     body_wav = work / "body_talk_mix.wav"
@@ -2850,6 +3209,8 @@ def render_talking_chart_body(
         "post_voice": post_text,
         "risk_voice": scene_spec["risk_voice"],
         "character_scene": scene or "studio",
+        "broll_cutaways": cutaway_meta,
+        "split_screen": split_screen_ready(),
         "pre_words": pre_shift,
         "post_words": post_shift,
         "voice_windows": [
@@ -3064,6 +3425,7 @@ def render_short(
     now: dt.datetime | None = None,
     talking_character: bool = True,
     character_scene: str | None = None,
+    hook_variant: str | None = None,
 ) -> dict:
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
@@ -3072,7 +3434,10 @@ def render_short(
     music, whoosh, pop, riser, bass_hit = ensure_audio_assets(work, seed=seed, beat=beat)
     script = body_script(meta, lang)
     char_mode = resolve_character_mode(lang, talking_character=talking_character)
-    scene = resolve_character_scene(seed=seed, override=character_scene) if char_mode == "talking" else ""
+    scene = (
+        resolve_character_scene(seed=seed, override=character_scene, hook_variant=hook_variant)
+        if char_mode == "talking" else ""
+    )
     scene_spec = talking_scene_spec(scene) if scene else None
     intro = talking_intro_copy(scene, lang) if char_mode == "talking" else intro_copy(lang, script.get("topic") or "")
     outro = talking_outro_copy(scene, lang) if char_mode == "talking" else outro_copy(lang, seed=seed)
@@ -3114,7 +3479,7 @@ def render_short(
         io = work / "intro_overlay.png"
         oo, ost = work / "outro_overlay.png", work / "outro_static.png"
         _talking_intro_overlay(intro, lang, theme=theme).save(io)
-        _outro_cta_overlay(outro).save(oo)
+        _talking_outro_cta_overlay(outro).save(oo)
         _talking_outro_static(outro, lang).save(ost)
         _video_character_segment(hook_clip, io, intro_d, intro_mp4, loop=False, static_png=ifr, animate=True)
         _video_character_segment(outro_clip, oo, outro_d, outro_mp4, loop=False, static_png=ost, animate=True)
@@ -3237,7 +3602,8 @@ def render_short(
                 [(s + BODY_LEAD_S, e + BODY_LEAD_S, w) for s, e, w in body_words],
                 max_words=4, max_chars=26,
             )
-            ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d)
+            caption_y = SPLIT_KARAOKE_Y if split_screen_ready() else 1480
+            ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d, caption_y=caption_y)
             mid_video = character_video_path(LOOP_ANALYTICAL) if char_mode == "animated" else None
             chart_info = render_chart_body(
                 lang, work, body_d, ass_path, body_wav, body_mp4,
@@ -3299,6 +3665,9 @@ def render_short(
         "character_scene": scene or None,
         "talking_character": char_mode == "talking",
         "voice_windows": chart_info.get("voice_windows") or [],
+        "broll_cutaways": chart_info.get("broll_cutaways") or [],
+        "split_screen": bool(chart_info.get("split_screen")),
+        "hook_clip": (scene_spec or {}).get("hook") if scene_spec else None,
         **clip_info,
     }
 
@@ -3588,8 +3957,14 @@ def parse_args(argv=None):
     p.add_argument(
         "--character-scene",
         default="",
-        choices=["", "studio", "office"],
-        help="Optional talking-scene override: studio or office",
+        choices=["", "studio", "office", "levels"],
+        help="Optional talking-scene override: studio, office, or levels",
+    )
+    p.add_argument(
+        "--hook-variant",
+        default="",
+        choices=["", "studio", "office", "levels"],
+        help="Optional Spanish hook override; levels pairs the levels hook with the Night Office risk/outro",
     )
     return p.parse_args(argv)
 
@@ -3641,6 +4016,7 @@ def main(argv=None) -> int:
             now=now,
             talking_character=not args.no_talking_character,
             character_scene=args.character_scene or None,
+            hook_variant=args.hook_variant or None,
         )
         meta.update(result)
         mode_used = meta.get("mode") or mode_used

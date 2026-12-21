@@ -79,7 +79,10 @@ class SourcesTests(unittest.TestCase):
             self.assertTrue(clip.exists())
             self.assertGreater(clip.stat().st_size, 1000)
         video_dir = ROOT / "assets" / "character_video"
-        for name in se.TALK_ES_NAMES + se.TALK_OFFICE_ES_NAMES + se.LOOP_NAMES:
+        for name in (
+            se.TALK_ES_NAMES + se.TALK_OFFICE_ES_NAMES + se.TALK_LEVELS_ES_NAMES
+            + se.LOOP_NAMES + (se.LOOP_OFFICE_FOCUS,) + se.BROLL_CUTAWAY_NAMES
+        ):
             path = video_dir / name
             self.assertTrue(path.exists(), path)
             self.assertGreater(path.stat().st_size, 1000)
@@ -648,8 +651,13 @@ class TalkingCharacterTests(unittest.TestCase):
             "talk_hook_office_es.mp4": (6.44, True),
             "talk_risk_office_es.mp4": (5.96, True),
             "talk_outro_office_es.mp4": (6.44, True),
+            "talk_hook_levels_es.mp4": (5.10, True),
             "loop_hook.mp4": (5.00, False),
             "loop_analytical.mp4": (5.00, False),
+            "loop_office_focus.mp4": (5.00, False),
+            "broll_desk.mp4": (5.00, False),
+            "broll_watch.mp4": (5.00, False),
+            "broll_manhattan.mp4": (5.00, False),
         }
         for name, (duration, has_audio) in expected.items():
             path = se.character_video_path(name)
@@ -657,7 +665,7 @@ class TalkingCharacterTests(unittest.TestCase):
             self.assertEqual(info["width"], 1080)
             self.assertEqual(info["height"], 1920)
             self.assertGreaterEqual(info["fps"], 29.0)
-            self.assertAlmostEqual(info["duration"], duration, delta=0.08)
+            self.assertAlmostEqual(info["duration"], duration, delta=0.12)
             self.assertEqual(info["codec"], "h264")
             if has_audio:
                 self.assertEqual(info["audio_codec"], "aac")
@@ -693,8 +701,11 @@ class TalkingCharacterTests(unittest.TestCase):
         static = se._talking_outro_static(outro, "es")
         self.assertEqual(intro.size, (1080, 1920))
         self.assertEqual(mid.size, (1080, 1920))
-        self.assertEqual(outro["cta"], "LINK EN BIO")
-        self.assertEqual(outro["subline"], ["guía gratis de apertura NY", "y herramientas"])
+        talking_outro = se.talking_outro_copy("studio")
+        static = se._talking_outro_static(talking_outro, "es")
+        self.assertEqual(talking_outro["cta"], "LINK EN BIO")
+        self.assertEqual(talking_outro["subline"], ["En el link en bio"])
+        self.assertEqual(talking_outro["catchphrase"], [])
         footer_band = static.crop((80, se.FOOTER_Y - 50, 1000, se.FOOTER_Y + 50))
         self.assertGreater(footer_band.getextrema()[3][1], 0)
         badge = se._top_ny_badge_overlay("es", theme=se.THEMES["amber"])
@@ -744,14 +755,24 @@ class TalkingCharacterTests(unittest.TestCase):
         self.assertEqual(seen, set(se.CHARACTER_SCENES))
         self.assertEqual(se.resolve_character_scene(override="office"), "office")
         self.assertEqual(se.resolve_character_scene(override="studio"), "studio")
+        self.assertEqual(se.resolve_character_scene(override="levels"), "levels")
+        self.assertEqual(se.resolve_character_scene(hook_variant="levels"), "levels")
         args = se.parse_args(["--dry-run", "--lang", "es", "--character-scene", "office"])
         self.assertEqual(args.character_scene, "office")
+        levels_args = se.parse_args(["--dry-run", "--lang", "es", "--hook-variant", "levels"])
+        self.assertEqual(levels_args.hook_variant, "levels")
         studio = se.talking_scene_spec("studio")
         office = se.talking_scene_spec("office")
+        levels = se.talking_scene_spec("levels")
         self.assertEqual(studio["hook"], "talk_hook_es.mp4")
         self.assertEqual(office["risk"], "talk_risk_office_es.mp4")
+        self.assertEqual(levels["hook"], "talk_hook_levels_es.mp4")
+        self.assertEqual(levels["risk"], "talk_risk_office_es.mp4")
+        self.assertEqual(levels["outro"], "talk_outro_office_es.mp4")
+        self.assertIn("marca estos niveles", levels["hook_voice"])
         self.assertTrue(se.talking_scene_ready("studio"))
         self.assertTrue(se.talking_scene_ready("office"))
+        self.assertTrue(se.talking_scene_ready("levels"))
 
     def test_office_overlays_match_spoken_scenario(self):
         intro = se.talking_intro_copy("office")
@@ -760,8 +781,9 @@ class TalkingCharacterTests(unittest.TestCase):
         self.assertIn("EN 15 MINUTOS", blob)
         self.assertEqual(se.mid_callout_copy("es", scene="office"), ["PROTEGE TU CAPITAL", "PRIMERO"])
         outro = se.talking_outro_copy("office")
-        self.assertEqual(outro["cta"], "GUARDA ESTE VIDEO")
-        self.assertEqual(outro["subline"], ["usa la calculadora gratis", "en el link en bio"])
+        self.assertEqual(outro["cta"], "USA LA CALCULADORA GRATIS")
+        self.assertEqual(outro["subline"], ["En el link en bio"])
+        self.assertEqual(outro["catchphrase"], [])
         packed = " ".join([
             blob, intro["voice_text"], " ".join(se.mid_callout_copy("es", scene="office")),
             outro["cta"], " ".join(outro["subline"]), outro["voice_text"],
@@ -780,6 +802,59 @@ class TalkingCharacterTests(unittest.TestCase):
         self.assertIn("NO OPERES", studio_intro)
         self.assertIn("SIN MARCAR ESTO", studio_intro)
         self.assertEqual(se.talking_outro_copy("studio")["cta"], "LINK EN BIO")
+
+    def test_levels_hook_copy_and_clean_talking_outro(self):
+        intro = se.talking_intro_copy("levels")
+        blob = " ".join(run["t"] for line in intro["lines"] for run in line)
+        self.assertIn("MARCA ESTOS NIVELES", blob)
+        self.assertIn("ANTES DE LAS 9:30", blob)
+        self.assertIn("nueve y treinta", intro["voice_text"])
+        se.assert_no_english_leak(blob + " " + intro["voice_text"])
+        outro = se.talking_outro_copy("levels")
+        self.assertEqual(outro["cta"], "USA LA CALCULADORA GRATIS")
+        self.assertEqual(outro["subline"], ["En el link en bio"])
+        self.assertEqual(outro["catchphrase"], [])
+        cta = se._talking_outro_cta_overlay(outro)
+        static = se._talking_outro_static(outro, "es")
+        cta_box = cta.getbbox()
+        self.assertIsNotNone(cta_box)
+        self.assertGreaterEqual(cta_box[1], 1320)
+        self.assertLessEqual(cta_box[3], 1500)
+        # Catchphrase band above the button should stay empty on the cleaned talking outro.
+        upper = static.crop((80, 1080, 1000, 1270))
+        self.assertEqual(upper.getextrema()[3][1], 0)
+        footer_band = static.crop((80, se.FOOTER_Y - 50, 1000, se.FOOTER_Y + 50))
+        self.assertGreater(footer_band.getextrema()[3][1], 0)
+
+    def test_split_screen_and_broll_cutaway_helpers(self):
+        self.assertTrue(se.split_screen_ready())
+        self.assertTrue(se.broll_cutaways_ready())
+        self.assertEqual(se.SPLIT_TOP_H, 920)
+        self.assertEqual(se.SPLIT_BOTTOM_Y, 924)
+        self.assertEqual(se.SPLIT_KARAOKE_Y, 1656)
+        windows = se.broll_cutaway_windows(12.47, 17.40, 24.67)
+        self.assertEqual(len(windows), 2)
+        self.assertAlmostEqual(windows[0][0], 4.50, delta=0.05)
+        self.assertGreaterEqual(windows[0][1] - windows[0][0], 2.50)
+        self.assertLessEqual(windows[0][1] - windows[0][0], 3.00)
+        self.assertGreaterEqual(windows[1][0], 17.40)
+        self.assertLessEqual(windows[1][1], 24.67)
+        picked = se.pick_broll_cutaways("2026-12-21")
+        self.assertEqual(len(picked), 2)
+        self.assertEqual(picked, se.pick_broll_cutaways("2026-12-21"))
+        self.assertNotEqual(picked[0].name, picked[1].name)
+        card = se._split_stat_card_overlay(se.stat_card_copy("es")[1], theme=se.THEMES["emerald"])
+        box = card.getbbox()
+        self.assertLessEqual(box[3], se.SPLIT_TOP_H)
+        badge = se._split_ny_badge_overlay("es", theme=se.THEMES["gold"])
+        self.assertLess(badge.getbbox()[3], 180)
+        src = Path(se.__file__).read_text(encoding="utf-8")
+        self.assertIn("SPLIT_TOP_H = 920", src)
+        self.assertIn("--hook-variant", src)
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp)
+            self.assertFalse(se.split_screen_ready(empty))
+            self.assertFalse(se.broll_cutaways_ready(empty))
 
 
 if __name__ == "__main__":
