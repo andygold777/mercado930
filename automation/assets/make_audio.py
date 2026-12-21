@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Synthesize 100% original, copyright-free audio assets (no samples):
-  bg_beat.wav  - 60 s seamless-loop dark-cinematic minimal beat, 96 BPM, A minor, 48 kHz stereo
-  whoosh.wav   - 0.35 s soft filtered-noise swoosh, 48 kHz stereo
-  pop.wav      - 0.12 s crisp pitched wood/pop UI transient, 48 kHz stereo
+  bg_beat.wav   - 60 s seamless-loop dark-cinematic minimal beat, 96 BPM, A minor, 48 kHz stereo
+  whoosh.wav    - 0.35 s soft filtered-noise swoosh, 48 kHz stereo
+  pop.wav       - 0.12 s crisp pitched wood/pop UI transient, 48 kHz stereo
+  riser.wav     - 0.45 s subtle filtered-noise + sub swell, 48 kHz stereo
+  bass_hit.wav  - 0.35 s warm cinematic sub-impact, 48 kHz stereo
 Usage: python3 automation/assets/make_audio.py [--out-dir DIR]
 """
 import argparse
@@ -210,9 +212,87 @@ def pop():
     print("pop.wav", round(N / SR, 3), "s")
 
 
+def riser():
+    """~0.45 s subtle filtered-noise rise plus a warm sub swell."""
+    T = 0.45
+    N = int(round(T * SR))
+    t = np.arange(N) / SR
+    p = t / T
+    nz = rng.standard_normal(N)
+    # Rising band: keep the noise airy and quiet so it reads as tension, not a whoosh slap.
+    X = np.fft.rfft(nz)
+    f = np.fft.rfftfreq(N, 1 / SR)
+
+    def bp(fc, q=1.15):
+        g = 1 / np.sqrt(1 + q ** 2 * (f / fc - fc / np.maximum(f, 1e-6)) ** 2)
+        return np.fft.irfft(X * g, n=N)
+
+    centre = 380 * (1 - p) + 2400 * (p ** 1.35)
+    bands = [280, 560, 1100, 2200, 4200]
+    noise = np.zeros(N)
+    for fc in bands:
+        w = np.exp(-0.5 * (np.log2(np.maximum(centre, 1.0) / fc) / 0.72) ** 2)
+        noise += bp(fc) * w
+    noise = fft_filter(noise, lo=180, hi=7200)
+    noise /= max(np.max(np.abs(noise)), 1e-9)
+    noise_env = (p ** 1.55) * np.minimum(t / 0.04, 1.0)
+    noise_env *= np.exp(-np.maximum(t - 0.40, 0) / 0.025)
+    # Sub swell: slow sine climb 42 Hz -> 68 Hz under the noise.
+    sub_f = 42.0 + 26.0 * (p ** 1.2)
+    sub_ph = 2 * np.pi * np.cumsum(sub_f) / SR
+    sub = np.sin(sub_ph) * (p ** 1.35) * 0.72
+    sub += 0.18 * np.sin(2 * sub_ph) * (p ** 1.6)
+    out = 0.42 * noise * noise_env + sub
+    out *= np.minimum(t / 0.02, 1.0)
+    fade = int(0.018 * SR)
+    out[-fade:] *= np.linspace(1, 0, fade)
+    peak = np.max(np.abs(out))
+    if peak > 0:
+        out /= peak
+    d = int(0.005 * SR)
+    st = np.stack([out, 0.9 * np.roll(out, d) + 0.1 * out], 1)
+    st *= 10 ** (-10 / 20)
+    write_wav(os.path.join(OUT_DIR, "riser.wav"), st)
+    print("riser.wav", round(N / SR, 3), "s")
+
+
+def bass_hit():
+    """~0.35 s clean warm cinematic sub-impact for hook drops and stat cards."""
+    T = 0.35
+    N = int(round(T * SR))
+    t = np.arange(N) / SR
+    freq = 38.0 + 34.0 * np.exp(-t / 0.045)
+    phase = 2 * np.pi * np.cumsum(freq) / SR
+    body = np.sin(phase) * np.exp(-t / 0.13)
+    body += 0.22 * np.sin(2 * phase) * np.exp(-t / 0.07)
+    # Soft mid knock so the hit reads on phone speakers without becoming a click.
+    knock_f = 92.0 + 40.0 * np.exp(-t / 0.02)
+    knock = np.sin(2 * np.pi * np.cumsum(knock_f) / SR) * np.exp(-t / 0.045) * 0.28
+    click_n = int(0.008 * SR)
+    click = np.zeros(N)
+    click[:click_n] = rng.standard_normal(click_n) * np.exp(-np.arange(click_n) / SR / 0.0018)
+    click = fft_filter(click, lo=900, hi=4200)
+    click /= max(np.max(np.abs(click)), 1e-9)
+    out = body + knock + 0.08 * click
+    out *= np.minimum(t / 0.0025, 1.0)
+    out = fft_filter(out, lo=28, hi=2800)
+    peak = np.max(np.abs(out))
+    if peak > 0:
+        out /= peak
+    fade = int(0.02 * SR)
+    out[-fade:] *= np.linspace(1, 0, fade)
+    d = int(0.002 * SR)
+    st = np.stack([out, 0.94 * np.roll(out, d) + 0.06 * out], 1)
+    st *= 10 ** (-6 / 20)
+    write_wav(os.path.join(OUT_DIR, "bass_hit.wav"), st)
+    print("bass_hit.wav", round(N / SR, 3), "s")
+
+
 def main(argv=None):
     global OUT_DIR
-    parser = argparse.ArgumentParser(description="Synthesize bg_beat.wav, whoosh.wav, and pop.wav")
+    parser = argparse.ArgumentParser(
+        description="Synthesize bg_beat.wav, whoosh.wav, pop.wav, riser.wav, and bass_hit.wav"
+    )
     parser.add_argument("--out-dir", default=HERE, help="Directory for generated WAV files")
     args = parser.parse_args(argv)
     OUT_DIR = os.path.abspath(args.out_dir)
@@ -220,6 +300,8 @@ def main(argv=None):
     beat()
     whoosh()
     pop()
+    riser()
+    bass_hit()
 
 
 if __name__ == "__main__":

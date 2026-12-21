@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Coach Zuri v4 Pro branded Shorts engine for Mercado 930 / Vector Games.
+Coach Zuri v5 Pro branded Shorts engine for Mercado 930 / Vector Games.
 
 Every Short is a 3-scene 1080×1920 package:
   1. Character hook intro
@@ -66,7 +66,10 @@ CHAR_DIR = ASSETS_DIR / "character"
 BROLL_DIR = ASSETS_DIR / "broll"
 FONT_PATH = ASSETS_DIR / "fonts" / "ArchivoBlack-Regular.ttf"
 MAKE_AUDIO = ASSETS_DIR / "make_audio.py"
+AUDIO_DIR = ASSETS_DIR / "audio"
 BROLL_NAMES = tuple(f"chart_{i:02d}.mp4" for i in range(1, 7))
+BEAT_NAMES = tuple(f"beat_{i:02d}.mp3" for i in range(1, 5))
+THEME_NAMES = ("gold", "emerald", "amber")
 CHART_FG_Y = 500
 ANIM_S = 0.20
 CHAR_CUT_MIN = 2.6
@@ -82,6 +85,13 @@ OUTRO_LEAD_S = 0.12
 INTRO_PAD_S = 0.25
 BODY_PAD_S = 0.30
 OUTRO_PAD_S = 0.40
+HOOK_PAUSE_S = 0.18
+STAT_CARD_HOLD_S = 2.40
+STAT_CARD_POP_S = 0.20
+STAT_CARD_Y = 668
+CHART_RIM_PX = 2
+CHART_CROP_LEFT = 54
+CHART_CROP_TOP = 36
 VO_FADE_IN_S = 0.025
 VO_FADE_OUT_S = 0.035
 FOOTER_SIZE = 42
@@ -106,6 +116,95 @@ RATE_EN = "+8%"
 YTDLP_PLAYER_CLIENTS = "youtube:player_client=tv_embedded,android"
 YELLOW_RGB = (255, 214, 0)
 GOLD_BAR = "0xFFC83D"
+THEMES = {
+    "gold": {
+        "name": "gold",
+        "accent": (255, 214, 0),
+        "accent_hex": "0xFFC83D",
+        "pill_outline": (255, 200, 61, 255),
+        "intro_pose": "alert.png",
+    },
+    "emerald": {
+        "name": "emerald",
+        "accent": (46, 204, 143),
+        "accent_hex": "0x2ECC8F",
+        "pill_outline": (46, 204, 143, 255),
+        "intro_pose": "analytical.png",
+    },
+    "amber": {
+        "name": "amber",
+        "accent": (255, 176, 32),
+        "accent_hex": "0xFFB020",
+        "pill_outline": (255, 176, 32, 255),
+        "intro_pose": "confident.png",
+    },
+}
+CTA_VARIANTS = {
+    "es": (
+        {
+            "cta": 'COMENTA "SETUP"',
+            "subline": ["te paso la guía de las 9:30", "y las herramientas"],
+            "voice_text": (
+                "Disciplina primero. El dinero llega después. "
+                "Comenta SETUP y te paso la guía de las nueve y treinta y las herramientas."
+            ),
+        },
+        {
+            "cta": "LINK EN BIO",
+            "subline": ["guía gratis de apertura NY", "y herramientas"],
+            "voice_text": (
+                "Disciplina primero. El dinero llega después. "
+                "Entra al link en bio: guía gratis de apertura NY y herramientas."
+            ),
+        },
+        {
+            "cta": "GUARDA ESTE VIDEO",
+            "subline": ["y entra al link en bio", "para empezar hoy"],
+            "voice_text": (
+                "Disciplina primero. El dinero llega después. "
+                "Guarda este video y entra al link en bio para empezar hoy."
+            ),
+        },
+    ),
+    "en": (
+        {
+            "cta": 'COMMENT "SETUP"',
+            "subline": ["I'll send the 9:30 guide", "and the tools"],
+            "voice_text": (
+                "Discipline first. The money follows. "
+                "Comment SETUP and I will send the nine thirty guide and the tools."
+            ),
+        },
+        {
+            "cta": "LINK IN BIO",
+            "subline": ["free NY open guide", "and the tools"],
+            "voice_text": (
+                "Discipline first. The money follows. "
+                "Open the link in bio for the free NY open guide and the tools."
+            ),
+        },
+        {
+            "cta": "SAVE THIS VIDEO",
+            "subline": ["and open the link in bio", "to start today"],
+            "voice_text": (
+                "Discipline first. The money follows. "
+                "Save this video and open the link in bio to start today."
+            ),
+        },
+    ),
+}
+STAT_CARDS = {
+    "es": (
+        {"kicker": "9:30 AM NY", "headline": "VOLATILIDAD REAL"},
+        {"kicker": "SIN FOMO", "headline": "ESPERA CONFIRMACIÓN"},
+        {"kicker": "PLAN > EMOCIÓN", "headline": "DISCIPLINA DIARIA"},
+    ),
+    "en": (
+        {"kicker": "9:30 AM NY", "headline": "REAL VOLATILITY"},
+        {"kicker": "NO FOMO", "headline": "WAIT FOR CONFIRMATION"},
+        {"kicker": "PLAN > EMOTION", "headline": "DAILY DISCIPLINE"},
+    ),
+}
 BANNED_COPY_RE = re.compile(
     r"gremio|guild(?:\s*hall)?|quest(?:\s*log)?|\braid\b",
     re.IGNORECASE,
@@ -192,19 +291,21 @@ def ffprobe_info(path: Path) -> dict:
     video = next((s for s in streams if s.get("codec_type") == "video"), streams[0] if streams else {})
     audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
     fmt = payload.get("format") or {}
-    duration = video.get("duration") or fmt.get("duration") or 0
+    duration = video.get("duration") or audio.get("duration") or fmt.get("duration") or 0
     rate = video.get("avg_frame_rate") or video.get("r_frame_rate") or "0/1"
     fps = 0.0
     if isinstance(rate, str) and "/" in rate:
         num, den = rate.split("/", 1)
-        fps = float(num) / float(den or 1)
+        den_f = float(den or 0)
+        fps = float(num) / den_f if den_f else 0.0
     elif rate:
         fps = float(rate)
+    has_video = video.get("codec_type") == "video"
     return {
-        "width": int(video.get("width") or 0),
-        "height": int(video.get("height") or 0),
+        "width": int(video.get("width") or 0) if has_video else 0,
+        "height": int(video.get("height") or 0) if has_video else 0,
         "duration": float(duration or 0),
-        "codec": video.get("codec_name") or "",
+        "codec": (video.get("codec_name") or "") if has_video else "",
         "audio_codec": audio.get("codec_name") or "",
         "fps": fps,
     }
@@ -256,6 +357,75 @@ def list_broll_clips(directory: Path | None = None) -> list[Path]:
     if missing:
         raise RuntimeError(f"missing moving-chart B-roll: {', '.join(missing)}")
     return clips
+
+
+def daily_seed(meta: dict | None = None, now: dt.datetime | None = None) -> str:
+    stamp = (now or dt.datetime.now(ET_TZ)).strftime("%Y-%m-%d")
+    video_id = str((meta or {}).get("video_id") or "").strip()
+    return f"{stamp}:{video_id}" if video_id else stamp
+
+
+def _seed_index(seed: str | None, modulo: int, salt: str = "") -> int:
+    if seed is None:
+        seed = dt.datetime.now(ET_TZ).strftime("%Y-%m-%d")
+    digest = hashlib.sha256(f"{salt}:{seed}".encode("utf-8")).hexdigest()
+    return int(digest[:8], 16) % max(int(modulo), 1)
+
+
+def resolve_theme(name: str | None = None, seed: str | None = None) -> dict:
+    key = (name or "").strip().lower()
+    if key in THEMES:
+        return THEMES[key]
+    return THEMES[THEME_NAMES[_seed_index(seed, len(THEME_NAMES), "theme")]]
+
+
+def list_background_beats(directory: Path | None = None) -> list[Path]:
+    folder = Path(directory or AUDIO_DIR)
+    found = []
+    for name in BEAT_NAMES:
+        path = folder / name
+        if path.exists() and path.stat().st_size > 1000:
+            found.append(path)
+    return found
+
+
+def resolve_beat_override(override: str | None, directory: Path | None = None) -> Path | None:
+    raw = (override or "").strip()
+    if not raw:
+        return None
+    folder = Path(directory or AUDIO_DIR)
+    candidate = Path(raw)
+    if candidate.exists() and candidate.is_file():
+        return candidate
+    token = Path(raw).name.lower()
+    if token.endswith(".mp3"):
+        token = token[:-4]
+    if token.isdigit():
+        token = f"beat_{int(token):02d}"
+    elif not token.startswith("beat_"):
+        token = f"beat_{token}"
+    path = folder / f"{token}.mp3"
+    if path.exists() and path.stat().st_size > 1000:
+        return path
+    raise FileNotFoundError(f"background beat not found: {override}")
+
+
+def pick_background_beat(
+    seed: str | None = None,
+    override: str | None = None,
+    directory: Path | None = None,
+) -> Path | None:
+    if override:
+        return resolve_beat_override(override, directory)
+    beats = list_background_beats(directory)
+    if not beats:
+        return None
+    return beats[_seed_index(seed, len(beats), "beat")]
+
+
+def pick_cta_index(seed: str | None = None, lang: str = "es") -> int:
+    variants = CTA_VARIANTS["en" if lang == "en" else "es"]
+    return _seed_index(seed, len(variants), "cta")
 
 
 def broll_order(seed: str | None = None, directory: Path | None = None) -> list[Path]:
@@ -453,21 +623,27 @@ def intro_copy(lang: str, topic: str = "") -> dict:
     }
 
 
-def outro_copy(lang: str) -> dict:
+def outro_copy(lang: str, seed: str | None = None, index: int | None = None) -> dict:
+    variants = CTA_VARIANTS["en" if lang == "en" else "es"]
+    if index is None:
+        index = 0 if seed is None else pick_cta_index(seed, lang)
+    chosen = variants[int(index) % len(variants)]
     if lang == "en":
         return {
             "catchphrase": ["Discipline first.", "The money follows."],
-            "cta": 'COMMENT "SETUP"',
-            "subline": ["I'll send the 9:30 guide", "and the tools"],
+            "cta": chosen["cta"],
+            "subline": list(chosen["subline"]),
             "footer": FOOTER_EN,
-            "voice_text": "Discipline first. The money follows. Comment SETUP and I will send the nine thirty guide and the tools.",
+            "voice_text": chosen["voice_text"],
+            "cta_index": int(index) % len(variants),
         }
     return {
         "catchphrase": ["Disciplina primero.", "El dinero llega después."],
-        "cta": 'COMENTA "SETUP"',
-        "subline": ["te paso la guía de las 9:30", "y las herramientas"],
+        "cta": chosen["cta"],
+        "subline": list(chosen["subline"]),
         "footer": FOOTER_ES,
-        "voice_text": "Disciplina primero. El dinero llega después. Comenta SETUP y te paso la guía de las nueve y treinta y las herramientas.",
+        "voice_text": chosen["voice_text"],
+        "cta_index": int(index) % len(variants),
     }
 
 
@@ -477,15 +653,24 @@ def mid_callout_copy(lang: str) -> list[str]:
     return ["MÁXIMO 1%", "DE RIESGO"]
 
 
-def _intro_hook_overlay(intro: dict) -> Image.Image:
+def stat_card_copy(lang: str) -> tuple[dict, ...]:
+    return STAT_CARDS["en" if lang == "en" else "es"]
+
+
+def _theme_or_default(theme: dict | None) -> dict:
+    return theme or THEMES["gold"]
+
+
+def _intro_hook_overlay(intro: dict, theme: dict | None = None) -> Image.Image:
     ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
+    accent = _theme_or_default(theme)["accent"]
     lines = intro["lines"]
     size = int(intro.get("font_size", 92))
     lh = int(size * 1.28)
     block_h = lh * len(lines)
     y0 = 1330 - block_h / 2 + 60
-    d.rounded_rectangle([VW / 2 - 70, y0 - 50, VW / 2 + 70, y0 - 36], radius=7, fill=YELLOW_RGB + (255,))
+    d.rounded_rectangle([VW / 2 - 70, y0 - 50, VW / 2 + 70, y0 - 36], radius=7, fill=accent + (255,))
     for i, runs in enumerate(lines):
         _draw_centered_runs(d, runs, y0 + i * lh, size)
     return ov
@@ -498,8 +683,8 @@ def _footer_overlay(lang: str, y: int = FOOTER_Y, size: int = FOOTER_SIZE, fill=
     return ov
 
 
-def _intro_overlay(intro: dict, lang: str):
-    ov = _intro_hook_overlay(intro)
+def _intro_overlay(intro: dict, lang: str, theme: dict | None = None):
+    ov = _intro_hook_overlay(intro, theme=theme)
     ov.alpha_composite(_footer_overlay(lang))
     return ov
 
@@ -559,9 +744,10 @@ def _outro_overlay(outro: dict, lang: str):
     return ov
 
 
-def _ny_badge_overlay(lang: str, fg_y: int = CHART_FG_Y) -> Image.Image:
+def _ny_badge_overlay(lang: str, fg_y: int = CHART_FG_Y, theme: dict | None = None) -> Image.Image:
     ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
+    theme = _theme_or_default(theme)
     txt = ny_badge_text(lang)
     f = _fit_font(d, txt, 46, VW - 180, 0)
     bb = d.textbbox((0, 0), txt, font=f)
@@ -572,19 +758,82 @@ def _ny_badge_overlay(lang: str, fg_y: int = CHART_FG_Y) -> Image.Image:
     y0 = y1 - bh
     x0 = (VW - bw) / 2
     x1 = (VW + bw) / 2
-    d.rounded_rectangle([x0, y0, x1, y1], radius=bh / 2, fill=(14, 14, 18, 235), outline=(255, 200, 61, 255), width=4)
-    d.text((VW / 2, (y0 + y1) / 2), txt, font=f, fill=YELLOW_RGB + (255,), anchor="mm")
+    d.rounded_rectangle(
+        [x0, y0, x1, y1], radius=bh / 2, fill=(14, 14, 18, 235),
+        outline=theme["pill_outline"], width=4,
+    )
+    d.text((VW / 2, (y0 + y1) / 2), txt, font=f, fill=theme["accent"] + (255,), anchor="mm")
     return ov
 
 
-def _mid_overlay(lang: str) -> Image.Image:
+def _stat_card_overlay(card: dict, theme: dict | None = None) -> Image.Image:
+    """Upper-middle callout: below the NY pill, above karaoke and the footer."""
     ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
+    theme = _theme_or_default(theme)
+    accent = theme["accent"]
+    kicker = str(card.get("kicker") or "")
+    headline = str(card.get("headline") or "")
+    kf = _fit_font(d, kicker, 32, VW - 280, 0)
+    hf = _fit_font(d, headline, 54, VW - 240, 4)
+    kw = _text_w(d, kicker, kf)
+    hw = _text_w(d, headline, hf, 4)
+    card_w = min(VW - 120, max(kw, hw) + 96)
+    card_h = 148
+    x0 = (VW - card_w) / 2
+    y0 = STAT_CARD_Y
+    x1 = x0 + card_w
+    y1 = y0 + card_h
+    d.rounded_rectangle([x0 + 6, y0 + 8, x1 + 6, y1 + 8], radius=28, fill=(0, 0, 0, 140))
+    d.rounded_rectangle([x0, y0, x1, y1], radius=28, fill=(8, 10, 14, 230), outline=accent + (255,), width=3)
+    d.rounded_rectangle([VW / 2 - 46, y0 + 16, VW / 2 + 46, y0 + 24], radius=4, fill=accent + (255,))
+    d.text((VW / 2, y0 + 48), kicker, font=kf, fill=accent + (255,), anchor="mm")
+    d.text((VW / 2, y0 + 102), headline, font=hf, fill=(255, 255, 255, 255), anchor="mm",
+           stroke_width=4, stroke_fill=(0, 0, 0, 255))
+    return ov
+
+
+def stat_card_windows(
+    pre_durs: list[float],
+    char_start: float,
+    char_end: float,
+    post_durs: list[float],
+    body_d: float,
+) -> list[tuple[float, float, int]]:
+    """Return (start, end, card_index) timed to the first, second, and post-cut chart segments."""
+    hold = STAT_CARD_HOLD_S
+    windows: list[tuple[float, float, int]] = []
+    starts = []
+    if pre_durs:
+        starts.append((0.28, 0))
+    if len(pre_durs) >= 2:
+        starts.append((pre_durs[0] + 0.22, 1))
+    if post_durs:
+        starts.append((char_end + 0.22, 2))
+    for start, idx in starts:
+        start = max(0.12, float(start))
+        end = min(start + hold, body_d - 0.12)
+        if idx < 2:
+            end = min(end, char_start - 0.08)
+        else:
+            start = max(start, char_end + 0.12)
+            end = min(end, body_d - 0.10)
+        if end - start >= 2.15:
+            windows.append((fr30(start), fr30(end), idx))
+        elif end - start >= 1.6:
+            windows.append((fr30(start), fr30(end), idx))
+    return windows
+
+
+def _mid_overlay(lang: str, theme: dict | None = None) -> Image.Image:
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    accent = _theme_or_default(theme)["accent"]
     lines = mid_callout_copy(lang)
     size = 104
     lh = int(size * 1.28)
     y0 = 1330 - lh + 60
-    d.rounded_rectangle([VW / 2 - 70, y0 - 50, VW / 2 + 70, y0 - 36], radius=7, fill=YELLOW_RGB + (255,))
+    d.rounded_rectangle([VW / 2 - 70, y0 - 50, VW / 2 + 70, y0 - 36], radius=7, fill=accent + (255,))
     first = lines[0].split()
     if len(first) >= 2:
         runs = [{"t": first[0]}, {"t": " ".join(first[1:]), "hl": True}]
@@ -834,6 +1083,10 @@ def onscreen_copy_for_lang(meta: dict | None, lang: str) -> str:
         outro["voice_text"],
         footer_text(lang),
     ]
+    for variant in CTA_VARIANTS["en" if lang == "en" else "es"]:
+        parts.extend([variant["cta"], " ".join(variant["subline"]), variant["voice_text"]])
+    for card in stat_card_copy(lang):
+        parts.extend([card["kicker"], card["headline"]])
     for slide in slides:
         parts.extend([slide.get("kicker", ""), slide.get("title", ""), slide.get("body", ""), slide.get("caption", "")])
         parts.extend(slide.get("points") or [])
@@ -1362,25 +1615,39 @@ def synthesize_voice(text: str, lang: str, out_mp3: Path, sources: dict) -> Path
         return None
 
 
-def ensure_audio_assets(work: Path) -> tuple[Path, Path, Path]:
+def _sfx_ready(path: Path, min_size: int = 100) -> bool:
+    return path.exists() and path.stat().st_size > min_size
+
+
+def ensure_audio_assets(
+    work: Path,
+    seed: str | None = None,
+    beat: str | None = None,
+) -> tuple[Path, Path, Path, Path, Path]:
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
-    music = work / "bg_beat.wav"
+    synth = work / "bg_beat.wav"
     whoosh = work / "whoosh.wav"
     pop = work / "pop.wav"
-    ready = (
-        music.exists() and whoosh.exists() and pop.exists()
-        and music.stat().st_size > 1000 and whoosh.stat().st_size > 100 and pop.stat().st_size > 100
-    )
-    if ready:
-        return music, whoosh, pop
-    proc = subprocess.run(
-        [sys.executable, str(MAKE_AUDIO), "--out-dir", str(work)],
-        capture_output=True, text=True, timeout=120,
-    )
-    if proc.returncode != 0 or not music.exists() or not whoosh.exists() or not pop.exists():
-        raise RuntimeError(f"make_audio failed: {(proc.stderr or proc.stdout)[-400:]}")
-    return music, whoosh, pop
+    riser = work / "riser.wav"
+    bass_hit = work / "bass_hit.wav"
+    sfx_ready = all(_sfx_ready(p) for p in (whoosh, pop, riser, bass_hit))
+    if not sfx_ready or not _sfx_ready(synth, 1000):
+        proc = subprocess.run(
+            [sys.executable, str(MAKE_AUDIO), "--out-dir", str(work)],
+            capture_output=True, text=True, timeout=120,
+        )
+        if proc.returncode != 0 or not all(_sfx_ready(p) for p in (whoosh, pop, riser, bass_hit)):
+            raise RuntimeError(f"make_audio failed: {(proc.stderr or proc.stdout)[-400:]}")
+    music = pick_background_beat(seed=seed, override=beat)
+    if music is None:
+        if not _sfx_ready(synth, 1000):
+            raise RuntimeError("no CC0 background beat and synthesized fallback is missing")
+        log("CC0 beats missing; falling back to synthesized bg_beat.wav")
+        music = synth
+    else:
+        log(f"background beat {music.name}")
+    return music, whoosh, pop, riser, bass_hit
 
 
 def lufs(path: Path) -> float:
@@ -1907,24 +2174,32 @@ def _layout_chart_clip(
     out: Path,
     animate_badge: bool,
     footer_png: Path | None = None,
+    theme: dict | None = None,
+    cards: list[tuple[Path, float, float]] | None = None,
 ) -> Path:
     info = ffprobe_info(chart_mp4)
     src_w, src_h = info["width"] or 1080, info["height"] or 492
-    fg_h = int(round(VW * src_h / max(src_w, 1) / 2) * 2)
+    crop_l = min(CHART_CROP_LEFT, max(src_w - 2, 0))
+    crop_t = min(CHART_CROP_TOP, max(src_h - 2, 0))
+    crop_w = max(2, src_w - crop_l)
+    crop_h = max(2, src_h - crop_t)
+    fg_h = int(round(VW * crop_h / max(crop_w, 1) / 2) * 2)
     fg_y = CHART_FG_Y
+    theme = _theme_or_default(theme)
+    rim = theme["accent_hex"]
     fade = f"format=rgba,fade=t=in:st=0:d={ANIM_S:.2f}:alpha=1" if animate_badge else "format=rgba"
     slide = (
         f"overlay=0:'if(lt(t,{ANIM_S:.2f}),-18*(1-t/{ANIM_S:.2f}),0)':format=auto"
         if animate_badge else "overlay=0:0:format=auto"
     )
+    crop = f"crop={crop_w}:{crop_h}:{crop_l}:{crop_t}"
     lay = (
         f"[0:v]split=2[fgsrc][bgsrc];"
-        f"[bgsrc]scale={VW}:{VH}:force_original_aspect_ratio=increase,crop={VW}:{VH},boxblur=28:3,"
+        f"[bgsrc]{crop},scale={VW}:{VH}:force_original_aspect_ratio=increase,crop={VW}:{VH},boxblur=28:3,"
         f"eq=brightness=-0.10:saturation=1.15[bg];"
-        f"[fgsrc]scale={VW}:{fg_h}:flags=lanczos,unsharp=5:5:0.8[fg];"
+        f"[fgsrc]{crop},scale={VW}:{fg_h}:flags=lanczos,eq=gamma=1.5:contrast=1.12:saturation=1.35,unsharp=5:5:1.0[fg];"
         f"[bg][fg]overlay=0:{fg_y},"
-        f"drawbox=x=0:y={fg_y - 4}:w={VW}:h=4:color={GOLD_BAR}@0.9:t=fill,"
-        f"drawbox=x=0:y={fg_y + fg_h}:w={VW}:h=4:color={GOLD_BAR}@0.9:t=fill[lay0];"
+        f"drawbox=x=0:y={fg_y}:w={VW}:h={fg_h}:color={rim}@0.95:t={CHART_RIM_PX}[lay0];"
         f"[1:v]{fade}[bd];"
         f"[lay0][bd]{slide}[lay1]"
     )
@@ -1932,11 +2207,28 @@ def _layout_chart_clip(
         "-i", str(chart_mp4),
         "-loop", "1", "-framerate", str(FPS), "-i", str(badge_png),
     ]
+    next_idx = 2
+    current = "lay1"
     if footer_png:
-        lay += f";[2:v]format=rgba[ft];[lay1][ft]overlay=0:0:format=auto,fps={FPS},setsar=1,format=yuv420p[v]"
+        lay += f";[{next_idx}:v]format=rgba[ft];[{current}][ft]overlay=0:0:format=auto[layf]"
         inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", str(footer_png)])
-    else:
-        lay += f";[lay1]fps={FPS},setsar=1,format=yuv420p[v]"
+        current = "layf"
+        next_idx += 1
+    for i, (card_png, start, end) in enumerate(cards or []):
+        pop = STAT_CARD_POP_S
+        fade_out_at = max(start, end - 0.12)
+        lay += (
+            f";[{next_idx}:v]format=rgba,"
+            f"fade=t=in:st={start:.3f}:d={pop:.2f}:alpha=1,"
+            f"fade=t=out:st={fade_out_at:.3f}:d=0.12:alpha=1[cd{i}];"
+            f"[{current}][cd{i}]overlay=0:"
+            f"'if(lt(t,{start + pop:.3f}),{18 * (1 - 0)}*(1-max(t-{start:.3f},0)/{pop:.2f}),0)':"
+            f"enable='between(t,{start:.3f},{end:.3f})':format=auto[lc{i}]"
+        )
+        inputs.extend(["-loop", "1", "-framerate", str(FPS), "-i", str(card_png)])
+        current = f"lc{i}"
+        next_idx += 1
+    lay += f";[{current}]fps={FPS},setsar=1,format=yuv420p[v]"
     run([
         ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
         *inputs,
@@ -1967,8 +2259,10 @@ def render_chart_body(
     out_mp4: Path,
     words: list | None = None,
     seed: str | None = None,
+    theme: dict | None = None,
 ) -> dict:
     words = words or []
+    theme = _theme_or_default(theme)
     clips = broll_order(seed)
     ch_s, ch_e = find_risk_window(words, duration, lang)
     pre_total = ch_s
@@ -1984,21 +2278,41 @@ def render_chart_body(
         zoomed.append(cut)
     badge_png = work / "ny_badge.png"
     footer_png = work / "body_footer.png"
-    _ny_badge_overlay(lang).save(badge_png)
+    _ny_badge_overlay(lang, theme=theme).save(badge_png)
     _footer_overlay(lang).save(footer_png)
+    card_copy = stat_card_copy(lang)
+    card_pngs = []
+    for i, card in enumerate(card_copy):
+        path = work / f"stat_card_{i}.png"
+        _stat_card_overlay(card, theme=theme).save(path)
+        card_pngs.append(path)
+    windows = stat_card_windows(pre_durs, ch_s, ch_e, post_durs, duration)
+    pre_cards = []
+    post_cards = []
+    for start, end, idx in windows:
+        if idx < 2:
+            pre_cards.append((card_pngs[idx], start, end))
+        else:
+            post_cards.append((card_pngs[idx], max(0.0, start - ch_e), max(0.2, end - ch_e)))
     pre_silent = work / "charts_pre.mp4"
     post_silent = work / "charts_post.mp4"
     _concat_videos(zoomed[:3], pre_silent)
     _concat_videos(zoomed[3:], post_silent)
     lay_pre = work / "lay_pre.mp4"
     lay_post = work / "lay_post.mp4"
-    _layout_chart_clip(pre_silent, badge_png, pre_total, lay_pre, animate_badge=True, footer_png=footer_png)
-    _layout_chart_clip(post_silent, badge_png, post_total, lay_post, animate_badge=False, footer_png=footer_png)
+    _layout_chart_clip(
+        pre_silent, badge_png, pre_total, lay_pre, animate_badge=True,
+        footer_png=footer_png, theme=theme, cards=pre_cards,
+    )
+    _layout_chart_clip(
+        post_silent, badge_png, post_total, lay_post, animate_badge=False,
+        footer_png=footer_png, theme=theme, cards=post_cards,
+    )
 
     plate_png = work / "mid_plate.png"
     overlay_png = work / "mid_overlay.png"
     _character_plate(CHAR_DIR / "analytical.png").save(plate_png)
-    _mid_overlay(lang).save(overlay_png)
+    _mid_overlay(lang, theme=theme).save(overlay_png)
     mid_mp4 = work / "mid.mp4"
     _character_segment(
         plate_png, overlay_png, ch_e - ch_s, mid_mp4, zoom=0.06, static_png=footer_png, animate=True,
@@ -2046,6 +2360,8 @@ def render_chart_body(
         "char_end": ch_e,
         "cuts": pre_durs + post_durs,
         "broll": [p.name for p in clips[:5]],
+        "stat_cards": [(s, e, i) for s, e, i in windows],
+        "theme": theme["name"],
     }
 
 
@@ -2061,8 +2377,9 @@ def render_branded_body(
     out_mp4: Path,
     words: list | None = None,
     seed: str | None = None,
+    theme: dict | None = None,
 ) -> Path:
-    render_chart_body(lang, work, duration, ass_path, voice_wav, out_mp4, words=words, seed=seed)
+    render_chart_body(lang, work, duration, ass_path, voice_wav, out_mp4, words=words, seed=seed, theme=theme)
     return out_mp4
 
 
@@ -2095,6 +2412,9 @@ def mix_final_audio(
     pop: Path | None = None,
     char_start: float | None = None,
     char_end: float | None = None,
+    riser: Path | None = None,
+    bass_hit: Path | None = None,
+    stat_card_times: list[float] | None = None,
 ) -> Path:
     total = intro_d + body_d + outro_d
     lead = INTRO_LEAD_S
@@ -2108,18 +2428,32 @@ def mix_final_audio(
     if pop and Path(pop).exists():
         p_lufs = lufs(pop)
         pop_gain = ((v_lufs - 11.0) - p_lufs) if p_lufs > -60 else -8.0
+    riser_gain = -12.0
+    if riser and Path(riser).exists():
+        r_lufs = lufs(riser)
+        riser_gain = ((v_lufs - 16.0) - r_lufs) if r_lufs > -60 else -12.0
+    bass_gain = -10.0
+    if bass_hit and Path(bass_hit).exists():
+        b_lufs = lufs(bass_hit)
+        bass_gain = ((v_lufs - 13.0) - b_lufs) if b_lufs > -60 else -10.0
     fo = 1.5
     t_outro = intro_d + body_d
     tc1 = intro_d + (char_start if char_start is not None else body_d * 0.46)
     tc2 = intro_d + (char_end if char_end is not None else min(body_d - 0.4, (char_start or body_d * 0.46) + 2.8))
     ms = lambda s: int(round(max(0.0, s) * 1000))
     pop_times = [0.04, intro_d + 0.02, tc1, t_outro + 0.12]
+    for when in stat_card_times or []:
+        pop_times.append(intro_d + float(when))
     whoosh_times = [
         (max(intro_d - 0.15, 0.0), whoosh_gain),
         (max(tc1 - 0.15, 0.0), whoosh_soft),
         (max(tc2 - 0.15, 0.0), whoosh_soft),
         (max(t_outro - 0.10, 0.0), whoosh_gain),
     ]
+    riser_times = [max(tc1 - 0.45, 0.0), max(t_outro - 0.45, 0.0)]
+    bass_times = [max(intro_d - 0.02, 0.0)]
+    for when in stat_card_times or []:
+        bass_times.append(intro_d + float(when))
     intro_vo_d = media_duration(intro_wav)
     outro_vo_d = media_duration(outro_wav)
     af = (
@@ -2145,13 +2479,31 @@ def mix_final_audio(
         "-i", str(video), "-i", str(intro_wav), "-i", str(body_media), "-i", str(outro_wav),
         "-stream_loop", "-1", "-i", str(music), "-i", str(whoosh),
     ]
+    next_input = 6
     if pop and Path(pop).exists():
-        af += f"[6:a]aresample=48000,aformat=channel_layouts=stereo,asplit={len(pop_times)}"
+        af += f"[{next_input}:a]aresample=48000,aformat=channel_layouts=stereo,asplit={len(pop_times)}"
         af += "".join(f"[p{i}]" for i in range(len(pop_times))) + ";"
         for i, when in enumerate(pop_times):
             af += f"[p{i}]volume={pop_gain:.2f}dB,adelay={ms(when)}|{ms(when)}[pd{i}];"
             labels.append(f"[pd{i}]")
         inputs.extend(["-i", str(pop)])
+        next_input += 1
+    if riser and Path(riser).exists():
+        af += f"[{next_input}:a]aresample=48000,aformat=channel_layouts=stereo,asplit={len(riser_times)}"
+        af += "".join(f"[r{i}]" for i in range(len(riser_times))) + ";"
+        for i, when in enumerate(riser_times):
+            af += f"[r{i}]volume={riser_gain:.2f}dB,adelay={ms(when)}|{ms(when)}[rd{i}];"
+            labels.append(f"[rd{i}]")
+        inputs.extend(["-i", str(riser)])
+        next_input += 1
+    if bass_hit and Path(bass_hit).exists():
+        af += f"[{next_input}:a]aresample=48000,aformat=channel_layouts=stereo,asplit={len(bass_times)}"
+        af += "".join(f"[b{i}]" for i in range(len(bass_times))) + ";"
+        for i, when in enumerate(bass_times):
+            af += f"[b{i}]volume={bass_gain:.2f}dB,adelay={ms(when)}|{ms(when)}[bd{i}];"
+            labels.append(f"[bd{i}]")
+        inputs.extend(["-i", str(bass_hit)])
+        next_input += 1
     af += "".join(labels) + f"amix=inputs={len(labels)}:normalize=0:duration=longest,atrim=0:{total:.3f}[mix]"
     premix = video.parent / "premix.wav"
     run([
@@ -2205,17 +2557,24 @@ def render_short(
     meta: dict | None = None,
     mode: str = "auto",
     video_url: str = "",
+    beat: str | None = None,
+    theme_name: str | None = None,
+    now: dt.datetime | None = None,
 ) -> dict:
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
-    music, whoosh, pop = ensure_audio_assets(work)
+    seed = daily_seed(meta, now=now)
+    theme = resolve_theme(theme_name, seed=seed)
+    music, whoosh, pop, riser, bass_hit = ensure_audio_assets(work, seed=seed, beat=beat)
     script = body_script(meta, lang)
     intro = intro_copy(lang, script.get("topic") or "")
-    outro = outro_copy(lang)
+    outro = outro_copy(lang, seed=seed)
     if lang == "es":
         assert_no_english_leak(script["voice"])
         assert_no_english_leak(intro["voice_text"])
         assert_no_english_leak(outro["voice_text"])
+        for card in stat_card_copy(lang):
+            assert_no_english_leak(card["kicker"] + " " + card["headline"])
 
     intro_wav, intro_words, _ = synthesize_voice_words(intro["voice_text"], lang, sources, work, "intro_vo")
     outro_wav, outro_words, _ = synthesize_voice_words(outro["voice_text"], lang, sources, work, "outro_vo")
@@ -2226,14 +2585,14 @@ def render_short(
     )
     intro_vo_d = media_duration(intro_wav)
     outro_vo_d = media_duration(outro_wav)
-    intro_d = scene_window(intro_vo_d, INTRO_LEAD_S, INTRO_PAD_S, min_d=3.0)
+    intro_d = fr30(scene_window(intro_vo_d, INTRO_LEAD_S, INTRO_PAD_S, min_d=3.0) + HOOK_PAUSE_S)
     outro_d = scene_window(outro_vo_d, OUTRO_LEAD_S, OUTRO_PAD_S, min_d=4.2)
 
     ip, io, ifr = work / "intro_plate.png", work / "intro_overlay.png", work / "intro_footer.png"
     op, oo, ost = work / "outro_plate.png", work / "outro_overlay.png", work / "outro_static.png"
     footer_ov = _footer_overlay(lang)
-    _character_plate(CHAR_DIR / "alert.png").save(ip)
-    _intro_hook_overlay(intro).save(io)
+    _character_plate(CHAR_DIR / theme["intro_pose"]).save(ip)
+    _intro_hook_overlay(intro, theme=theme).save(io)
     footer_ov.save(ifr)
     _character_plate(CHAR_DIR / "cta.png").save(op)
     _outro_cta_overlay(outro).save(oo)
@@ -2317,9 +2676,8 @@ def render_short(
             max_words=4, max_chars=26,
         )
         ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d)
-        seed = dt.datetime.now(ET_TZ).strftime("%Y-%m-%d")
         chart_info = render_chart_body(
-            lang, work, body_d, ass_path, body_wav, body_mp4, words=body_words, seed=seed,
+            lang, work, body_d, ass_path, body_wav, body_mp4, words=body_words, seed=seed, theme=theme,
         )
 
     silent = work / "scenes_silent.mp4"
@@ -2330,6 +2688,9 @@ def render_short(
         pop=pop,
         char_start=chart_info.get("char_start"),
         char_end=chart_info.get("char_end"),
+        riser=riser,
+        bass_hit=bass_hit,
+        stat_card_times=[start for start, _end, _idx in (chart_info.get("stat_cards") or [])],
     )
     script_txt = "\n".join([
         intro["voice_text"],
@@ -2351,6 +2712,12 @@ def render_short(
         "body_audio_s": media_duration(body_wav) if "body_wav" in locals() else 0.0,
         "outro_audio_s": outro_vo_d,
         "outro_tempo": 1.0,
+        "theme": theme["name"],
+        "beat": Path(music).name,
+        "cta": outro["cta"],
+        "cta_index": outro.get("cta_index", 0),
+        "hook_pause_s": HOOK_PAUSE_S,
+        "stat_cards": chart_info.get("stat_cards") or [],
         **clip_info,
     }
 
@@ -2621,7 +2988,7 @@ def write_package(out_dir: Path, mp4: Path, caption: str, meta: dict) -> None:
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description="Coach Zuri v4 Pro branded Shorts engine")
+    p = argparse.ArgumentParser(description="Coach Zuri v5 Pro branded Shorts engine")
     p.add_argument("--mode", default="auto", choices=["auto", "clip", "faceless", "recap"])
     p.add_argument("--video-url", default="")
     p.add_argument("--lang", default="es", choices=["es", "en"])
@@ -2630,6 +2997,8 @@ def parse_args(argv=None):
     p.add_argument("--out-dir", default=str(OUT_DIR))
     p.add_argument("--sources", default=str(SOURCES_PATH))
     p.add_argument("--now", default="")
+    p.add_argument("--beat", default="", help="Optional beat override: 1-4, beat_01, or a file path")
+    p.add_argument("--theme", default="", choices=["", "gold", "emerald", "amber"])
     return p.parse_args(argv)
 
 
@@ -2675,6 +3044,9 @@ def main(argv=None) -> int:
             meta=video_meta,
             mode=args.mode,
             video_url=args.video_url,
+            beat=args.beat or None,
+            theme_name=args.theme or None,
+            now=now,
         )
         meta.update(result)
         mode_used = meta.get("mode") or mode_used
