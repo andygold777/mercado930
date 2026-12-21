@@ -81,6 +81,7 @@ class SourcesTests(unittest.TestCase):
         video_dir = ROOT / "assets" / "character_video"
         for name in (
             se.TALK_ES_NAMES + se.TALK_OFFICE_ES_NAMES + se.TALK_LEVELS_ES_NAMES
+            + se.TALK_ARROWS_ES_NAMES
             + se.LOOP_NAMES + (se.LOOP_OFFICE_FOCUS,) + se.BROLL_CUTAWAY_NAMES
         ):
             path = video_dir / name
@@ -652,6 +653,8 @@ class TalkingCharacterTests(unittest.TestCase):
             "talk_risk_office_es.mp4": (5.96, True),
             "talk_outro_office_es.mp4": (6.44, True),
             "talk_hook_levels_es.mp4": (5.10, True),
+            "talk_hook_arrows_es.mp4": (5.00, True),
+            "talk_outro_tools_es.mp4": (5.00, True),
             "loop_hook.mp4": (5.00, False),
             "loop_analytical.mp4": (5.00, False),
             "loop_office_focus.mp4": (5.00, False),
@@ -751,28 +754,41 @@ class TalkingCharacterTests(unittest.TestCase):
         b = se.resolve_character_scene(seed="2026-12-21:uoEznOQXQfI")
         self.assertEqual(a, b)
         self.assertIn(a, se.CHARACTER_SCENES)
-        seen = {se.resolve_character_scene(seed=f"day-{i}") for i in range(24)}
+        seen = {se.resolve_character_scene(seed=f"day-{i}") for i in range(48)}
         self.assertEqual(seen, set(se.CHARACTER_SCENES))
         self.assertEqual(se.resolve_character_scene(override="office"), "office")
         self.assertEqual(se.resolve_character_scene(override="studio"), "studio")
         self.assertEqual(se.resolve_character_scene(override="levels"), "levels")
+        self.assertEqual(se.resolve_character_scene(override="arrows"), "arrows")
         self.assertEqual(se.resolve_character_scene(hook_variant="levels"), "levels")
+        self.assertEqual(se.resolve_character_scene(hook_variant="arrows"), "arrows")
         args = se.parse_args(["--dry-run", "--lang", "es", "--character-scene", "office"])
         self.assertEqual(args.character_scene, "office")
         levels_args = se.parse_args(["--dry-run", "--lang", "es", "--hook-variant", "levels"])
         self.assertEqual(levels_args.hook_variant, "levels")
+        arrows_args = se.parse_args([
+            "--dry-run", "--lang", "es", "--character-scene", "arrows", "--hook-variant", "arrows",
+        ])
+        self.assertEqual(arrows_args.character_scene, "arrows")
+        self.assertEqual(arrows_args.hook_variant, "arrows")
         studio = se.talking_scene_spec("studio")
         office = se.talking_scene_spec("office")
         levels = se.talking_scene_spec("levels")
+        arrows = se.talking_scene_spec("arrows")
         self.assertEqual(studio["hook"], "talk_hook_es.mp4")
         self.assertEqual(office["risk"], "talk_risk_office_es.mp4")
         self.assertEqual(levels["hook"], "talk_hook_levels_es.mp4")
         self.assertEqual(levels["risk"], "talk_risk_office_es.mp4")
         self.assertEqual(levels["outro"], "talk_outro_office_es.mp4")
+        self.assertEqual(arrows["hook"], "talk_hook_arrows_es.mp4")
+        self.assertEqual(arrows["risk"], "talk_risk_office_es.mp4")
+        self.assertEqual(arrows["outro"], "talk_outro_tools_es.mp4")
         self.assertIn("marca estos niveles", levels["hook_voice"])
+        self.assertIn("cierre de la vela", arrows["hook_voice"])
         self.assertTrue(se.talking_scene_ready("studio"))
         self.assertTrue(se.talking_scene_ready("office"))
         self.assertTrue(se.talking_scene_ready("levels"))
+        self.assertTrue(se.talking_scene_ready("arrows"))
 
     def test_office_overlays_match_spoken_scenario(self):
         intro = se.talking_intro_copy("office")

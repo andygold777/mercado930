@@ -14,7 +14,7 @@ El sitio (`site/`), la verificación de Google Search Console y el brief de Tele
 | Lun–Vie | **1:30 PM** | X · slot `midday` |
 | Lun–Vie | **6:30 PM** | X · slot `evening` |
 | Sábado | **11:00 AM** | X · slot `weekend` · Score Recap |
-| Lun / Mié / Vie | **11:00 AM** | Short vertical: intro hablada Muse (ES, escenas `studio`/`office`), gráficas en movimiento (o clip), corte hablado de riesgo, tarjetas de retención y CTA. `--character-scene studio\|office` fuerza la escena; `--no-talking-character` vuelve al modo PNG/TTS v5 Pro |
+| Lun / Mié / Vie | **11:00 AM** | Short vertical: intro hablada Muse (ES, escenas `studio`/`office`/`levels`/`arrows`), gráficas clip-sync de Coach Zuri (o B-roll), corte hablado de riesgo, tarjetas de retención y CTA. `--character-scene studio\|office\|levels\|arrows` fuerza la escena; `--no-talking-character` vuelve al modo PNG/TTS v5 Pro |
 
 Los workflows disparan en UTC con pareja EDT/EST. El script solo publica cuando el reloj de `America/New_York` cae en la ventana. Así no se duplica el post al cambiar el horario de verano.
 
@@ -75,6 +75,7 @@ python3 automation/shorts_engine.py --mode auto --dry-run --lang es
 python3 -m automation.shorts_engine --lang es --dry-run
 python3 automation/shorts_engine.py --mode faceless --lang es --dry-run --no-talking-character
 python3 automation/shorts_engine.py --mode faceless --lang es --dry-run --character-scene office
+python3 automation/shorts_engine.py --lang es --dry-run --character-scene arrows --hook-variant arrows
 python3 -m pytest automation/tests -q
 ```
 
@@ -87,7 +88,8 @@ python3 -m pytest automation/tests -q
 - PAMM = **Piloto automático** (~15% mensual aprox., siempre con aviso de riesgo)
 - Calculadora = **Escudo 1%**
 - Vector Games / Coach Zuri = **clase de hoy del Coach Zuri**
-- Voz de Shorts = **masculina** (`es-MX-JorgeNeural` +12% / `en-US-AndrewNeural` +8%); en español el intro, el corte de riesgo y el outro usan los clips hablados Muse (`studio` o `office`, rotación diaria)
+- Voz de Shorts = **masculina** (`es-MX-JorgeNeural` +12% / `en-US-AndrewNeural` +8%); en español el intro, el corte de riesgo y el outro usan los clips hablados Muse (`studio`, `office`, `levels` o `arrows`, rotación diaria)
+- Clip-sync v8 = ventanas reales de 6–8 s del video de Coach Zuri, recortadas sin la UI inglesa de TradingView, con narración Vector Games alineada al tema detectado
 - Shorts en español = **100% español** (nunca se pega el título en inglés del video de YouTube)
 - Pie persistente = `Link en bio · No es asesoría financiera`
 
