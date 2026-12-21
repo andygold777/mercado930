@@ -4,7 +4,8 @@ Coach Zuri branded Shorts engine for Mercado 930 / Vector Games.
 
 Every Short is a 3-scene 1080×1920 package:
   1. Character hook intro (Spanish talking clip when Muse assets exist)
-  2. Main body (real clip when yt-dlp works, moving-chart B-roll otherwise)
+  2. Main body (clip-synced Coach Zuri chart windows when subtitles exist,
+     otherwise moving-chart B-roll; full source clip when --mode clip works)
   3. Character CTA outro (Spanish talking clip when Muse assets exist)
 
 Usage:
@@ -13,6 +14,7 @@ Usage:
   python3 automation/shorts_engine.py --mode auto --scheduled
   python3 automation/shorts_engine.py --lang es --dry-run --no-talking-character
   python3 automation/shorts_engine.py --lang es --dry-run --character-scene office
+  python3 automation/shorts_engine.py --lang es --dry-run --character-scene arrows --hook-variant arrows
 """
 from __future__ import annotations
 
@@ -56,6 +58,7 @@ from brand import (  # noqa: E402
     WHOP,
     YOUTUBE,
 )
+import clip_sync  # noqa: E402
 
 ET_TZ = ZoneInfo("America/New_York")
 VW, VH = 1080, 1920
@@ -79,6 +82,8 @@ TALK_HOOK_OFFICE_ES = "talk_hook_office_es.mp4"
 TALK_RISK_OFFICE_ES = "talk_risk_office_es.mp4"
 TALK_OUTRO_OFFICE_ES = "talk_outro_office_es.mp4"
 TALK_HOOK_LEVELS_ES = "talk_hook_levels_es.mp4"
+TALK_HOOK_ARROWS_ES = "talk_hook_arrows_es.mp4"
+TALK_OUTRO_TOOLS_ES = "talk_outro_tools_es.mp4"
 LOOP_HOOK = "loop_hook.mp4"
 LOOP_ANALYTICAL = "loop_analytical.mp4"
 LOOP_OFFICE_FOCUS = "loop_office_focus.mp4"
@@ -88,13 +93,15 @@ BROLL_MANHATTAN = "broll_manhattan.mp4"
 TALK_ES_NAMES = (TALK_HOOK_ES, TALK_RISK_ES, TALK_OUTRO_ES)
 TALK_OFFICE_ES_NAMES = (TALK_HOOK_OFFICE_ES, TALK_RISK_OFFICE_ES, TALK_OUTRO_OFFICE_ES)
 TALK_LEVELS_ES_NAMES = (TALK_HOOK_LEVELS_ES, TALK_RISK_OFFICE_ES, TALK_OUTRO_OFFICE_ES)
+TALK_ARROWS_ES_NAMES = (TALK_HOOK_ARROWS_ES, TALK_RISK_OFFICE_ES, TALK_OUTRO_TOOLS_ES)
 LOOP_NAMES = (LOOP_HOOK, LOOP_ANALYTICAL)
 BROLL_CUTAWAY_NAMES = (BROLL_DESK, BROLL_WATCH, BROLL_MANHATTAN)
+BURNED_IN_CAPTION_CLIPS = frozenset({TALK_HOOK_ARROWS_ES, TALK_OUTRO_TOOLS_ES})
 BODY_RISK_SENTENCE_ES = "Y la regla de oro: arriesga como máximo el uno por ciento por operación."
 BODY_RISK_SENTENCE_EN = "And the golden rule: risk at most one percent per trade."
 TALK_CTA_INDEX_ES = 1
 POST_CUT_LEAD_S = 0.08
-CHARACTER_SCENES = ("studio", "office", "levels")
+CHARACTER_SCENES = ("studio", "office", "levels", "arrows")
 TALKING_SCENES = {
     "studio": {
         "hook": TALK_HOOK_ES,
@@ -175,6 +182,44 @@ TALKING_SCENES = {
             "cta_index": 2,
         },
     },
+    "arrows": {
+        "hook": TALK_HOOK_ARROWS_ES,
+        "risk": TALK_RISK_OFFICE_ES,
+        "outro": TALK_OUTRO_TOOLS_ES,
+        "hook_voice": (
+            "Si no esperas el cierre de la vela, esa flecha te saca. "
+            "Así se leen los colores en Vector Games."
+        ),
+        "risk_voice": "Un buen trader protege su capital primero y busca ganancias después.",
+        "outro_voice": (
+            "Guarda este video y entra al link en bio para probar la calculadora gratis "
+            "y ver las herramientas que usamos cada mañana."
+        ),
+        "intro": {
+            "lines": [
+                [{"t": "ESPERA EL CIERRE"}],
+                [{"t": "DE LA VELA", "hl": True}],
+            ],
+            "voice_text": (
+                "Si no esperas el cierre de la vela, esa flecha te saca. "
+                "Así se leen los colores en Vector Games."
+            ),
+            "font_size": 78,
+        },
+        "mid": ["PROTEGE TU CAPITAL", "PRIMERO"],
+        "outro_copy": {
+            "catchphrase": [],
+            "cta": "USA LA CALCULADORA GRATIS",
+            "subline": ["En el link en bio"],
+            "voice_text": (
+                "Guarda este video y entra al link en bio para probar la calculadora gratis "
+                "y ver las herramientas que usamos cada mañana."
+            ),
+            "cta_index": 2,
+        },
+        "burned_in_hook": True,
+        "burned_in_outro": True,
+    },
 }
 THEME_NAMES = ("gold", "emerald", "amber")
 CHART_FG_Y = 500
@@ -215,6 +260,7 @@ VO_FADE_IN_S = 0.025
 VO_FADE_OUT_S = 0.035
 FOOTER_SIZE = 42
 FOOTER_Y = 1768
+FOOTER_TOP_Y = 86
 OUTRO_VOICE_MAX_S = 7.5
 OUTRO_MAX_TEMPO = 1.0
 MUSIC_BELOW_VOICE_DB = 20.5
@@ -558,6 +604,20 @@ def broll_cutaway_windows(pre_d: float, char_end: float, body_d: float) -> list[
 def talking_scene_spec(scene: str | None = None) -> dict:
     key = (scene or "studio").strip().lower()
     return TALKING_SCENES.get(key) or TALKING_SCENES["studio"]
+
+
+def clip_has_burned_in_captions(name: str | None) -> bool:
+    return Path(name or "").name in BURNED_IN_CAPTION_CLIPS
+
+
+def scene_has_burned_in_hook(scene: str | None) -> bool:
+    spec = talking_scene_spec(scene)
+    return bool(spec.get("burned_in_hook")) or clip_has_burned_in_captions(spec.get("hook"))
+
+
+def scene_has_burned_in_outro(scene: str | None) -> bool:
+    spec = talking_scene_spec(scene)
+    return bool(spec.get("burned_in_outro")) or clip_has_burned_in_captions(spec.get("outro"))
 
 
 def loop_clips_ready(directory: Path | None = None) -> bool:
@@ -1144,6 +1204,28 @@ def _talking_intro_overlay(intro: dict, lang: str, theme: dict | None = None) ->
     return ov
 
 
+def _burned_in_hook_overlay(lang: str, theme: dict | None = None) -> Image.Image:
+    """Keep only the NY pill. Burned-in Muse subtitles already carry the hook line."""
+    ov = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    for y in range(0, 168):
+        alpha = int(150 * (1 - y / 168) ** 1.05)
+        d.line([(0, y), (VW, y)], fill=(0, 0, 0, alpha))
+    ov.alpha_composite(_top_ny_badge_overlay(lang, theme=theme))
+    return ov
+
+
+def talking_intro_overlay_for_scene(
+    scene: str | None,
+    intro: dict,
+    lang: str,
+    theme: dict | None = None,
+) -> Image.Image:
+    if scene_has_burned_in_hook(scene):
+        return _burned_in_hook_overlay(lang, theme=theme)
+    return _talking_intro_overlay(intro, lang, theme=theme)
+
+
 def _talking_mid_overlay(lang: str, theme: dict | None = None, scene: str | None = None) -> Image.Image:
     ov = _scrim_overlay(start_y=1040, strength=200)
     ov.alpha_composite(_mid_overlay(lang, theme=theme, scene=scene))
@@ -1177,6 +1259,19 @@ def _talking_outro_static(outro: dict, lang: str) -> Image.Image:
     _draw_centered_runs(d, [{"t": line}], TALK_CTA_Y + 148, 46, stroke=6)
     ov.alpha_composite(_footer_overlay(lang))
     return ov
+
+
+def talking_outro_cta_for_scene(scene: str | None, outro: dict) -> Image.Image:
+    if scene_has_burned_in_outro(scene):
+        return Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
+    return _talking_outro_cta_overlay(outro)
+
+
+def talking_outro_static_for_scene(scene: str | None, outro: dict, lang: str) -> Image.Image:
+    if scene_has_burned_in_outro(scene):
+        # Burned-in tools-outro subtitles sit in the bottom band; keep the disclaimer up top.
+        return _footer_overlay(lang, y=FOOTER_TOP_Y)
+    return _talking_outro_static(outro, lang)
 
 
 def _split_ny_badge_overlay(lang: str, theme: dict | None = None) -> Image.Image:
@@ -1435,10 +1530,49 @@ def daily_voiceover_text(meta: dict, lang: str) -> str:
     )
 
 
-def body_script(meta: dict | None, lang: str) -> dict:
+def body_script(
+    meta: dict | None,
+    lang: str,
+    sync: dict | None = None,
+    scene: str | None = None,
+    seed: str | None = None,
+    fallback_vg: bool = False,
+) -> dict:
     meta = meta or {}
     beats = playbook_beats(lang)
     topic = localize_title(meta.get("title") or "", lang, meta) if meta else ""
+    synced = (sync or {}).get("script") if (sync or {}).get("enabled") else None
+    if synced and lang == "es" and synced.get("voice"):
+        voice = str(synced["voice"])
+        badge = str(synced.get("badge") or "CLASE DE HOY · COACH ZURI")
+        topic = str(synced.get("topic") or topic)
+        assert_no_english_leak(voice)
+        assert_no_english_leak(badge)
+        return {
+            "voice": voice,
+            "beats": beats,
+            "badge": badge,
+            "topic": topic,
+            "pre": synced.get("pre") or "",
+            "post": synced.get("post") or "",
+            "topics": list(synced.get("topics") or []),
+        }
+    if lang == "es" and (fallback_vg or (scene or "").strip().lower() == "arrows"):
+        taught = clip_sync.fallback_teaching_script(scene, seed, lang)
+        voice = str(taught["voice"])
+        badge = str(taught.get("badge") or "CLASE DE HOY · COACH ZURI")
+        topic = str(taught.get("topic") or topic)
+        assert_no_english_leak(voice)
+        assert_no_english_leak(badge)
+        return {
+            "voice": voice,
+            "beats": beats,
+            "badge": badge,
+            "topic": topic,
+            "pre": taught.get("pre") or "",
+            "post": taught.get("post") or "",
+            "topics": list(taught.get("topics") or []),
+        }
     if lang == "es":
         voice = (
             "Antes de que abra Nueva York, el Coach Zuri marca la liquidez y los niveles clave directo en la gráfica. "
@@ -1493,9 +1627,19 @@ def onscreen_copy_for_lang(meta: dict | None, lang: str) -> str:
         " ".join(run["t"] for line in talking_intro_copy("levels")["lines"] for run in line),
         talking_scene_spec("levels")["hook_voice"],
         talking_outro_copy("levels")["cta"],
+        " ".join(run["t"] for line in talking_intro_copy("arrows")["lines"] for run in line),
+        talking_scene_spec("arrows")["hook_voice"],
+        talking_scene_spec("arrows")["outro_voice"],
+        talking_outro_copy("arrows")["cta"],
         outro["voice_text"],
         footer_text(lang),
     ]
+    if lang == "es":
+        for topic in ("arrows_colors", "atm_open", "exits", "risk_slice", "markets"):
+            synced = clip_sync.synced_body_script([topic, topic], lang)
+            parts.extend([synced["voice"], synced["pre"], synced["post"]])
+            for card in clip_sync.stat_cards_for_topics([topic, topic], lang):
+                parts.extend([card["kicker"], card["headline"]])
     for variant in CTA_VARIANTS["en" if lang == "en" else "es"]:
         parts.extend([variant["cta"], " ".join(variant["subline"]), variant["voice_text"]])
     for card in stat_card_copy(lang):
@@ -1849,6 +1993,31 @@ def _norm_word(w: str) -> str:
     return "".join(c for c in w if c.isalnum())
 
 
+SPANISH_TTS_X_RE = re.compile(
+    r"(?<![A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])X(?![A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])"
+)
+
+
+def sanitize_spanish_tts(text: str) -> str:
+    """Speak standalone X as 'equis' so Edge TTS does not read it as a Roman numeral."""
+    return SPANISH_TTS_X_RE.sub("equis", text or "")
+
+
+def restore_spanish_x_captions(words: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
+    """Keep karaoke readable as X even after TTS spoke 'equis'."""
+    out = []
+    for start, end, word in words:
+        token = word or ""
+        core = re.sub(r"^[^\w]+|[^\w]+$", "", token)
+        if core.lower() == "equis":
+            lead = token[: len(token) - len(token.lstrip("¿¡\"'("))]
+            tail = token[len(token.rstrip(".,;:!?\"')")) :]
+            out.append((start, end, f"{lead}X{tail}"))
+        else:
+            out.append((start, end, word))
+    return out
+
+
 def restore_punct(text: str, words: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
     toks = text.split()
     out, j = [], 0
@@ -2003,11 +2172,14 @@ def tts_trimmed(text: str, voice: str, rate: str, mp3: Path, wav: Path, max_paus
 def synthesize_voice_words(text: str, lang: str, sources: dict, work: Path, tag: str) -> tuple[Path, list, str]:
     rate = voice_rate(lang)
     last_err = None
+    spoken = sanitize_spanish_tts(text) if lang == "es" else text
     for voice in voice_candidates(lang, sources):
         mp3 = work / f"{tag}.mp3"
         wav = work / f"{tag}.wav"
         try:
-            _, words = tts_trimmed(text, voice, rate, mp3, wav)
+            _, words = tts_trimmed(spoken, voice, rate, mp3, wav)
+            if lang == "es":
+                words = restore_spanish_x_captions(words)
             if wav.exists() and wav.stat().st_size > 1000:
                 log(f"voice {voice} {rate}")
                 return wav, words, voice
@@ -2936,6 +3108,22 @@ def _concat_videos(paths: list[Path], out: Path) -> Path:
     return out
 
 
+def _body_chart_sources(
+    seed: str | None = None,
+    chart_clips: list[Path] | None = None,
+) -> tuple[list[Path], bool]:
+    synced = [Path(p) for p in (chart_clips or []) if Path(p).exists()]
+    if len(synced) >= 2:
+        return synced[:2], True
+    return broll_order(seed), False
+
+
+def _chart_source_for_cut(clips: list[Path], index: int, pre_n: int, synced: bool) -> Path:
+    if synced and len(clips) >= 2:
+        return clips[0] if index < pre_n else clips[1]
+    return clips[index % len(clips)]
+
+
 def render_chart_body(
     lang: str,
     work: Path,
@@ -2947,10 +3135,12 @@ def render_chart_body(
     seed: str | None = None,
     theme: dict | None = None,
     mid_video: Path | None = None,
+    chart_clips: list[Path] | None = None,
+    cards_copy: tuple[dict, ...] | list[dict] | None = None,
 ) -> dict:
     words = words or []
     theme = _theme_or_default(theme)
-    clips = broll_order(seed)
+    clips, synced = _body_chart_sources(seed, chart_clips)
     ch_s, ch_e = find_risk_window(words, duration, lang)
     pre_total = ch_s
     post_total = max(0.4, duration - ch_e)
@@ -2958,8 +3148,9 @@ def render_chart_body(
     post_durs = split_cut_durations(post_total, 2)
     # Keep each chart cut inside the 3.0–3.8 s band when the body window allows it.
     zoomed = []
+    pre_n = len(pre_durs)
     for i, dur in enumerate(pre_durs + post_durs):
-        src = clips[i % len(clips)]
+        src = _chart_source_for_cut(clips, i, pre_n, synced)
         cut = work / f"chart_cut_{i:02d}.mp4"
         _render_chart_cut(src, dur, cut)
         zoomed.append(cut)
@@ -2967,7 +3158,7 @@ def render_chart_body(
     footer_png = work / "body_footer.png"
     _ny_badge_overlay(lang, theme=theme).save(badge_png)
     _footer_overlay(lang).save(footer_png)
-    card_copy = stat_card_copy(lang)
+    card_copy = tuple(cards_copy) if cards_copy else stat_card_copy(lang)
     card_pngs = []
     card_fn = _split_stat_card_overlay if split_screen_ready() else _stat_card_overlay
     for i, card in enumerate(card_copy):
@@ -3063,6 +3254,7 @@ def render_chart_body(
         "theme": theme["name"],
         "broll_cutaways": cutaway_meta,
         "split_screen": split_screen_ready(),
+        "clip_sync_charts": synced,
     }
 
 
@@ -3075,11 +3267,13 @@ def render_talking_chart_body(
     seed: str | None = None,
     theme: dict | None = None,
     scene: str | None = None,
+    chart_clips: list[Path] | None = None,
+    cards_copy: tuple[dict, ...] | list[dict] | None = None,
 ) -> dict:
     """Chart body with a native-audio talking risk cut and paused Edge-TTS."""
     theme = _theme_or_default(theme)
     scene_spec = talking_scene_spec(scene)
-    clips = broll_order(seed)
+    clips, synced = _body_chart_sources(seed, chart_clips)
     pre_text, post_text = split_body_voice(script_voice, lang)
     if not pre_text or not post_text:
         raise RuntimeError("talking body split produced an empty pre/post narration")
@@ -3101,7 +3295,7 @@ def render_talking_chart_body(
     post_durs = split_cut_durations(post_d, post_n)
     zoomed = []
     for i, dur in enumerate(pre_durs + post_durs):
-        src = clips[i % len(clips)]
+        src = _chart_source_for_cut(clips, i, pre_n, synced)
         cut = work / f"chart_cut_{i:02d}.mp4"
         _render_chart_cut(src, dur, cut)
         zoomed.append(cut)
@@ -3109,7 +3303,7 @@ def render_talking_chart_body(
     footer_png = work / "body_footer.png"
     _ny_badge_overlay(lang, theme=theme).save(badge_png)
     _footer_overlay(lang).save(footer_png)
-    card_copy = stat_card_copy(lang)
+    card_copy = tuple(cards_copy) if cards_copy else stat_card_copy(lang)
     card_pngs = []
     card_fn = _split_stat_card_overlay if split_screen_ready() else _stat_card_overlay
     for i, card in enumerate(card_copy):
@@ -3203,6 +3397,7 @@ def render_talking_chart_body(
         "broll": [p.name for p in clips[: pre_n + post_n]],
         "stat_cards": [(s, e, i) for s, e, i in windows],
         "theme": theme["name"],
+        "clip_sync_charts": synced,
         "body_d": body_d,
         "body_wav": str(body_wav),
         "pre_voice": pre_text,
@@ -3432,12 +3627,48 @@ def render_short(
     seed = daily_seed(meta, now=now)
     theme = resolve_theme(theme_name, seed=seed)
     music, whoosh, pop, riser, bass_hit = ensure_audio_assets(work, seed=seed, beat=beat)
-    script = body_script(meta, lang)
+    sync_info = clip_sync.empty_sync_meta("clip-sync not attempted")
+    synced_clips: list[Path] = []
+    synced_cards = None
+    if lang == "es" and mode != "clip":
+        try:
+            sync_url = video_url or (meta or {}).get("url") or ""
+            sync_info = clip_sync.prepare_clip_sync(
+                video_url=sync_url,
+                work=work / "clip_sync",
+                extra_ytdlp_args=ytdlp_common_args(work),
+                allow_network=bool(sync_url),
+            )
+            if sync_info.get("enabled"):
+                synced_clips = [Path(p) for p in (sync_info.get("clips") or [])]
+                synced_cards = sync_info.get("stat_cards")
+                log(
+                    "clip-sync windows: "
+                    + ", ".join(
+                        f"{w.get('start')}-{w.get('end')} {w.get('topic')}"
+                        for w in (sync_info.get("source_windows") or [])
+                    )
+                )
+            else:
+                log(f"clip-sync fallback: {sync_info.get('fallback_reason')}")
+        except Exception as e:
+            sync_info = clip_sync.empty_sync_meta(f"clip-sync error: {e}")
+            log(f"clip-sync fallback: {e}")
     char_mode = resolve_character_mode(lang, talking_character=talking_character)
     scene = (
         resolve_character_scene(seed=seed, override=character_scene, hook_variant=hook_variant)
         if char_mode == "talking" else ""
     )
+    use_vg_fallback = lang == "es" and mode != "clip" and not sync_info.get("enabled")
+    script = body_script(
+        meta, lang,
+        sync=sync_info if sync_info.get("enabled") else None,
+        scene=scene or None,
+        seed=seed,
+        fallback_vg=use_vg_fallback,
+    )
+    if use_vg_fallback:
+        synced_cards = clip_sync.fallback_stat_cards(scene or None, seed, lang)
     scene_spec = talking_scene_spec(scene) if scene else None
     intro = talking_intro_copy(scene, lang) if char_mode == "talking" else intro_copy(lang, script.get("topic") or "")
     outro = talking_outro_copy(scene, lang) if char_mode == "talking" else outro_copy(lang, seed=seed)
@@ -3445,7 +3676,7 @@ def render_short(
         assert_no_english_leak(script["voice"])
         assert_no_english_leak(intro["voice_text"])
         assert_no_english_leak(outro["voice_text"])
-        for card in stat_card_copy(lang):
+        for card in (synced_cards or stat_card_copy(lang)):
             assert_no_english_leak(card["kicker"] + " " + card["headline"])
         if char_mode == "talking":
             pre_voice, post_voice = split_body_voice(script["voice"], lang)
@@ -3478,9 +3709,9 @@ def render_short(
         outro_lead = 0.0
         io = work / "intro_overlay.png"
         oo, ost = work / "outro_overlay.png", work / "outro_static.png"
-        _talking_intro_overlay(intro, lang, theme=theme).save(io)
-        _talking_outro_cta_overlay(outro).save(oo)
-        _talking_outro_static(outro, lang).save(ost)
+        talking_intro_overlay_for_scene(scene, intro, lang, theme=theme).save(io)
+        talking_outro_cta_for_scene(scene, outro).save(oo)
+        talking_outro_static_for_scene(scene, outro, lang).save(ost)
         _video_character_segment(hook_clip, io, intro_d, intro_mp4, loop=False, static_png=ifr, animate=True)
         _video_character_segment(outro_clip, oo, outro_d, outro_mp4, loop=False, static_png=ost, animate=True)
         subprocess.run(
@@ -3541,7 +3772,7 @@ def render_short(
     body_mode = "branded"
     clip_info: dict = {}
     chart_info: dict = {}
-    want_clip = mode in {"auto", "clip"}
+    want_clip = mode in {"auto", "clip"} and not sync_info.get("enabled")
     if want_clip:
         try:
             url = video_url or (meta or {}).get("url") or ""
@@ -3586,6 +3817,7 @@ def render_short(
         if char_mode == "talking":
             chart_info = render_talking_chart_body(
                 lang, work, script["voice"], sources, body_mp4, seed=seed, theme=theme, scene=scene,
+                chart_clips=synced_clips or None, cards_copy=synced_cards,
             )
             body_d = float(chart_info.get("body_d") or media_duration(body_mp4))
             body_wav = Path(chart_info["body_wav"])
@@ -3608,6 +3840,7 @@ def render_short(
             chart_info = render_chart_body(
                 lang, work, body_d, ass_path, body_wav, body_mp4,
                 words=body_words, seed=seed, theme=theme, mid_video=mid_video,
+                chart_clips=synced_clips or None, cards_copy=synced_cards,
             )
 
     silent = work / "scenes_silent.mp4"
@@ -3668,6 +3901,19 @@ def render_short(
         "broll_cutaways": chart_info.get("broll_cutaways") or [],
         "split_screen": bool(chart_info.get("split_screen")),
         "hook_clip": (scene_spec or {}).get("hook") if scene_spec else None,
+        "outro_clip": (scene_spec or {}).get("outro") if scene_spec else None,
+        "clip_sync": {
+            "enabled": bool(sync_info.get("enabled")),
+            "source_windows": sync_info.get("source_windows") or [],
+            "detected_topics": sync_info.get("detected_topics") or [],
+            "synced_clips_used": sync_info.get("synced_clips_used") or [],
+            "fallback_reason": sync_info.get("fallback_reason") or "",
+        },
+        "vector_games_topics_used": list(
+            script.get("topics")
+            or sync_info.get("detected_topics")
+            or []
+        ),
         **clip_info,
     }
 
@@ -3938,7 +4184,7 @@ def write_package(out_dir: Path, mp4: Path, caption: str, meta: dict) -> None:
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description="Coach Zuri v5 Pro branded Shorts engine")
+    p = argparse.ArgumentParser(description="Coach Zuri v8 Pro branded Shorts engine")
     p.add_argument("--mode", default="auto", choices=["auto", "clip", "faceless", "recap"])
     p.add_argument("--video-url", default="")
     p.add_argument("--lang", default="es", choices=["es", "en"])
@@ -3957,14 +4203,14 @@ def parse_args(argv=None):
     p.add_argument(
         "--character-scene",
         default="",
-        choices=["", "studio", "office", "levels"],
-        help="Optional talking-scene override: studio, office, or levels",
+        choices=["", "studio", "office", "levels", "arrows"],
+        help="Optional talking-scene override: studio, office, levels, or arrows",
     )
     p.add_argument(
         "--hook-variant",
         default="",
-        choices=["", "studio", "office", "levels"],
-        help="Optional Spanish hook override; levels pairs the levels hook with the Night Office risk/outro",
+        choices=["", "studio", "office", "levels", "arrows"],
+        help="Optional Spanish hook override; arrows pairs the Vector Games colors hook with the Night Office risk cut and tools outro",
     )
     return p.parse_args(argv)
 
