@@ -12,11 +12,20 @@
   var INSTRUMENTS = {
     US30:   { kind: "index", unit: "points", defaultValue: 1 },
     NAS100: { kind: "index", unit: "points", defaultValue: 1 },
+    US100:  { kind: "index", unit: "points", defaultValue: 1 },
     SPX500: { kind: "index", unit: "points", defaultValue: 1 },
     XAUUSD: { kind: "gold",  unit: "usd",    defaultValue: 100 },
     EURUSD: { kind: "forex", unit: "pips",   defaultValue: 10 },
     GBPUSD: { kind: "forex", unit: "pips",   defaultValue: 10 },
-    USDJPY: { kind: "jpy",   unit: "pips",   defaultValue: null }
+    USDJPY: { kind: "jpy",   unit: "pips",   defaultValue: null },
+    CUSTOM: { kind: "custom", unit: "points", defaultValue: null }
+  };
+
+  // US100 / Nasdaq CFD contract presets: $ per point per 1.00 lot.
+  var US100_CONTRACTS = {
+    standard: 1,
+    mini: 0.1,
+    micro: 0.01
   };
 
   function round(n, d) {
@@ -77,7 +86,7 @@
     function proj(rr) {
       return { rr: rr, targetDistance: round(stop * rr, 4), profit: round(lossAtStop * rr, 2) };
     }
-    var projections = [1, 2, 3].map(proj);
+    var projections = [1, 2, 3, 4].map(proj);
 
     var custom = null;
     if (input.targetRR != null && input.targetRR !== "") {
@@ -98,9 +107,46 @@
       perUnitAtLots: round(perUnitAtLots, 4),
       lossAtStop: round(lossAtStop, 2),
       projections: projections,
-      custom: custom
+      custom: custom,
+      miniLots: round(lots * 10, 2),
+      microLots: round(lots * 100, 2)
     };
   }
 
-  return { INSTRUMENTS: INSTRUMENTS, calculate: calculate, floorToStep: floorToStep, usdjpyPipValuePerLot: usdjpyPipValuePerLot };
+  /**
+   * 400% deposit bonus = 5× buying power. Risk stays sized on real equity.
+   * input: { balance, riskAmount }
+   */
+  function buyingPowerContext(input) {
+    var balance = Number(input.balance);
+    var riskAmount = Number(input.riskAmount);
+    if (!isFinite(balance) || balance <= 0) return { ok: false, error: "balance" };
+    if (!isFinite(riskAmount) || riskAmount < 0) return { ok: false, error: "riskAmount" };
+    var bonusCredit = round(balance * 4, 2);
+    var buyingPower = round(balance * 5, 2);
+    return {
+      ok: true,
+      realEquity: round(balance, 2),
+      bonusCredit: bonusCredit,
+      buyingPower: buyingPower,
+      riskOnRealEquity: round(riskAmount, 2),
+      riskPctOfBuyingPower: buyingPower > 0 ? round(riskAmount / buyingPower * 100, 4) : 0,
+      remainingEquityIfStopped: round(balance - riskAmount, 2)
+    };
+  }
+
+  function us100ValuePerUnit(contract) {
+    var key = String(contract || "standard").toLowerCase();
+    return US100_CONTRACTS[key] != null ? US100_CONTRACTS[key] : US100_CONTRACTS.standard;
+  }
+
+  return {
+    INSTRUMENTS: INSTRUMENTS,
+    US100_CONTRACTS: US100_CONTRACTS,
+    calculate: calculate,
+    floorToStep: floorToStep,
+    usdjpyPipValuePerLot: usdjpyPipValuePerLot,
+    buyingPowerContext: buyingPowerContext,
+    us100ValuePerUnit: us100ValuePerUnit
+  };
 });

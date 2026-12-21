@@ -17,7 +17,7 @@ jobs:
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.MERCADO930_BOT_TOKEN }}
       CHANNEL_ID_ES: "@mercado930"
-      SITE_URL: "https://andygold777.github.io/mercado930/es/calculadora.html"
+      SITE_URL: "https://andygold777.github.io/mercado930/es/calculadora/"
       WHOP_URL: "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera"
       CRUCIAL_URL: "https://dashboard.crucialmarkets.com/r/401491"
       SHOW_PAMM: "false"

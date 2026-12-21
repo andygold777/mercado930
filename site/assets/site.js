@@ -131,6 +131,7 @@
   }
 
   function fillSessionBadge() {
+    if (document.getElementById("ny-session-badge")) return;
     var nodes = document.querySelectorAll("[data-ny-session]");
     if (!nodes.length) return;
     var es = document.documentElement.lang === "es";

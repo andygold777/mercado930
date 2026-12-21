@@ -62,6 +62,35 @@ t("Custom target R:R 2.5 on $500 1% NAS100 -> $12.50", () => {
   const r = calc({ instrument: "NAS100", balance: 500, riskPct: 1, stop: 25, targetRR: 2.5 });
   assert.strictEqual(r.custom.rr, 2.5); assert.strictEqual(r.custom.profit, 12.5); assert.strictEqual(r.custom.targetDistance, 62.5);
 });
+t("US100 $1,000, 1%, 25 pts @ $1/pt -> 0.40 lots, $10 risk, 1:4 = $40", () => {
+  const r = calc({ instrument: "US100", balance: 1000, riskPct: 1, stop: 25 });
+  assert.strictEqual(r.riskAmount, 10); assert.strictEqual(r.lots, 0.4); assert.strictEqual(r.lossAtStop, 10);
+  assert.strictEqual(r.miniLots, 4); assert.strictEqual(r.microLots, 40);
+  assert.strictEqual(r.projections[3].rr, 4); assert.strictEqual(r.projections[3].profit, 40);
+  assert.strictEqual(r.projections[3].targetDistance, 100);
+});
+t("US100 mini contract $0.10/pt: $1,000 1% 25 pts -> 4.00 lots", () => {
+  const r = calc({ instrument: "US100", balance: 1000, riskPct: 1, stop: 25, valuePerUnit: C.us100ValuePerUnit("mini") });
+  assert.strictEqual(r.lots, 4); assert.strictEqual(r.lossAtStop, 10);
+});
+t("XAUUSD $1 per 0.01 lot per $1 move: $2,000 1% $5 stop -> 0.04 lots", () => {
+  const r = calc({ instrument: "XAUUSD", balance: 2000, riskPct: 1, stop: 5 });
+  assert.strictEqual(r.lots, 0.04); assert.strictEqual(r.lossAtStop, 20);
+});
+t("CUSTOM requires value per unit", () => {
+  const bad = calc({ instrument: "CUSTOM", balance: 1000, riskPct: 1, stop: 20 });
+  assert.strictEqual(bad.ok, false); assert.strictEqual(bad.error, "valuePerUnit");
+  const r = calc({ instrument: "CUSTOM", balance: 1000, riskPct: 1, stop: 20, valuePerUnit: 5 });
+  assert.strictEqual(r.lots, 0.1); assert.strictEqual(r.riskAmount, 10);
+});
+t("Buying power 5x keeps 1% risk on real equity", () => {
+  const ctx = C.buyingPowerContext({ balance: 1000, riskAmount: 10 });
+  assert.strictEqual(ctx.ok, true);
+  assert.strictEqual(ctx.bonusCredit, 4000);
+  assert.strictEqual(ctx.buyingPower, 5000);
+  assert.strictEqual(ctx.riskOnRealEquity, 10);
+  assert.strictEqual(ctx.remainingEquityIfStopped, 990);
+});
 t("Invalid inputs rejected", () => {
   assert.strictEqual(calc({ instrument: "NAS100", balance: 0, riskPct: 1, stop: 25 }).error, "balance");
   assert.strictEqual(calc({ instrument: "NAS100", balance: 500, riskPct: 0, stop: 25 }).error, "riskPct");

@@ -5,8 +5,8 @@
 ## Site
 - English hub: https://andygold777.github.io/mercado930/
 - Spanish hub (primary for @mercado930): https://andygold777.github.io/mercado930/es/
-- Lot size calculator (EN): https://andygold777.github.io/mercado930/calculator.html
-- Calculadora de lotaje (ES): https://andygold777.github.io/mercado930/es/calculadora.html
+- 1% risk calculator (EN): https://andygold777.github.io/mercado930/calculator/
+- Calculadora de riesgo al 1% (ES): https://andygold777.github.io/mercado930/es/calculadora/
 - Vector Games review (EN): https://andygold777.github.io/mercado930/vector-games-review.html
 - Reseña Vector Games (ES): https://andygold777.github.io/mercado930/es/resena-vector-games.html
 - Crucial Markets review (EN): https://andygold777.github.io/mercado930/crucial-markets-review.html

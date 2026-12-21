@@ -12,14 +12,16 @@
     <xhtml:link rel="alternate" hreflang="es" href="https://andygold777.github.io/mercado930/es/"/>
   </url>
   <url>
-    <loc>https://andygold777.github.io/mercado930/calculator.html</loc>
-    <xhtml:link rel="alternate" hreflang="en" href="https://andygold777.github.io/mercado930/calculator.html"/>
-    <xhtml:link rel="alternate" hreflang="es" href="https://andygold777.github.io/mercado930/es/calculadora.html"/>
+    <loc>https://andygold777.github.io/mercado930/calculator/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://andygold777.github.io/mercado930/calculator/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://andygold777.github.io/mercado930/es/calculadora/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://andygold777.github.io/mercado930/calculator/"/>
   </url>
   <url>
-    <loc>https://andygold777.github.io/mercado930/es/calculadora.html</loc>
-    <xhtml:link rel="alternate" hreflang="en" href="https://andygold777.github.io/mercado930/calculator.html"/>
-    <xhtml:link rel="alternate" hreflang="es" href="https://andygold777.github.io/mercado930/es/calculadora.html"/>
+    <loc>https://andygold777.github.io/mercado930/es/calculadora/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://andygold777.github.io/mercado930/calculator/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://andygold777.github.io/mercado930/es/calculadora/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://andygold777.github.io/mercado930/calculator/"/>
   </url>
   <url>
     <loc>https://andygold777.github.io/mercado930/vector-games-review.html</loc>
