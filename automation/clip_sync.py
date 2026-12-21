@@ -7,11 +7,13 @@ the committed chart_01..06 B-roll.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 WINDOW_MIN_S = 6.0
@@ -74,10 +76,11 @@ TOPIC_PRIORITY = ("exits", "atm_open", "arrows_colors", "risk_slice", "markets")
 
 NARRATION_ES = {
     "arrows_colors": (
-        "En Vector Games no se opera la flecha al aparecer: espera el cierre de la vela. "
-        "La flecha verde o roja es la más pequeña y busca el primer objetivo. "
-        "La dorada es más fuerte. La rosa o morada y la flecha azul son de nivel máximo. "
-        "Nunca operes contra la flecha."
+        "Espera el cierre de la vela y nunca operes contra la flecha. "
+        "En Vector Games las flechas verde o roja, las Normies, son de tamaño pequeño y buscan el primer objetivo. "
+        "La flecha dorada, la Goldie, busca el segundo objetivo. "
+        "La morada o azul, Purp y God Play, puede buscar todos los objetivos. "
+        "La flecha blanca, la AP, confirma la dirección."
     ),
     "atm_open": (
         "En la apertura de las nueve y treinta, el ATM es una sola jugada: se arma y se deja. "
@@ -137,6 +140,21 @@ STAT_CARDS_ES = {
 }
 
 RISK_SENTENCE_ES = "Y la regla de oro: arriesga como máximo el uno por ciento por operación."
+FALLBACK_PRE_ES = NARRATION_ES["arrows_colors"]
+FALLBACK_POST_ES = (
+    "A las nueve y treinta de Nueva York el ATM se arma y se deja. "
+    "La X amarilla marca salida al cierre de la vela y la estrella roja es salida obligatoria. "
+    "Arriesga el uno por ciento por jugada. "
+    "Ese plan se apoya en las herramientas de Vector Games y Crucial Markets."
+)
+FALLBACK_TOPICS = ("arrows_colors", "atm_exits_risk")
+ROTATING_FALLBACK_PAIRS = (
+    ("arrows_colors", "atm_open"),
+    ("arrows_colors", "exits"),
+    ("arrows_colors", "risk_slice"),
+    ("atm_open", "exits"),
+)
+VIDEO_ID_RE = re.compile(r"(?:v=|/shorts/|youtu\.be/)([\w-]{11})")
 
 VTT_TS_RE = re.compile(
     r"(?:(\d{2}):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d{2}):)?(\d{2}):(\d{2})[.,](\d{3})"
@@ -163,8 +181,26 @@ def ffprobe_bin() -> str:
     return _which("ffprobe") or "ffprobe"
 
 
+def ytdlp_cmd() -> list[str] | None:
+    """Resolve yt-dlp from the active interpreter first, then PATH, then python -m."""
+    venv_bin = Path(sys.executable).resolve().parent / "yt-dlp"
+    if venv_bin.exists() and os.access(venv_bin, os.X_OK):
+        return [str(venv_bin)]
+    found = shutil.which("yt-dlp")
+    if found:
+        return [found]
+    try:
+        import yt_dlp  # noqa: F401
+    except Exception:
+        return None
+    return [sys.executable, "-m", "yt_dlp"]
+
+
 def ytdlp_bin() -> str | None:
-    return _which("yt-dlp")
+    cmd = ytdlp_cmd()
+    if not cmd:
+        return None
+    return cmd[0] if len(cmd) == 1 else " ".join(cmd)
 
 
 def _run(cmd: list[str], timeout: int = 180) -> subprocess.CompletedProcess:
@@ -388,6 +424,58 @@ def narration_for_topic(topic: str, lang: str = "es") -> str:
     return NARRATION_ES.get(topic) or NARRATION_ES["default"]
 
 
+def video_id_from_url(url: str) -> str:
+    match = VIDEO_ID_RE.search(url or "")
+    return match.group(1) if match else ""
+
+
+def fallback_teaching_script(scene: str | None = None, seed: str | None = None, lang: str = "es") -> dict:
+    """Playbook narration used when live clip-sync cannot cut Coach Zuri windows."""
+    scene_key = (scene or "").strip().lower()
+    if lang != "es":
+        return synced_body_script(["arrows_colors", "exits"], lang)
+    if scene_key == "arrows" or not seed:
+        pre = FALLBACK_PRE_ES
+        post = FALLBACK_POST_ES
+        topics = list(FALLBACK_TOPICS)
+    else:
+        digest = hashlib.sha256(f"vg-fallback:{seed}".encode("utf-8")).hexdigest()
+        pair = ROTATING_FALLBACK_PAIRS[int(digest[:8], 16) % len(ROTATING_FALLBACK_PAIRS)]
+        pre = narration_for_topic(pair[0], lang)
+        post = narration_for_topic(pair[1], lang)
+        if pair[0] == "arrows_colors":
+            pre = FALLBACK_PRE_ES
+        if pair[1] in {"atm_open", "exits", "risk_slice"}:
+            post = f"{post} Ese plan se apoya en las herramientas de Vector Games y Crucial Markets."
+        topics = list(pair)
+    voice = f"{pre} {RISK_SENTENCE_ES} {post} Sin promesas mágicas: primero va la disciplina."
+    return {
+        "voice": voice,
+        "pre": pre,
+        "post": post,
+        "badge": "CLASE DE HOY · COACH ZURI",
+        "topics": topics,
+        "topic": topics[0],
+    }
+
+
+def fallback_stat_cards(scene: str | None = None, seed: str | None = None, lang: str = "es") -> tuple[dict, ...]:
+    script = fallback_teaching_script(scene, seed, lang)
+    topics = list(script.get("topics") or ["arrows_colors", "atm_open"])
+    if topics[0] == "arrows_colors":
+        cards_a = STAT_CARDS_ES["arrows_colors"]
+        second = topics[1] if len(topics) > 1 else "atm_open"
+        cards_b = STAT_CARDS_ES.get(second) or STAT_CARDS_ES["atm_open"]
+        if second == "atm_exits_risk":
+            cards_b = (
+                {"kicker": "APERTURA 9:30", "headline": "ATM: ARMA Y ESPERA"},
+                {"kicker": "X AMARILLA", "headline": "SAL AL CIERRE"},
+                {"kicker": "UNO POR CIENTO", "headline": "RIESGO POR JUGADA"},
+            )
+        return (dict(cards_a[0]), dict(cards_a[1]), dict(cards_b[0]))
+    return stat_cards_for_topics(topics, lang)
+
+
 def synced_body_script(topics: list[str], lang: str = "es") -> dict:
     first = topics[0] if topics else "default"
     second = topics[1] if len(topics) > 1 else first
@@ -508,20 +596,59 @@ def find_subtitle_file(folder: Path) -> Path | None:
     return pool[0] if pool else None
 
 
+def fetch_transcript_api_cues(url: str) -> list[dict]:
+    """Best-effort English captions via youtube_transcript_api when installed."""
+    video_id = video_id_from_url(url)
+    if not video_id:
+        return []
+    try:
+        from youtube_transcript_api import YouTubeTranscriptApi
+    except Exception:
+        return []
+    rows = None
+    try:
+        api = YouTubeTranscriptApi()
+        fetched = api.fetch(video_id, languages=["en", "en-US", "en-GB"])
+        rows = []
+        for item in fetched:
+            if isinstance(item, dict):
+                rows.append(item)
+            else:
+                rows.append({
+                    "start": getattr(item, "start", 0.0),
+                    "duration": getattr(item, "duration", 0.0),
+                    "text": getattr(item, "text", ""),
+                })
+    except Exception:
+        try:
+            rows = YouTubeTranscriptApi.get_transcript(video_id, languages=["en", "en-US", "en-GB"])
+        except Exception:
+            return []
+    cues: list[dict] = []
+    for row in rows or []:
+        text = clean_cue_text(str(row.get("text") or ""))
+        if not text:
+            continue
+        start = float(row.get("start") or 0.0)
+        end = start + max(float(row.get("duration") or 0.0), 0.12)
+        cues.append({"start": start, "end": end, "text": text})
+    return cues
+
+
 def fetch_subtitles(
     url: str,
     work: Path,
     extra_args: list[str] | None = None,
     timeout: int = 90,
 ) -> Path | None:
-    binary = ytdlp_bin()
-    if not binary or not url:
+    cmd_prefix = ytdlp_cmd()
+    if not cmd_prefix or not url:
         return None
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     outtmpl = str(work / "subs.%(ext)s")
     cmd = [
-        binary, "--skip-download",
+        *cmd_prefix, "--skip-download",
         "--write-auto-subs", "--write-subs",
         "--sub-langs", "en.*,en",
         "--sub-format", "vtt/json3/srv3/best",
@@ -547,14 +674,14 @@ def download_section(
     extra_args: list[str] | None = None,
     timeout: int = 180,
 ) -> Path:
-    binary = ytdlp_bin()
-    if not binary:
+    cmd_prefix = ytdlp_cmd()
+    if not cmd_prefix:
         raise RuntimeError("yt-dlp is not installed")
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     section = f"*{max(0.0, start):.3f}-{max(start + 0.4, end):.3f}"
     cmd = [
-        binary, "-f", "bv*[height<=1080]+ba/b[height<=1080]/b",
+        *cmd_prefix, "-f", "bv*[height<=1080]+ba/b[height<=1080]/b",
         "--merge-output-format", "mp4",
         "--download-sections", section,
         "--force-keyframes-at-cuts",
@@ -613,9 +740,14 @@ def prepare_clip_sync(
         if transcript_path and Path(transcript_path).exists():
             cues = load_transcript(transcript_path)
         elif allow_network and video_url:
-            sub_path = fetch_subtitles(video_url, work / "subs", extra_args=extra_ytdlp_args)
-            if sub_path:
-                cues = load_transcript(sub_path)
+            try:
+                cues = fetch_transcript_api_cues(video_url)
+            except Exception:
+                cues = []
+            if not cues:
+                sub_path = fetch_subtitles(video_url, work / "subs", extra_args=extra_ytdlp_args)
+                if sub_path:
+                    cues = load_transcript(sub_path)
         if not cues:
             meta["fallback_reason"] = "no subtitles"
             return {**meta, "clips": [], "script": None, "stat_cards": None}

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -163,6 +164,90 @@ class SyncedNarrationTests(unittest.TestCase):
         self.assertIn("confirmación limpia", voice)
         self.assertIn(se.BODY_RISK_SENTENCE_ES, voice)
 
+    def test_arrows_fallback_uses_vector_games_arrow_and_color_narration(self):
+        script = se.body_script(
+            None, "es",
+            sync={"enabled": False, "fallback_reason": "no subtitles"},
+            scene="arrows",
+            fallback_vg=True,
+        )
+        packed = script["voice"].lower()
+        self.assertIn("cierre de la vela", packed)
+        self.assertIn("nunca operes contra la flecha", packed)
+        self.assertIn("normies", packed)
+        self.assertIn("goldie", packed)
+        self.assertIn("purp", packed)
+        self.assertIn("god play", packed)
+        self.assertIn("flecha blanca", packed)
+        self.assertIn("atm", packed)
+        self.assertIn("nueve y treinta", packed)
+        self.assertIn("x amarilla", packed)
+        self.assertIn("estrella roja", packed)
+        self.assertIn("uno por ciento por jugada", packed)
+        self.assertIn("vector games", packed)
+        self.assertIn("crucial markets", packed)
+        self.assertNotIn("marca la liquidez", packed)
+        self.assertNotIn("confirmación limpia", packed)
+        se.assert_no_english_leak(script["voice"])
+        pre, post = se.split_body_voice(script["voice"], "es")
+        self.assertIn("cierre de la vela", pre.lower())
+        self.assertIn("atm", post.lower())
+        cards = cs.fallback_stat_cards("arrows", "2026-12-21", "es")
+        self.assertEqual(cards[0]["kicker"], "CIERRE DE VELA")
+        self.assertEqual(script["topics"], ["arrows_colors", "atm_exits_risk"])
+        rotated = {
+            tuple(cs.fallback_teaching_script("studio", f"day-{i}", "es")["topics"])
+            for i in range(16)
+        }
+        self.assertGreaterEqual(len(rotated), 2)
+        for topics in rotated:
+            voice = cs.fallback_teaching_script("studio", "day-x", "es")["voice"]
+            se.assert_no_english_leak(voice)
+            self.assertTrue(topics)
+
+
+class YtdlpDiscoveryTests(unittest.TestCase):
+    def test_ytdlp_cmd_prefers_binary_next_to_interpreter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bindir = Path(tmp)
+            python = bindir / "python"
+            yt = bindir / "yt-dlp"
+            yt.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            yt.chmod(0o755)
+            with mock.patch.object(cs.sys, "executable", str(python)):
+                self.assertEqual(cs.ytdlp_cmd(), [str(yt.resolve())])
+
+    def test_ytdlp_cmd_falls_back_to_path_then_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            python = Path(tmp) / "python"
+            with mock.patch.object(cs.sys, "executable", str(python)):
+                with mock.patch.object(cs.shutil, "which", return_value="/opt/bin/yt-dlp"):
+                    self.assertEqual(cs.ytdlp_cmd(), ["/opt/bin/yt-dlp"])
+                with mock.patch.object(cs.shutil, "which", return_value=None):
+                    cmd = cs.ytdlp_cmd()
+                    self.assertEqual(cmd, [str(python), "-m", "yt_dlp"])
+
+    def test_transcript_api_is_tried_before_ytdlp(self):
+        fake_cues = [
+            {"start": 18.4, "end": 22.8, "text": "Wait for the candle close on the normie."},
+            {"start": 48.0, "end": 52.4, "text": "Super ATM at the 9:30 open."},
+            {"start": 72.0, "end": 76.0, "text": "Yellow X exit and red star."},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(cs, "fetch_transcript_api_cues", return_value=fake_cues) as api:
+                with mock.patch.object(cs, "fetch_subtitles") as ytdlp_subs:
+                    with mock.patch.object(cs, "download_section", side_effect=RuntimeError("blocked")):
+                        result = cs.prepare_clip_sync(
+                            video_url="https://www.youtube.com/watch?v=uoEznOQXQfI",
+                            work=Path(tmp),
+                            allow_network=True,
+                            duration=122.0,
+                        )
+                    api.assert_called_once()
+                    ytdlp_subs.assert_not_called()
+                    self.assertFalse(result["enabled"])
+                    self.assertIn("clip download failed", result["fallback_reason"])
+
 
 class FallbackAndClipTests(unittest.TestCase):
     def test_offline_prepare_falls_back_without_crashing(self):
@@ -256,10 +341,13 @@ class BurnedInCaptionTests(unittest.TestCase):
         cta = se.talking_outro_cta_for_scene("arrows", outro)
         self.assertIsNone(cta.getbbox())
         static = se.talking_outro_static_for_scene("arrows", outro, "es")
-        cta_band = static.crop((80, 1280, 1000, 1680))
-        self.assertEqual(cta_band.getextrema()[3][1], 0)
-        footer_band = static.crop((80, se.FOOTER_Y - 50, 1000, se.FOOTER_Y + 50))
-        self.assertGreater(footer_band.getextrema()[3][1], 0)
+        subtitle_band = static.crop((40, 1600, 1040, 1860))
+        self.assertEqual(subtitle_band.getextrema()[3][1], 0)
+        top_footer = static.crop((80, se.FOOTER_TOP_Y - 40, 1000, se.FOOTER_TOP_Y + 40))
+        self.assertGreater(top_footer.getextrema()[3][1], 0)
+        bottom_footer = static.crop((80, se.FOOTER_Y - 50, 1000, se.FOOTER_Y + 50))
+        self.assertEqual(bottom_footer.getextrema()[3][1], 0)
+        self.assertEqual(se.FOOTER_TOP_Y, 86)
         office_cta = se.talking_outro_cta_for_scene("office", se.talking_outro_copy("office"))
         self.assertIsNotNone(office_cta.getbbox())
         self.assertTrue(se.scene_has_burned_in_outro("arrows"))

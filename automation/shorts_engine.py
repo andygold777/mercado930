@@ -260,6 +260,7 @@ VO_FADE_IN_S = 0.025
 VO_FADE_OUT_S = 0.035
 FOOTER_SIZE = 42
 FOOTER_Y = 1768
+FOOTER_TOP_Y = 86
 OUTRO_VOICE_MAX_S = 7.5
 OUTRO_MAX_TEMPO = 1.0
 MUSIC_BELOW_VOICE_DB = 20.5
@@ -1268,7 +1269,8 @@ def talking_outro_cta_for_scene(scene: str | None, outro: dict) -> Image.Image:
 
 def talking_outro_static_for_scene(scene: str | None, outro: dict, lang: str) -> Image.Image:
     if scene_has_burned_in_outro(scene):
-        return _footer_overlay(lang)
+        # Burned-in tools-outro subtitles sit in the bottom band; keep the disclaimer up top.
+        return _footer_overlay(lang, y=FOOTER_TOP_Y)
     return _talking_outro_static(outro, lang)
 
 
@@ -1528,7 +1530,14 @@ def daily_voiceover_text(meta: dict, lang: str) -> str:
     )
 
 
-def body_script(meta: dict | None, lang: str, sync: dict | None = None) -> dict:
+def body_script(
+    meta: dict | None,
+    lang: str,
+    sync: dict | None = None,
+    scene: str | None = None,
+    seed: str | None = None,
+    fallback_vg: bool = False,
+) -> dict:
     meta = meta or {}
     beats = playbook_beats(lang)
     topic = localize_title(meta.get("title") or "", lang, meta) if meta else ""
@@ -1547,6 +1556,22 @@ def body_script(meta: dict | None, lang: str, sync: dict | None = None) -> dict:
             "pre": synced.get("pre") or "",
             "post": synced.get("post") or "",
             "topics": list(synced.get("topics") or []),
+        }
+    if lang == "es" and (fallback_vg or (scene or "").strip().lower() == "arrows"):
+        taught = clip_sync.fallback_teaching_script(scene, seed, lang)
+        voice = str(taught["voice"])
+        badge = str(taught.get("badge") or "CLASE DE HOY · COACH ZURI")
+        topic = str(taught.get("topic") or topic)
+        assert_no_english_leak(voice)
+        assert_no_english_leak(badge)
+        return {
+            "voice": voice,
+            "beats": beats,
+            "badge": badge,
+            "topic": topic,
+            "pre": taught.get("pre") or "",
+            "post": taught.get("post") or "",
+            "topics": list(taught.get("topics") or []),
         }
     if lang == "es":
         voice = (
@@ -3601,12 +3626,21 @@ def render_short(
         except Exception as e:
             sync_info = clip_sync.empty_sync_meta(f"clip-sync error: {e}")
             log(f"clip-sync fallback: {e}")
-    script = body_script(meta, lang, sync=sync_info if sync_info.get("enabled") else None)
     char_mode = resolve_character_mode(lang, talking_character=talking_character)
     scene = (
         resolve_character_scene(seed=seed, override=character_scene, hook_variant=hook_variant)
         if char_mode == "talking" else ""
     )
+    use_vg_fallback = lang == "es" and mode != "clip" and not sync_info.get("enabled")
+    script = body_script(
+        meta, lang,
+        sync=sync_info if sync_info.get("enabled") else None,
+        scene=scene or None,
+        seed=seed,
+        fallback_vg=use_vg_fallback,
+    )
+    if use_vg_fallback:
+        synced_cards = clip_sync.fallback_stat_cards(scene or None, seed, lang)
     scene_spec = talking_scene_spec(scene) if scene else None
     intro = talking_intro_copy(scene, lang) if char_mode == "talking" else intro_copy(lang, script.get("topic") or "")
     outro = talking_outro_copy(scene, lang) if char_mode == "talking" else outro_copy(lang, seed=seed)
@@ -3847,6 +3881,11 @@ def render_short(
             "synced_clips_used": sync_info.get("synced_clips_used") or [],
             "fallback_reason": sync_info.get("fallback_reason") or "",
         },
+        "vector_games_topics_used": list(
+            script.get("topics")
+            or sync_info.get("detected_topics")
+            or []
+        ),
         **clip_info,
     }
 
