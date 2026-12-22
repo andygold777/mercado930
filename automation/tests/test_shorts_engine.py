@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 import shorts_engine as se  # noqa: E402
 
 ET = ZoneInfo("America/New_York")
+AST = ZoneInfo("America/Puerto_Rico")
 
 RSS_FIXTURE = """<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015"
@@ -91,44 +92,56 @@ class SourcesTests(unittest.TestCase):
 
 
 class ScheduleTests(unittest.TestCase):
-    def test_monday_eleven(self):
-        now = dt.datetime(2026, 12, 21, 11, 5, tzinfo=ET)
-        self.assertTrue(se.scheduled_window_ok(now))
+    def test_noon_ast_passes_in_winter_and_summer(self):
+        winter = dt.datetime(2026, 12, 21, 12, 0, tzinfo=AST)
+        summer = dt.datetime(2026, 7, 15, 12, 0, tzinfo=AST)
+        self.assertTrue(se.scheduled_window_ok(winter))
+        self.assertTrue(se.scheduled_window_ok(summer))
+        # 16:00 UTC is always 12:00 PM AST, including across US DST.
+        self.assertTrue(se.scheduled_window_ok(dt.datetime(2026, 12, 21, 16, 0, tzinfo=dt.timezone.utc)))
+        self.assertTrue(se.scheduled_window_ok(dt.datetime(2026, 7, 15, 16, 0, tzinfo=dt.timezone.utc)))
 
-    def test_every_day_of_week_runs_at_eleven(self):
+    def test_every_day_of_week_runs_at_noon_ast(self):
         # 2026-12-21 is Monday; cover Monday–Sunday.
         for day in range(21, 28):
-            now = dt.datetime(2026, 12, day, 11, 0, tzinfo=ET)
+            now = dt.datetime(2026, 12, day, 12, 0, tzinfo=AST)
             self.assertTrue(se.scheduled_window_ok(now), now.strftime("%A"))
 
-    def test_tuesday_eleven_runs(self):
-        now = dt.datetime(2026, 12, 22, 11, 0, tzinfo=ET)
-        self.assertTrue(se.scheduled_window_ok(now))
-
-    def test_weekend_eleven_runs(self):
-        saturday = dt.datetime(2026, 12, 26, 11, 0, tzinfo=ET)
-        sunday = dt.datetime(2026, 12, 27, 11, 0, tzinfo=ET)
+    def test_weekend_noon_ast_runs(self):
+        saturday = dt.datetime(2026, 12, 26, 12, 0, tzinfo=AST)
+        sunday = dt.datetime(2026, 12, 27, 12, 0, tzinfo=AST)
         self.assertEqual(saturday.weekday(), 5)
         self.assertEqual(sunday.weekday(), 6)
         self.assertTrue(se.scheduled_window_ok(saturday))
         self.assertTrue(se.scheduled_window_ok(sunday))
 
-    def test_wrong_hour_skips(self):
-        now = dt.datetime(2026, 12, 21, 9, 0, tzinfo=ET)
-        self.assertFalse(se.scheduled_window_ok(now))
+    def test_delayed_github_actions_run_publishes(self):
+        # 2026-12-21 cron delays fired at 17:51 EST / 18:51 AST and must not skip.
+        delayed_est = dt.datetime(2026, 12, 21, 17, 51, tzinfo=ET)
+        delayed_ast = dt.datetime(2026, 12, 21, 18, 51, tzinfo=AST)
+        self.assertEqual(delayed_est.astimezone(AST), delayed_ast)
+        self.assertTrue(se.scheduled_window_ok(delayed_est))
+        self.assertTrue(se.scheduled_window_ok(delayed_ast))
+        self.assertTrue(se.scheduled_window_ok(dt.datetime(2026, 12, 21, 22, 50, tzinfo=dt.timezone.utc)))
 
-    def test_et_window_edges(self):
-        self.assertTrue(se.scheduled_window_ok(dt.datetime(2026, 12, 22, 10, 50, tzinfo=ET)))
-        self.assertFalse(se.scheduled_window_ok(dt.datetime(2026, 12, 22, 10, 49, tzinfo=ET)))
-        self.assertTrue(se.scheduled_window_ok(dt.datetime(2026, 12, 22, 11, 50, tzinfo=ET)))
-        self.assertFalse(se.scheduled_window_ok(dt.datetime(2026, 12, 22, 11, 51, tzinfo=ET)))
+    def test_before_1150_ast_skips(self):
+        self.assertFalse(se.scheduled_window_ok(dt.datetime(2026, 12, 21, 11, 49, tzinfo=AST)))
+        self.assertFalse(se.scheduled_window_ok(dt.datetime(2026, 12, 21, 9, 0, tzinfo=AST)))
+        self.assertFalse(se.scheduled_window_ok(dt.datetime(2026, 7, 15, 11, 0, tzinfo=AST)))
 
-    def test_workflow_is_daily_dual_cron(self):
+    def test_ast_window_edges(self):
+        self.assertTrue(se.scheduled_window_ok(dt.datetime(2026, 12, 22, 11, 50, tzinfo=AST)))
+        self.assertFalse(se.scheduled_window_ok(dt.datetime(2026, 12, 22, 11, 49, tzinfo=AST)))
+        self.assertTrue(se.scheduled_window_ok(dt.datetime(2026, 12, 22, 23, 59, tzinfo=AST)))
+        self.assertFalse(se.scheduled_window_ok(dt.datetime(2026, 12, 23, 0, 0, tzinfo=AST)))
+
+    def test_workflow_is_daily_single_cron(self):
         workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "shorts-autopost.yml"
         text = workflow.read_text(encoding="utf-8")
         self.assertIn("name: Mercado 930 Shorts engine v8 Pro (Daily)", text)
-        self.assertIn('cron: "0 15 * * *"', text)
         self.assertIn('cron: "0 16 * * *"', text)
+        self.assertNotIn('cron: "0 15 * * *"', text)
+        self.assertEqual(text.count("cron:"), 1)
         self.assertNotIn("1,3,5", text)
 
 
