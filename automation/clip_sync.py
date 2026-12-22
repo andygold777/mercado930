@@ -691,7 +691,7 @@ def download_section(
     dest.parent.mkdir(parents=True, exist_ok=True)
     section = f"*{max(0.0, start):.3f}-{max(start + 0.4, end):.3f}"
     cmd = [
-        *cmd_prefix, "-f", "bv*[height<=1080]+ba/b[height<=1080]/b",
+        *cmd_prefix, "-f", "270/232/bestvideo[protocol=m3u8_native][height<=1080]/bv*[height<=1080]+ba/b[height<=1080]/b",
         "--merge-output-format", "mp4",
         "--download-sections", section,
         "--force-keyframes-at-cuts",

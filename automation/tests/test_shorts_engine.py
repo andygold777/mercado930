@@ -138,7 +138,7 @@ class ScheduleTests(unittest.TestCase):
     def test_workflow_is_daily_single_cron(self):
         workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "shorts-autopost.yml"
         text = workflow.read_text(encoding="utf-8")
-        self.assertIn("name: Mercado 930 Shorts engine v8 Pro (Daily)", text)
+        self.assertIn("name: Mercado 930 Shorts engine v10 Studio (Daily)", text)
         self.assertIn('cron: "0 16 * * *"', text)
         self.assertNotIn('cron: "0 15 * * *"', text)
         self.assertEqual(text.count("cron:"), 1)
@@ -225,7 +225,9 @@ class CaptionTests(unittest.TestCase):
         self.assertIn("#Shorts", cap)
         self.assertIn("financier", cap.lower())
         yt = se.youtube_snippet("es", "clip")
-        self.assertIn("#Shorts", yt["title"])
+        self.assertNotIn("Coach Zuri #Shorts", yt["title"])
+        self.assertIn("title_format_id", yt)
+        self.assertIn("#Shorts", yt["description"])
         self.assertLessEqual(len(yt["title"]), 100)
 
     def test_ambient_wav_duration(self):
@@ -633,7 +635,7 @@ class V5ProTemplateTests(unittest.TestCase):
             outro = se.outro_copy("es", index=i)
             se.assert_no_english_leak(outro["cta"] + " " + " ".join(outro["subline"]) + " " + outro["voice_text"])
             self.assertEqual(se.OUTRO_MAX_TEMPO, 1.0)
-        self.assertEqual(se.outro_copy("en", index=1)["cta"], "LINK IN BIO")
+        self.assertIn(se.outro_copy("en", index=1)["cta"], {"LINK IN BIO", "TRY THE FREE CALCULATOR"})
         self.assertEqual(se.stat_card_copy("en")[1]["headline"], "WAIT FOR CONFIRMATION")
         a = se.pick_cta_index("2026-12-21", "es")
         self.assertEqual(a, se.pick_cta_index("2026-12-21", "es"))

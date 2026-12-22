@@ -49,6 +49,8 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from brand import (  # noqa: E402
+    CALC_EN,
+    CALC_ES,
     CRUCIAL,
     DISCLAIMER_EN,
     DISCLAIMER_ES,
@@ -573,12 +575,15 @@ def broll_cutaways_ready(directory: Path | None = None) -> bool:
 
 def pick_broll_cutaways(seed: str | None = None, directory: Path | None = None) -> list[Path]:
     folder = Path(directory or CHAR_VIDEO_DIR)
-    names = [name for name in BROLL_CUTAWAY_NAMES if _clip_ready(folder / name)]
-    if len(names) < 2:
-        return [folder / name for name in names]
-    start = _seed_index(seed, len(names), salt="broll-cutaway")
-    chosen = [names[start], names[(start + 1) % len(names)]]
-    return [folder / name for name in chosen]
+    pool: list[Path] = []
+    hf_dir = ASSETS_DIR / "broll_higgsfield"
+    if directory is None and hf_dir.exists():
+        pool.extend([p for p in sorted(hf_dir.glob("hf_*.mp4")) if _clip_ready(p)])
+    pool.extend([folder / name for name in BROLL_CUTAWAY_NAMES if _clip_ready(folder / name)])
+    if len(pool) < 2:
+        return pool
+    start = _seed_index(seed, len(pool), salt="broll-cutaway")
+    return [pool[start], pool[(start + 1) % len(pool)]]
 
 
 def _clamp_cutaway(start: float, duration: float, lo: float, hi: float) -> tuple[float, float] | None:
@@ -926,12 +931,14 @@ def intro_copy(lang: str, topic: str = "") -> dict:
     if lang == "en":
         return {
             "lines": [
-                [{"t": "DON'T TRADE"}],
-                [{"t": "THE 9:30"}],
-                [{"t": "WITHOUT MARKING THIS", "hl": True}],
+                [{"t": "WAIT FOR THE"}],
+                [{"t": "CANDLE CLOSE", "hl": True}],
             ],
-            "voice_text": "Don't trade the nine thirty open without marking this.",
-            "font_size": 88,
+            "voice_text": (
+                "If you don't wait for the candle close, that arrow takes you out. "
+                "This is how you read the colors in Vector Games."
+            ),
+            "font_size": 84,
         }
     return {
         "lines": [
@@ -944,7 +951,32 @@ def intro_copy(lang: str, topic: str = "") -> dict:
     }
 
 
+EN_V8_STAT_CARDS = (
+    {"kicker": "CANDLE CLOSE", "headline": "WAIT FOR CONFIRMATION"},
+    {"kicker": "VG COLORS", "headline": "DON'T FIGHT THE ARROW"},
+    {"kicker": "9:30 OPEN", "headline": "ATM: SET AND WAIT"},
+)
+
+EN_V8_OUTRO = {
+    "cta": "TRY THE FREE CALCULATOR",
+    "subline": ["Open the link in bio", "and see the tools we use"],
+    "voice_text": (
+        "Save this video and open the link in bio to try the free calculator "
+        "and see the tools we use every morning."
+    ),
+}
+
+
 def outro_copy(lang: str, seed: str | None = None, index: int | None = None) -> dict:
+    if lang == "en":
+        return {
+            "catchphrase": [],
+            "cta": EN_V8_OUTRO["cta"],
+            "subline": list(EN_V8_OUTRO["subline"]),
+            "footer": FOOTER_EN,
+            "voice_text": EN_V8_OUTRO["voice_text"],
+            "cta_index": 2,
+        }
     variants = CTA_VARIANTS["en" if lang == "en" else "es"]
     if index is None:
         index = 0 if seed is None else pick_cta_index(seed, lang)
@@ -970,7 +1002,7 @@ def outro_copy(lang: str, seed: str | None = None, index: int | None = None) -> 
 
 def mid_callout_copy(lang: str, scene: str | None = None) -> list[str]:
     if lang == "en":
-        return ["MAX 1%", "RISK RULE"]
+        return ["PROTECT YOUR CAPITAL", "FIRST"]
     if scene:
         return list(talking_scene_spec(scene)["mid"])
     return ["MÁXIMO 1%", "DE RIESGO"]
@@ -1579,6 +1611,31 @@ def body_script(
             "post": taught.get("post") or "",
             "topics": list(taught.get("topics") or []),
         }
+    if lang == "en":
+        pre = (
+            "Wait for the candle to close and never trade against the arrow. "
+            "In Vector Games, the green or red arrows, the Normies, are small and aim for the first target. "
+            "The gold arrow, the Goldie, aims for the second target. "
+            "The purple or blue arrow, Purp and God Play, can aim for every target. "
+            "The white arrow, the AP, confirms the direction."
+        )
+        risk = "A good trader protects capital first and looks for profits after."
+        post = (
+            "At the nine thirty New York open, the ATM is set and left alone. "
+            "The yellow X marks an exit at the candle close, and the red star is a mandatory exit. "
+            "Risk one percent per trade. "
+            "That plan is backed by the Vector Games and Crucial Markets tools. "
+            "No magic promises: discipline comes first."
+        )
+        return {
+            "voice": f"{pre} {risk} {post}",
+            "beats": beats,
+            "badge": "CLASS OF THE DAY · COACH ZURI",
+            "topic": "arrows_colors",
+            "pre": pre,
+            "post": post,
+            "topics": ["arrows_colors", "atm_exits_risk"],
+        }
     if lang == "es":
         voice = (
             "Antes de que abra Nueva York, el Coach Zuri marca la liquidez y los niveles clave directo en la gráfica. "
@@ -2004,9 +2061,30 @@ SPANISH_TTS_X_RE = re.compile(
 )
 
 
+# Spanish phonetic spellings so es-MX-JorgeNeural says tickers with Spanish letter
+# names. Spelled letters ("S P X", "A T M") get mangled in context: "del S P equis"
+# came out as "de las piquis" and "señal A T M" as "señala TM".
+SPANISH_TTS_TICKER_PHONETICS: tuple[tuple[re.Pattern, str], ...] = (
+    (re.compile(r"(?<![\w])(?:S\s+P\s+(?:X|equis)|SPX)(?![\w])", re.IGNORECASE), "ese pe equis"),
+    (re.compile(r"(?<![\w])(?:U\s+S\s+(?:treinta|30)|US\s*(?:treinta|30)|US30)(?![\w])", re.IGNORECASE), "u ese treinta"),
+    (re.compile(r"(?<![\w])(?:A\s+T\s+M|ATM)(?![\w])", re.IGNORECASE), "a te eme"),
+    (re.compile(r"(?<![\w])(?:V\s+G|VG)(?![\w])", re.IGNORECASE), "ve ge"),
+    (re.compile(r"(?<![\w])(?:NAS\s+100|NASDAQ\s+(?:cien|100))(?![\w])", re.IGNORECASE), "Nas cien"),
+)
+
+
+def phoneticize_spanish_tickers(text: str) -> str:
+    """Rewrite ticker spellings into Spanish phonetic words for TTS only."""
+    out = text or ""
+    for pattern, repl in SPANISH_TTS_TICKER_PHONETICS:
+        out = pattern.sub(repl, out)
+    return out
+
+
 def sanitize_spanish_tts(text: str) -> str:
-    """Speak standalone X as 'equis' so Edge TTS does not read it as a Roman numeral."""
-    return SPANISH_TTS_X_RE.sub("equis", text or "")
+    """Speak tickers with Spanish letter names (SPX -> 'ese pe equis', ATM -> 'a te eme')
+    and standalone X as 'equis' so Edge TTS does not read it as a Roman numeral."""
+    return SPANISH_TTS_X_RE.sub("equis", phoneticize_spanish_tickers(text or ""))
 
 
 def restore_spanish_x_captions(words: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
@@ -2175,17 +2253,32 @@ def tts_trimmed(text: str, voice: str, rate: str, mp3: Path, wav: Path, max_paus
     return media_duration(wav), words
 
 
-def synthesize_voice_words(text: str, lang: str, sources: dict, work: Path, tag: str) -> tuple[Path, list, str]:
-    rate = voice_rate(lang)
+def synthesize_voice_words(
+    text: str,
+    lang: str,
+    sources: dict,
+    work: Path,
+    tag: str,
+    rate_override: str | None = None,
+) -> tuple[Path, list, str]:
+    rate = rate_override or voice_rate(lang)
     last_err = None
     spoken = sanitize_spanish_tts(text) if lang == "es" else text
-    for voice in voice_candidates(lang, sources):
+    candidates = voice_candidates(lang, sources)
+    if lang == "en":
+        candidates = [VOICE_EN_DEFAULT] * 6
+    for voice in candidates:
         mp3 = work / f"{tag}.mp3"
         wav = work / f"{tag}.wav"
         try:
             _, words = tts_trimmed(spoken, voice, rate, mp3, wav)
             if lang == "es":
                 words = restore_spanish_x_captions(words)
+                # Collapse Spanish phonetic ticker spellings ("ese pe equis",
+                # "u ese treinta", "a te eme", "ve ge", "Nas cien"...) back into
+                # crisp tickers with the merged (start, end) span.
+                import v9_highlights as _v9h  # lazy: v9_highlights imports clip_sync
+                words = _v9h.normalize_caption_words(words)
             if wav.exists() and wav.stat().st_size > 1000:
                 log(f"voice {voice} {rate}")
                 return wav, words, voice
@@ -3264,6 +3357,140 @@ def render_chart_body(
     }
 
 
+def render_en_v8_chart_body(
+    lang: str,
+    work: Path,
+    script: dict,
+    sources: dict,
+    out_mp4: Path,
+    seed: str | None = None,
+    theme: dict | None = None,
+    cards_copy=None,
+) -> dict:
+    """English v8 Pro body: split chart/character pre, full-screen muted risk cut, split post. Andrew TTS only."""
+    theme = _theme_or_default(theme)
+    clips, synced = _body_chart_sources(seed, None)
+    pre_text, post_text = script["pre"], script["post"]
+    risk_text = "A good trader protects capital first and looks for profits after."
+    pre_wav, pre_words, _ = synthesize_voice_words(pre_text, lang, sources, work, "body_pre_vo")
+    risk_wav, risk_words, _ = synthesize_voice_words(risk_text, lang, sources, work, "body_risk_vo")
+    post_wav, post_words, _ = synthesize_voice_words(post_text, lang, sources, work, "body_post_vo")
+    pre_audio = media_duration(pre_wav)
+    risk_audio = media_duration(risk_wav)
+    post_audio = media_duration(post_wav)
+    pre_d = fr30(max(BODY_LEAD_S + pre_audio + 0.28, 3 * CHART_CUT_MIN))
+    risk_d = fr30(max(risk_audio + 0.9, 4.2))
+    post_d = fr30(max(POST_CUT_LEAD_S + post_audio + BODY_PAD_S, 2 * CHART_CUT_MIN))
+    ch_s = pre_d
+    ch_e = fr30(pre_d + risk_d)
+    body_d = fr30(ch_e + post_d)
+    pre_n = pick_chart_cut_count(pre_d, 3)
+    post_n = pick_chart_cut_count(post_d, 2)
+    pre_durs = split_cut_durations(pre_d, pre_n)
+    post_durs = split_cut_durations(post_d, post_n)
+    zoomed = []
+    for i, dur in enumerate(pre_durs + post_durs):
+        src = _chart_source_for_cut(clips, i, pre_n, synced)
+        cut = work / f"chart_cut_{i:02d}.mp4"
+        _render_chart_cut(src, dur, cut)
+        zoomed.append(cut)
+    badge_png = work / "ny_badge.png"
+    footer_png = work / "body_footer.png"
+    _ny_badge_overlay(lang, theme=theme).save(badge_png)
+    _footer_overlay(lang).save(footer_png)
+    card_copy = tuple(cards_copy) if cards_copy else stat_card_copy(lang)
+    card_fn = _split_stat_card_overlay if split_screen_ready() else _stat_card_overlay
+    card_pngs = []
+    for i, card in enumerate(card_copy):
+        path = work / f"stat_card_{i}.png"
+        card_fn(card, theme=theme).save(path)
+        card_pngs.append(path)
+    windows = stat_card_windows(pre_durs, ch_s, ch_e, post_durs, body_d)
+    pre_cards, post_cards = [], []
+    for start, end, idx in windows:
+        if idx < 2:
+            pre_cards.append((card_pngs[idx], start, end))
+        else:
+            post_cards.append((card_pngs[idx], max(0.0, start - ch_e), max(0.2, end - ch_e)))
+    pre_silent = work / "charts_pre.mp4"
+    post_silent = work / "charts_post.mp4"
+    _concat_videos(zoomed[:pre_n], pre_silent)
+    _concat_videos(zoomed[pre_n:], post_silent)
+    lay_pre = work / "lay_pre.mp4"
+    lay_post = work / "lay_post.mp4"
+    layout_chart_segment(pre_silent, badge_png, pre_d, lay_pre, animate_badge=True,
+                         footer_png=footer_png, theme=theme, cards=pre_cards, lang=lang)
+    layout_chart_segment(post_silent, badge_png, post_d, lay_post, animate_badge=False,
+                         footer_png=footer_png, theme=theme, cards=post_cards, lang=lang)
+    overlay_png = work / "mid_overlay.png"
+    _talking_mid_overlay(lang, theme=theme).save(overlay_png)
+    mid_mp4 = work / "mid.mp4"
+    _video_character_segment(character_video_path(LOOP_ANALYTICAL), overlay_png, risk_d, mid_mp4,
+                             loop=True, static_png=footer_png, animate=True)
+    raw = work / "body_raw.mp4"
+    run([
+        ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(lay_pre), "-i", str(mid_mp4), "-i", str(lay_post),
+        "-filter_complex",
+        f"[0:v]fps={FPS},setsar=1,format=yuv420p[a];"
+        f"[1:v]fps={FPS},setsar=1,format=yuv420p[b];"
+        f"[2:v]fps={FPS},setsar=1,format=yuv420p[c];"
+        f"[a][b][c]concat=n=3:v=1:a=0[v]",
+        "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+        "-r", str(FPS), "-pix_fmt", "yuv420p", str(raw),
+    ], timeout=180)
+    cut_windows = broll_cutaway_windows(pre_d, ch_e, body_d)
+    raw, cutaway_meta = apply_broll_cutaways(raw, work, seed, cut_windows, footer_png, work / "body_broll.mp4")
+    risk_lead = max(0.3, (risk_d - risk_audio) / 2)
+    pre_shift = [(s + BODY_LEAD_S, e + BODY_LEAD_S, w) for s, e, w in pre_words]
+    post_shift = [(s + ch_e + POST_CUT_LEAD_S, e + ch_e + POST_CUT_LEAD_S, w) for s, e, w in post_words]
+    phrases = group_phrases(pre_shift + post_shift, max_words=4, max_chars=26)
+    caption_y = SPLIT_KARAOKE_Y if split_screen_ready() else 1480
+    ass_path = build_ass(work / "body.ass", phrases, footer_text(lang), body_d, caption_y=caption_y)
+    hide_ass_windows(ass_path, [(ch_s, ch_e)])
+    burn_ass = ass_without_footer(ass_path, work / "body_burn.ass")
+    body_wav = work / "body_talk_mix.wav"
+    assemble_delayed_voices(
+        [(pre_wav, BODY_LEAD_S), (risk_wav, ch_s + risk_lead), (post_wav, ch_e + POST_CUT_LEAD_S)],
+        body_d, body_wav,
+    )
+    ass_esc = ffmpeg_escape(burn_ass)
+    fonts_esc = ffmpeg_escape(FONT_PATH.parent)
+    proc = subprocess.run(
+        [
+            ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(raw), "-i", str(body_wav),
+            "-filter_complex",
+            f"[0:v]ass='{ass_esc}':fontsdir='{fonts_esc}',format=yuv420p,fps={FPS}[v];"
+            f"[1:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{body_d:.3f}[a]",
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-profile:v", "high",
+            "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-t", f"{body_d:.3f}", "-movflags", "+faststart", str(out_mp4),
+        ],
+        timeout=180, capture_output=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError("english v8 chart body failed: " + proc.stderr.decode("utf-8", "replace")[-700:])
+    return {
+        "char_start": ch_s,
+        "char_end": ch_e,
+        "cuts": pre_durs + post_durs,
+        "broll": [p.name for p in clips[: pre_n + post_n]],
+        "stat_cards": [(s, e, i) for s, e, i in windows],
+        "theme": theme["name"],
+        "body_d": body_d,
+        "body_wav": str(body_wav),
+        "broll_cutaways": cutaway_meta,
+        "split_screen": split_screen_ready(),
+        "voice_windows": [
+            [BODY_LEAD_S, BODY_LEAD_S + pre_audio, "pre_tts"],
+            [ch_s + risk_lead, ch_s + risk_lead + risk_audio, "risk_tts"],
+            [ch_e + POST_CUT_LEAD_S, ch_e + POST_CUT_LEAD_S + post_audio, "post_tts"],
+        ],
+    }
+
+
 def render_talking_chart_body(
     lang: str,
     work: Path,
@@ -3675,6 +3902,8 @@ def render_short(
     )
     if use_vg_fallback:
         synced_cards = clip_sync.fallback_stat_cards(scene or None, seed, lang)
+    if lang == "en":
+        synced_cards = EN_V8_STAT_CARDS
     scene_spec = talking_scene_spec(scene) if scene else None
     intro = talking_intro_copy(scene, lang) if char_mode == "talking" else intro_copy(lang, script.get("topic") or "")
     outro = talking_outro_copy(scene, lang) if char_mode == "talking" else outro_copy(lang, seed=seed)
@@ -3820,7 +4049,13 @@ def render_short(
             body_mode = "branded"
 
     if body_mode != "clip":
-        if char_mode == "talking":
+        if lang == "en" and char_mode == "animated" and script.get("pre") and script.get("post"):
+            chart_info = render_en_v8_chart_body(
+                lang, work, script, sources, body_mp4, seed=seed, theme=theme, cards_copy=synced_cards,
+            )
+            body_d = float(chart_info.get("body_d") or media_duration(body_mp4))
+            body_wav = Path(chart_info["body_wav"])
+        elif char_mode == "talking":
             chart_info = render_talking_chart_body(
                 lang, work, script["voice"], sources, body_mp4, seed=seed, theme=theme, scene=scene,
                 chart_clips=synced_clips or None, cards_copy=synced_cards,
@@ -3982,6 +4217,94 @@ def try_daily_recap(args, sources: dict, work: Path, lang: str, out_mp4: Path, m
     return result
 
 
+
+SPANISH_TOPIC_LABELS = {
+    "spx_pairing": "Emparejar SPX con confirmación de NAS100",
+    "atm_range_pullback": "Esperar el retroceso en la señal ATM",
+    "arrows_colors": "Esperar el cierre de vela en las flechas",
+}
+
+
+def spanish_class_title(title: str, video: dict | None = None, topic: str = "") -> str:
+    """Spanish-safe class title for ES descriptions/captions.
+
+    English source titles (e.g. 'Live Day Trading: Watch a Real Trade From Entry to Exit') often slip past
+    is_probably_english(); for Spanish copy we never quote an English title. Prefer the Spanish topic label,
+    then the generic Spanish topic phrase.
+    """
+    t = (title or "").strip()
+    if t and not is_probably_english(t):
+        words = re.findall(r"[A-Za-z']+", t.lower())
+        english_markers = {"live", "day", "trading", "watch", "trade", "real", "from", "entry", "exit", "how",
+                           "open", "market", "setup", "strategy", "the", "and", "to", "of", "in", "on", "my"}
+        if not any(w in english_markers for w in words):
+            return t
+    label = SPANISH_TOPIC_LABELS.get((topic or "").strip())
+    if label:
+        return label
+    loc = spanish_topic_from_meta({**(video or {}), "title": t})
+    return loc[0].upper() + loc[1:]
+
+
+# ------------------------------------------------------------------ UTM tracking (own links only)
+# Affiliate (Whop / Crucial), YouTube class and Telegram links are NEVER tagged.
+OWN_TRACKED_HOSTS = ("andygold777.github.io",)
+UTM_KEYS = ("utm_source", "utm_medium", "utm_campaign", "utm_content")
+
+
+def _utm_slug(value: str) -> str:
+    """Lowercase ASCII slug: accents stripped, non-alphanumerics collapsed to '_'."""
+    txt = unicodedata.normalize("NFKD", str(value or ""))
+    txt = "".join(c for c in txt if not unicodedata.combining(c)).lower()
+    return re.sub(r"[^a-z0-9]+", "_", txt).strip("_")
+
+
+def utm_campaign_for(episode_number: int = 1, topic: str = "spx_pairing") -> str:
+    try:
+        ep = max(1, int(episode_number))
+    except Exception:
+        ep = 1
+    return f"ep{ep:02d}_{_utm_slug(topic) or 'general'}"
+
+
+def with_utm(url: str, *, source: str, medium: str = "short", campaign: str = "", content: str = "") -> str:
+    """Append UTM params to *our own* site/calculator URLs, preserving existing query + fragment.
+
+    Any URL not on OWN_TRACKED_HOSTS (affiliate Whop/Crucial links, YouTube, Telegram, ...) is returned
+    unchanged, so an accidental call can never alter an affiliate link.
+    """
+    raw = (url or "").strip()
+    if not raw:
+        return url
+    parts = urllib.parse.urlsplit(raw)
+    host = (parts.hostname or "").lower()
+    if host not in OWN_TRACKED_HOSTS:
+        return raw
+    pairs = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True) if k not in UTM_KEYS]
+    values = {"utm_source": source, "utm_medium": medium, "utm_campaign": campaign, "utm_content": content}
+    for key in UTM_KEYS:
+        val = str(values.get(key) or "").strip()
+        if val:
+            pairs.append((key, val))
+    query = urllib.parse.urlencode(pairs, quote_via=urllib.parse.quote)
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
+
+
+def _tag_own_links(text: str, *, source: str, medium: str, campaign: str, content: str) -> str:
+    """Replace bare occurrences of our Calculator/Site links inside a text with UTM-tagged versions."""
+    # Longest first + boundary lookahead so SITE (".../mercado930/") never matches inside
+    # CALC (".../mercado930/calculator/") or inside an already-tagged URL.
+    for link in sorted({CALC_EN, CALC_ES, SITE_EN, SITE_ES}, key=len, reverse=True):
+        tagged = with_utm(link, source=source, medium=medium, campaign=campaign, content=content)
+        if tagged != link:
+            text = re.sub(re.escape(link) + r"(?![A-Za-z0-9_/?#=&%-])", lambda _m: tagged, text)
+    return text
+
+
+def _utm_content(lang: str, mode: str) -> str:
+    return f"{'en' if lang == 'en' else 'es'}_{_utm_slug(mode) or 'recap'}"
+
+
 # ------------------------------------------------------------------ captions + distribution
 def public_video_view(lang: str, video: dict | None) -> dict:
     video = dict(video or {})
@@ -3993,77 +4316,188 @@ def public_video_view(lang: str, video: dict | None) -> dict:
     return video
 
 
-def tiktok_caption(lang: str, mode: str, video: dict | None = None) -> str:
+def pinned_comment(
+    lang: str,
+    video: dict | None = None,
+    *,
+    mode: str = "recap",
+    topic: str = "spx_pairing",
+    episode_number: int = 1,
+) -> str:
+    video = public_video_view(lang, video)
+    url = (video.get("url") or YOUTUBE).strip()
+    if lang == "en":
+        text = (
+            "Do you trade SPX solo or wait for confirmation with US30 / NAS100? Drop your rule below 👇\n\n"
+            f"Free 1% Risk Calculator:\n{CALC_EN}\n\n"
+            f"Vector Games Tools (Whop):\n{WHOP}\n\n"
+            f"Crucial Markets Broker:\n{CRUCIAL}\n\n"
+            f"Full Class (@vectorgames_):\n{url}"
+        )
+    else:
+        text = (
+            "¿Entras en SPX solo o esperas confirmación con US30 / NAS100? Cuéntame abajo 👇\n\n"
+        f"Calculadora gratuita de riesgo 1%:\n{CALC_ES}\n\n"
+        f"Herramientas Vector Games (Whop):\n{WHOP}\n\n"
+        f"Broker Crucial Markets:\n{CRUCIAL}\n\n"
+        f"Clase completa (@vectorgames_):\n{url}"
+    )
+    return _tag_own_links(
+        text,
+        source="youtube_shorts",
+        medium="organic_short",
+        campaign=utm_campaign_for(episode_number, topic),
+        content=_utm_content(lang, mode),
+    )
+
+
+def tiktok_caption(
+    lang: str,
+    mode: str,
+    video: dict | None = None,
+    *,
+    topic: str = "spx_pairing",
+    episode_number: int = 1,
+) -> str:
     video = public_video_view(lang, video)
     title = (video.get("display_title") or video.get("title") or "").strip()
+    if lang != "en" and title:
+        title = spanish_class_title(title, video, topic)
     url = (video.get("url") or YOUTUBE).strip()
     if lang == "en":
-        if title:
-            hook = f"Coach Zuri class of the day: {title}"
-        elif mode == "clip":
-            hook = "Coach Zuri live clip from Vector Games."
-        else:
-            hook = "Level 9:30. NY open map with Coach Zuri."
-        return (
-            f"{hook}\n\n"
-            f"{url}\n"
-            "5× buying power · PAMM · 1% risk\n"
-            f"{SITE_EN}\n"
+        hook = f"Live class breakdown: {title}" if title else "NY 9:30 Open Playbook with Coach Zuri."
+        caption = (
+            f"{hook}\n"
+            "Do you trade SPX solo or wait for confirmation? Drop it below.\n\n"
+            f"Free 1% Risk Calculator: {CALC_EN}\n"
+            f"Full class: {url}\n"
             f"{TELEGRAM} · {YOUTUBE}\n\n"
-            "#Shorts #VectorGames #Mercado930 #NYOpen #TradingStrategy #LotSize\n"
+            "#Shorts #VectorGames #Mercado930 #NYOpen #TradingStrategy #RiskManagement\n"
             f"{DISCLAIMER_EN}"
         )
-    if title:
-        hook = f"Clase de hoy del Coach Zuri: {title}"
-    elif mode == "clip":
-        hook = "Clip del Coach Zuri en Vector Games."
-    else:
-        hook = "Nivel 9:30. Mapa de la apertura de Nueva York con el Coach Zuri."
+        return _tag_own_links(
+            caption,
+            source="tiktok",
+            medium="organic_short",
+            campaign=utm_campaign_for(episode_number, topic),
+            content=_utm_content(lang, mode),
+        )
+    hook = f"Resumen de la clase en vivo: {title}" if title else "Guía de la apertura 9:30 con Coach Zuri."
     caption = (
-        f"{hook}\n\n"
-        f"{url}\n"
-        "Cinco veces tu capital · PAMM · riesgo 1%\n"
-        f"{SITE_ES}\n"
+        f"{hook}\n"
+        "¿Entras en SPX solo o esperas confirmación? Cuéntame abajo.\n\n"
+        f"Calculadora gratuita de riesgo 1%: {CALC_ES}\n"
+        f"Clase completa: {url}\n"
         f"{TELEGRAM} · {YOUTUBE}\n\n"
-        "#Shorts #VectorGames #Mercado930 #AperturaNY #Lotaje\n"
-        f"{DISCLAIMER_ES} {DISCLAIMER_SHORT_ES}."
+        "#Shorts #VectorGames #Mercado930 #AperturaNY #GestionDeRiesgo\n"
+        f"{DISCLAIMER_ES}"
     )
     assert_no_english_leak(hook + " " + title)
-    return caption
+    return _tag_own_links(
+        caption,
+        source="tiktok",
+        medium="organic_short",
+        campaign=utm_campaign_for(episode_number, topic),
+        content=_utm_content(lang, mode),
+    )
 
 
-def youtube_snippet(lang: str, mode: str, video: dict | None = None) -> dict:
+def youtube_snippet(
+    lang: str,
+    mode: str,
+    video: dict | None = None,
+    *,
+    asset: str = "SPX",
+    topic: str = "spx_pairing",
+    episode_number: int = 1,
+    seed: str | None = None,
+    ledger: dict | None = None,
+    title_format_override: str | None = None,
+) -> dict:
+    import v9_highlights as _v9
+
     video = public_video_view(lang, video)
     title_src = (video.get("display_title") or video.get("title") or "").strip()
+    if lang != "en" and title_src:
+        title_src = spanish_class_title(title_src, video, topic)
+    highlight = (video.get("highlight_summary") or "").strip()
     url = (video.get("url") or YOUTUBE).strip()
+    seed_str = seed or f"{dt.date.today().isoformat()}|{lang}|{mode}|{topic}|{title_src[:40]}"
+    title, title_format_id = _v9.render_youtube_title(
+        lang,
+        asset=asset,
+        topic=topic,
+        episode_number=episode_number,
+        seed=seed_str,
+        ledger=ledger,
+        format_override=title_format_override,
+    )
     if lang == "en":
-        title = "Coach Zuri class of the day · Vector Games #Shorts"
-        if title_src:
-            title = f"{title_src[:70]} · Coach Zuri #Shorts"
-        elif mode == "clip":
-            title = "Coach Zuri clip · Vector Games #Shorts"
+        lead = highlight or (
+            f"Real live-class breakdown from today's Coach Zuri session ({title_src}): "
+            "pair SPX with US30/NAS100 for higher accuracy, wait for the ATM pullback, and cap risk at 1%."
+            if title_src else
+            "Real live-class breakdown: pair SPX with US30/NAS100 for higher accuracy, wait for the ATM pullback, and cap risk at 1%."
+        )
         desc = (
-            f"{title_src}\n{url}\n\n"
-            "Daily NY open map, 5× buying power, PAMM (~15%/mo approx., risk of loss), "
-            f"and the 1% risk lot calculator.\n\n{SITE_EN}\n{TELEGRAM}\n{YOUTUBE}\n"
-            f"{CRUCIAL}\n{WHOP}\n\n{DISCLAIMER_EN}\n#Shorts"
+            f"{lead}\n\n"
+            "Do you trade SPX solo or wait for confirmation? Drop it below.\n\n"
+            "--- LINKS ---\n"
+            "Free 1% Risk & Lot Calculator:\n"
+            f"{CALC_EN}\n\n"
+            "Vector Games Indicators & Community (Whop):\n"
+            f"{WHOP}\n\n"
+            "Crucial Markets Broker (5x Buying Power & PAMM):\n"
+            f"{CRUCIAL}\n\n"
+            "Full Live Class (@vectorgames_):\n"
+            f"{url}\n\n"
+            "Daily NY Open Hub & Telegram:\n"
+            f"{SITE_EN}\n"
+            f"{TELEGRAM}\n\n"
+            f"{DISCLAIMER_EN}\n"
+            "#Shorts #VectorGames #Mercado930 #NYOpen #SPX #NAS100 #TradingStrategy"
         )
     else:
-        title = "Clase de hoy · Coach Zuri #Shorts"
-        if title_src:
-            title = f"{title_src[:70]} · Coach Zuri #Shorts"
-        elif mode == "clip":
-            title = "Clip Coach Zuri · Vector Games #Shorts"
-        desc = (
-            f"{title_src}\n{url}\n\n"
-            "Mapa de la apertura de Nueva York, cinco veces tu capital, PAMM (~15%/mes aprox., riesgo de pérdida) "
-            f"y riesgo del 1%.\n\n{SITE_ES}\n{TELEGRAM}\n{YOUTUBE}\n"
-            f"{CRUCIAL}\n{WHOP}\n\n{DISCLAIMER_ES} {DISCLAIMER_SHORT_ES}.\n#Shorts"
+        lead = highlight or (
+            f"Resumen real de la clase en vivo de hoy con Coach Zuri ({title_src}): "
+            "empareja SPX con US30 o NAS100 para subir tu precisión, espera el retroceso en ATM y limita el riesgo al 1%."
+            if title_src else
+            "Resumen real de la clase en vivo: empareja SPX con US30 o NAS100 para subir tu precisión, espera el retroceso en ATM y limita el riesgo al 1%."
         )
-        assert_no_english_leak(title + " " + title_src)
+        desc = (
+            f"{lead}\n\n"
+            "¿Entras en SPX solo o esperas confirmación? Cuéntame abajo.\n\n"
+            "--- ENLACES ---\n"
+            "Calculadora Gratuita de Riesgo 1% y Lotaje:\n"
+            f"{CALC_ES}\n\n"
+            "Indicadores y Comunidad Vector Games (Whop):\n"
+            f"{WHOP}\n\n"
+            "Broker Crucial Markets (5x y PAMM):\n"
+            f"{CRUCIAL}\n\n"
+            "Clase Completa en Vivo (@vectorgames_):\n"
+            f"{url}\n\n"
+            "Sitio Oficial y Telegram:\n"
+            f"{SITE_ES}\n"
+            f"{TELEGRAM}\n\n"
+            f"{DISCLAIMER_ES}\n"
+            "#Shorts #VectorGames #Mercado930 #AperturaNY #SPX #NAS100 #TradingEnVivo"
+        )
+        assert_no_english_leak(title + " " + title_src + " " + lead)
+    ok, violations = _v9.validate_honest_finance_copy(title + " " + lead, lang)
+    if not ok:
+        raise ValueError(f"YouTube snippet failed finance honesty check: {violations}")
+    desc = _tag_own_links(
+        desc,
+        source="youtube_shorts",
+        medium="organic_short",
+        campaign=utm_campaign_for(episode_number, topic),
+        content=_utm_content(lang, mode),
+    )
     return {
         "title": title[:100],
+        "title_format_id": title_format_id,
         "description": desc,
+        "pinned_comment": pinned_comment(lang, video, mode=mode, topic=topic, episode_number=episode_number),
         "tags": ["Shorts", "Vector Games", "Mercado 930", "Coach Zuri", "NY Open"],
         "categoryId": "22",
     }
@@ -4114,6 +4548,36 @@ def upload_youtube_short(mp4: Path, lang: str, mode: str, video: dict | None = N
     raw = mp4.read_bytes()
     put = urllib.request.Request(
         upload_url, data=raw, method="PUT",
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "video/mp4"},
+    )
+    with urllib.request.urlopen(put, timeout=180) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def upload_youtube_snippet(mp4: Path, snippet: dict) -> dict:
+    """Upload with a prebuilt snippet (v10 Studio title/description/tags), same flow as upload_youtube_short."""
+    token = refresh_youtube_token()
+    body_snippet = {k: snippet[k] for k in ("title", "description", "tags", "categoryId") if k in snippet}
+    meta = {
+        "snippet": body_snippet,
+        "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False},
+    }
+    init_url = YT_UPLOAD_URL + "?uploadType=resumable&part=snippet,status"
+    req = urllib.request.Request(
+        init_url, data=json.dumps(meta).encode("utf-8"), method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": "video/mp4",
+            "X-Upload-Content-Length": str(Path(mp4).stat().st_size),
+        },
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        upload_url = resp.headers.get("Location")
+    if not upload_url:
+        raise RuntimeError("YouTube resumable init returned no Location")
+    put = urllib.request.Request(
+        upload_url, data=Path(mp4).read_bytes(), method="PUT",
         headers={"Authorization": f"Bearer {token}", "Content-Type": "video/mp4"},
     )
     with urllib.request.urlopen(put, timeout=180) as resp:
@@ -4178,6 +4642,10 @@ def write_package(out_dir: Path, mp4: Path, caption: str, meta: dict) -> None:
         if script_src.exists():
             script = script_src.read_text(encoding="utf-8")
     (out_dir / "script.txt").write_text((script or caption) + "\n", encoding="utf-8")
+    # v10 Studio editorial cover: ship it next to the Short (TikTok cover / artifact)
+    cover_src = Path(mp4).parent / f"{Path(mp4).stem}_cover.png"
+    if cover_src.exists():
+        shutil.copy2(cover_src, out_dir / "cover.png")
     preview_src = Path(mp4).parent / "preview.png"
     preview_dst = out_dir / "preview.png"
     if preview_src.exists() and preview_src.resolve() != preview_dst.resolve():
@@ -4211,6 +4679,18 @@ def parse_args(argv=None):
         default="",
         choices=["", "studio", "office", "levels", "arrows"],
         help="Optional talking-scene override: studio, office, levels, or arrows",
+    )
+    p.add_argument(
+        "--engine",
+        default="v10",
+        choices=["v10", "legacy"],
+        help="v10 Studio (default) renders the real-class highlight Short and falls back to the v8 engine; legacy forces v8",
+    )
+    p.add_argument(
+        "--v9-format",
+        default="auto",
+        choices=["auto", "faceless", "avatar"],
+        help="v9 1-and-1 alternation format: auto, faceless, or avatar",
     )
     p.add_argument(
         "--hook-variant",
@@ -4257,33 +4737,56 @@ def main(argv=None) -> int:
     except Exception as e:
         log(f"daily video metadata unavailable: {e}")
 
-    try:
-        result = render_short(
-            lang, sources, work, out_mp4,
-            meta=video_meta,
-            mode=args.mode,
-            video_url=args.video_url,
-            beat=args.beat or None,
-            theme_name=args.theme or None,
-            now=now,
-            talking_character=not args.no_talking_character,
-            character_scene=args.character_scene or None,
-            hook_variant=args.hook_variant or None,
-        )
-        meta.update(result)
-        mode_used = meta.get("mode") or mode_used
-    except Exception as e:
-        if args.mode == "clip":
-            log(f"clip mode failed: {e}")
-            return 1
-        log(f"engine error: {e}")
-        return 1
+    v10_result = None
+    if getattr(args, "engine", "v10") == "v10" and args.mode != "clip":
+        try:
+            import v9_renderer  # lazy: v9_renderer imports shorts_engine
+
+            v10_result = v9_renderer.render_v10_daily(
+                lang, sources, work, out_mp4,
+                video_meta=video_meta,
+                video_url=args.video_url,
+                format_mode=getattr(args, "v9_format", "auto") or "auto",
+                update_ledger=not args.dry_run,
+            )
+            meta.update(v10_result)
+            mode_used = "recap"
+            log(f"v10 Studio render ok ({v10_result.get('format_used')}, topic {v10_result.get('topic')})")
+        except Exception as e:
+            v10_result = None
+            log(f"v10 Studio unavailable, falling back to previous engine: {e}")
+    if v10_result is None:
+      try:
+          result = render_short(
+              lang, sources, work, out_mp4,
+              meta=video_meta,
+              mode=args.mode,
+              video_url=args.video_url,
+              beat=args.beat or None,
+              theme_name=args.theme or None,
+              now=now,
+              talking_character=not args.no_talking_character,
+              character_scene=args.character_scene or None,
+              hook_variant=args.hook_variant or None,
+          )
+          meta.update(result)
+          mode_used = meta.get("mode") or mode_used
+      except Exception as e:
+          if args.mode == "clip":
+              log(f"clip mode failed: {e}")
+              return 1
+          log(f"engine error: {e}")
+          return 1
 
     info = ffprobe_info(out_mp4)
     meta["probe"] = info
     video_for_copy = meta.get("video") or video_meta
-    caption = tiktok_caption(lang, meta.get("mode") or mode_used, video_for_copy)
-    snippet = youtube_snippet(lang, meta.get("mode") or mode_used, video_for_copy)
+    if meta.get("engine_version") == "v10_studio" and meta.get("youtube_snippet"):
+        snippet = dict(meta["youtube_snippet"])
+        caption = str(meta.get("tiktok_caption") or tiktok_caption(lang, "recap", video_for_copy))
+    else:
+        caption = tiktok_caption(lang, meta.get("mode") or mode_used, video_for_copy)
+        snippet = youtube_snippet(lang, meta.get("mode") or mode_used, video_for_copy)
     meta["youtube_title"] = snippet["title"]
     meta["youtube_description"] = snippet["description"]
     if lang == "es":
@@ -4302,7 +4805,10 @@ def main(argv=None) -> int:
     upload_mp4 = out_dir / "video.mp4" if (out_dir / "video.mp4").exists() else out_dir / "short.mp4"
     if yt_secrets_present():
         try:
-            yt = upload_to_youtube(upload_mp4, lang, meta.get("mode") or "recap", video_for_copy)
+            if meta.get("engine_version") == "v10_studio":
+                yt = upload_youtube_snippet(upload_mp4, snippet)
+            else:
+                yt = upload_to_youtube(upload_mp4, lang, meta.get("mode") or "recap", video_for_copy)
             meta["youtube_id"] = yt.get("id")
             log(f"YouTube Short uploaded: {yt.get('id')}")
         except Exception as e:
