@@ -112,7 +112,7 @@ TALKING_SCENES = {
         "outro": TALK_OUTRO_ES,
         "hook_voice": "No operes la apertura de las nueve y media sin marcar esto primero.",
         "risk_voice": "Máximo uno por ciento de riesgo. Sin excepciones.",
-        "outro_voice": "Disciplina primero. El dinero llega después. Entra al link en bio.",
+        "outro_voice": "Disciplina primero. El dinero llega después. Entra al link en el perfil.",
         "intro": {
             "lines": [
                 [{"t": "NO OPERES"}],
@@ -125,9 +125,9 @@ TALKING_SCENES = {
         "mid": ["MÁXIMO 1%", "DE RIESGO"],
         "outro_copy": {
             "catchphrase": [],
-            "cta": "LINK EN BIO",
-            "subline": ["En el link en bio"],
-            "voice_text": "Disciplina primero. El dinero llega después. Entra al link en bio.",
+            "cta": "LINK EN EL PERFIL",
+            "subline": ["En el link en el perfil"],
+            "voice_text": "Disciplina primero. El dinero llega después. Entra al link en el perfil.",
             "cta_index": 1,
         },
     },
@@ -137,7 +137,7 @@ TALKING_SCENES = {
         "outro": TALK_OUTRO_OFFICE_ES,
         "hook_voice": "El noventa por ciento quema su cuenta en los primeros quince minutos.",
         "risk_voice": "Un buen trader protege su capital primero y busca ganancias después.",
-        "outro_voice": "Guarda este video y usa la calculadora gratis en el link en bio.",
+        "outro_voice": "Guarda este video y usa la calculadora gratis en el link en el perfil.",
         "intro": {
             "lines": [
                 [{"t": "EL 90% QUEMA SU CUENTA"}],
@@ -150,8 +150,8 @@ TALKING_SCENES = {
         "outro_copy": {
             "catchphrase": [],
             "cta": "USA LA CALCULADORA GRATIS",
-            "subline": ["En el link en bio"],
-            "voice_text": "Guarda este video y usa la calculadora gratis en el link en bio.",
+            "subline": ["En el link en el perfil"],
+            "voice_text": "Guarda este video y usa la calculadora gratis en el link en el perfil.",
             "cta_index": 2,
         },
     },
@@ -164,7 +164,7 @@ TALKING_SCENES = {
             "marca estos niveles o el mercado te va a sacar."
         ),
         "risk_voice": "Un buen trader protege su capital primero y busca ganancias después.",
-        "outro_voice": "Guarda este video y usa la calculadora gratis en el link en bio.",
+        "outro_voice": "Guarda este video y usa la calculadora gratis en el link en el perfil.",
         "intro": {
             "lines": [
                 [{"t": "MARCA ESTOS NIVELES"}],
@@ -180,8 +180,8 @@ TALKING_SCENES = {
         "outro_copy": {
             "catchphrase": [],
             "cta": "USA LA CALCULADORA GRATIS",
-            "subline": ["En el link en bio"],
-            "voice_text": "Guarda este video y usa la calculadora gratis en el link en bio.",
+            "subline": ["En el link en el perfil"],
+            "voice_text": "Guarda este video y usa la calculadora gratis en el link en el perfil.",
             "cta_index": 2,
         },
     },
@@ -195,7 +195,7 @@ TALKING_SCENES = {
         ),
         "risk_voice": "Un buen trader protege su capital primero y busca ganancias después.",
         "outro_voice": (
-            "Guarda este video y entra al link en bio para probar la calculadora gratis "
+            "Guarda este video y entra al link en el perfil para probar la calculadora gratis "
             "y ver las herramientas que usamos cada mañana."
         ),
         "intro": {
@@ -213,9 +213,9 @@ TALKING_SCENES = {
         "outro_copy": {
             "catchphrase": [],
             "cta": "USA LA CALCULADORA GRATIS",
-            "subline": ["En el link en bio"],
+            "subline": ["En el link en el perfil"],
             "voice_text": (
-                "Guarda este video y entra al link en bio para probar la calculadora gratis "
+                "Guarda este video y entra al link en el perfil para probar la calculadora gratis "
                 "y ver las herramientas que usamos cada mañana."
             ),
             "cta_index": 2,
@@ -318,19 +318,19 @@ CTA_VARIANTS = {
             ),
         },
         {
-            "cta": "LINK EN BIO",
+            "cta": "LINK EN EL PERFIL",
             "subline": ["guía gratis de apertura NY", "y herramientas"],
             "voice_text": (
                 "Disciplina primero. El dinero llega después. "
-                "Entra al link en bio: guía gratis de apertura NY y herramientas."
+                "Entra al link en el perfil: guía gratis de apertura NY y herramientas."
             ),
         },
         {
             "cta": "GUARDA ESTE VIDEO",
-            "subline": ["y entra al link en bio", "para empezar hoy"],
+            "subline": ["y entra al link en el perfil", "para empezar hoy"],
             "voice_text": (
                 "Disciplina primero. El dinero llega después. "
-                "Guarda este video y entra al link en bio para empezar hoy."
+                "Guarda este video y entra al link en el perfil para empezar hoy."
             ),
         },
     ),
@@ -397,7 +397,7 @@ NS = {
     "media": "http://search.yahoo.com/mrss/",
 }
 
-FOOTER_ES = "Link en bio · No es asesoría financiera"
+FOOTER_ES = "Link en el perfil · No es asesoría financiera"
 FOOTER_EN = "Link in bio · Not financial advice"
 DISCLAIMER_SHORT_ES = "No es asesoría financiera"
 DISCLAIMER_SHORT_EN = "Not financial advice"
@@ -1292,7 +1292,7 @@ def _talking_outro_cta_overlay(outro: dict) -> Image.Image:
 def _talking_outro_static(outro: dict, lang: str) -> Image.Image:
     ov = _scrim_overlay(start_y=1280, strength=210)
     d = ImageDraw.Draw(ov)
-    sub = outro.get("subline") or ["En el link en bio"]
+    sub = outro.get("subline") or ["En el link en el perfil"]
     line = sub[0] if isinstance(sub, (list, tuple)) else str(sub)
     _draw_centered_runs(d, [{"t": line}], TALK_CTA_Y + 148, 46, stroke=6)
     ov.alpha_composite(_footer_overlay(lang))

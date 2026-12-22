@@ -65,6 +65,30 @@ VOICE_RATES_V10: dict[str, str] = {
     "outro": "+6%",
 }
 
+# Spanish (es-MX-JorgeNeural) needs calmer, authoritative pacing so tickers
+# (US30, NAS100, ATM, VG) and clauses stay crisp and easy to follow.
+VOICE_RATES_V10_ES: dict[str, str] = {
+    "hook": "+1%",
+    "part_a": "-3%",
+    "part_b": "-3%",
+    "risk": "-5%",
+    "outro": "-1%",
+}
+
+
+def voice_rates_for_lang(lang: str) -> dict[str, str]:
+    """Per-beat Edge TTS rates: EN keeps the punchy studio pacing, ES is calmer."""
+    return dict(VOICE_RATES_V10_ES if lang != "en" else VOICE_RATES_V10)
+
+
+# v10 ES/EN glitch fix: clean scene structure
+XFADE_V10_S = 0.22                 # smooth dissolve between every major scene
+BREATH_GAP_V10_S = 0.30            # silence between major voice beats (never overlapping J-cuts)
+RULE_FLASH_CARD_V10_S = 1.80       # rule flash card length; minus the outgoing xfade => ~1.58s fully held
+OUTRO_TAIL_PAD_V10_S = 0.40        # audio+video tail after the final word so it never sounds chopped
+RISK_BROLL_V10 = "hf_candlestick_momentum.mp4"   # 1% risk rule = 3D candles
+OUTRO_BROLL_V10 = "hf_trader_charts_focus.mp4"   # outro = desk / monitors
+
 # Tight ~33-36s zero-fat teaching breakdowns grounded in real class topics (EN + ES)
 TOPIC_TEACHING_SCRIPTS: dict[str, dict[str, dict[str, Any]]] = {
     "spx_pairing": {
@@ -95,8 +119,8 @@ TOPIC_TEACHING_SCRIPTS: dict[str, dict[str, dict[str, Any]]] = {
             "outro_cta": "SAVE THIS PLAYBOOK",
             "outro_sub": ["Free 1% risk calculator & tools in bio"],
             "outro_voice": (
-                "Save this playbook and grab the free risk calculator in bio. "
-                "Educational only — and that's why you have to"
+                "Trade with confirmation, not guesswork. "
+                "Free calculator in bio. Educational only."
             ),
         },
         "es": {
@@ -124,10 +148,10 @@ TOPIC_TEACHING_SCRIPTS: dict[str, dict[str, dict[str, Any]]] = {
                 "Protege primero tu capital y deja que la confirmación trabaje."
             ),
             "outro_cta": "GUARDA ESTA GUÍA",
-            "outro_sub": ["Calculadora gratuita 1% y herramientas en bio"],
+            "outro_sub": ["Calculadora gratuita 1% y herramientas en el perfil"],
             "outro_voice": (
-                "Guarda esta guía y abre la calculadora gratuita en bio. "
-                "Solo educativo — y por eso tienes que"
+                "Opera con confirmación, no a ciegas. "
+                "Calculadora gratis en el perfil. Solo educativo."
             ),
         },
     },
@@ -159,8 +183,8 @@ TOPIC_TEACHING_SCRIPTS: dict[str, dict[str, dict[str, Any]]] = {
             "outro_cta": "SAVE THIS PLAYBOOK",
             "outro_sub": ["Free 1% risk calculator & tools in bio"],
             "outro_voice": (
-                "Save this playbook and grab the free risk calculator in bio. "
-                "Educational only — and that's why you have to"
+                "Trade with confirmation, not guesswork. "
+                "Free calculator in bio. Educational only."
             ),
         },
         "es": {
@@ -187,10 +211,10 @@ TOPIC_TEACHING_SCRIPTS: dict[str, dict[str, dict[str, Any]]] = {
                 "Un lotaje controlado aguanta rangos amplios sin presión."
             ),
             "outro_cta": "GUARDA ESTA GUÍA",
-            "outro_sub": ["Calculadora gratuita 1% y herramientas en bio"],
+            "outro_sub": ["Calculadora gratuita 1% y herramientas en el perfil"],
             "outro_voice": (
-                "Guarda esta guía y abre la calculadora gratuita en bio. "
-                "Solo educativo — y por eso tienes que"
+                "Opera con confirmación, no a ciegas. "
+                "Calculadora gratis en el perfil. Solo educativo."
             ),
         },
     },
@@ -220,8 +244,8 @@ TOPIC_TEACHING_SCRIPTS: dict[str, dict[str, dict[str, Any]]] = {
             "outro_cta": "SAVE THIS PLAYBOOK",
             "outro_sub": ["Free 1% risk calculator & tools in bio"],
             "outro_voice": (
-                "Save this playbook and grab the free risk calculator in bio. "
-                "Educational only — and that's why you have to"
+                "Trade with confirmation, not guesswork. "
+                "Free calculator in bio. Educational only."
             ),
         },
         "es": {
@@ -247,10 +271,10 @@ TOPIC_TEACHING_SCRIPTS: dict[str, dict[str, dict[str, Any]]] = {
                 "Una entrada disciplinada vale más que diez clics apurados."
             ),
             "outro_cta": "GUARDA ESTA GUÍA",
-            "outro_sub": ["Calculadora gratuita 1% y herramientas en bio"],
+            "outro_sub": ["Calculadora gratuita 1% y herramientas en el perfil"],
             "outro_voice": (
-                "Guarda esta guía y abre la calculadora gratuita en bio. "
-                "Solo educativo — y por eso tienes que"
+                "Opera con confirmación, no a ciegas. "
+                "Calculadora gratis en el perfil. Solo educativo."
             ),
         },
     },
@@ -1157,6 +1181,138 @@ def _render_chart_clean_beat(
     return out_mp4
 
 
+
+def _pick_named_broll(pool: list[Path], name: str, exclude: set[str] | None = None) -> Path | None:
+    exclude = exclude or set()
+    for cand in pool:
+        if cand.name == name and cand.name not in exclude:
+            return cand
+    return None
+
+
+def plan_v10_timeline(
+    beat_durs: dict[str, float],
+    *,
+    xfade_d: float = XFADE_V10_S,
+    breath_gap: float = BREATH_GAP_V10_S,
+    tail_pad: float = OUTRO_TAIL_PAD_V10_S,
+    lead_in: float = 0.08,
+) -> dict[str, Any]:
+    """Plan voice slots + 5 scene durations so that:
+    - scenes are Hook -> Chart A -> Chart B -> 1% Risk -> Outro (no B-roll bridge between charts)
+    - every major voice beat is followed by >= breath_gap of silence before the next beat starts
+    - each scene xfade starts inside that breathing silence (never during speech)
+    - the outro keeps tail_pad of audio+video after the last word.
+    Returns segment durations, voice slot starts, output transition offsets and total duration.
+    """
+    order = ["hook", "part_a", "part_b", "risk", "outro"]
+    slots: dict[str, float] = {}
+    ends: dict[str, float] = {}
+    t = lead_in
+    for i, k in enumerate(order):
+        slots[k] = t
+        ends[k] = t + float(beat_durs[k])
+        t = ends[k] + breath_gap
+    total = se.fr30(ends["outro"] + tail_pad)
+
+    # xfade starts centered in each breathing gap
+    offsets: list[float] = []
+    for a, b in zip(order, order[1:]):
+        gap_mid = (ends[a] + slots[b]) / 2.0
+        offsets.append(se.fr30(gap_mid - xfade_d / 2.0))
+
+    seg_durs = [se.fr30(offsets[0] + xfade_d)]
+    for i in range(1, len(offsets)):
+        seg_durs.append(se.fr30(offsets[i] - offsets[i - 1] + xfade_d))
+    seg_durs.append(se.fr30(total - offsets[-1]))
+    return {
+        "slots": slots,
+        "ends": ends,
+        "offsets": offsets,
+        "seg_durs": seg_durs,
+        "total": total,
+        "xfade_d": xfade_d,
+        "breath_gap": breath_gap,
+    }
+
+
+def _decode_mono_f32(path: Path, sr: int = 16000):
+    import numpy as np
+    raw = subprocess.run(
+        [se.ffmpeg_bin(), "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", str(sr), "-"],
+        capture_output=True, check=True,
+    ).stdout
+    return np.frombuffer(raw, dtype=np.float32)
+
+
+def _restore_outro_tail_and_pad(
+    outro_wav: Path,
+    outro_mp3: Path,
+    dest_wav: Path,
+    pad_s: float = OUTRO_TAIL_PAD_V10_S,
+) -> tuple[Path, float]:
+    """Keep the FULL natural decay of the final word (the aggressive tail silenceremove can
+    clip the quiet release of the last vowel/consonant), then append pad_s of clean silence."""
+    import numpy as np
+    sr = 16000
+    src_for_tail = outro_wav
+    try:
+        if outro_mp3.exists():
+            w = _decode_mono_f32(outro_wav, sr)
+            m = _decode_mono_f32(outro_mp3, sr)
+            ref_len = int(1.0 * sr)
+            tail_skip = int(0.30 * sr)
+            if len(w) > ref_len + tail_skip and len(m) > len(w):
+                ref = w[len(w) - tail_skip - ref_len: len(w) - tail_skip]
+                ref = ref - ref.mean()
+                # normalized cross-correlation via FFT
+                n = len(m) + len(ref)
+                nfft = 1 << (n - 1).bit_length()
+                corr = np.fft.irfft(np.fft.rfft(m, nfft) * np.conj(np.fft.rfft(ref, nfft)), nfft)[: len(m) - len(ref) + 1]
+                best = int(np.argmax(corr))
+                wav_end_in_mp3 = best + tail_skip + ref_len
+                # find natural end of speech in mp3: last 10ms window above -60 dBFS after that point
+                win = int(0.01 * sr)
+                end_idx = wav_end_in_mp3
+                limit = min(len(m), wav_end_in_mp3 + int(0.6 * sr))
+                for i in range(max(0, wav_end_in_mp3 - int(0.2 * sr)), limit - win, win):
+                    seg = m[i:i + win]
+                    db = 20 * np.log10(float(np.sqrt(np.mean(seg ** 2))) + 1e-9)
+                    if db > -60.0:
+                        end_idx = i + win
+                extra = (end_idx - wav_end_in_mp3) / sr + 0.06
+                if 0.02 < extra < 0.6 and wav_end_in_mp3 > 0:
+                    ext = dest_wav.with_name(dest_wav.stem + "_ext.wav")
+                    se.run([
+                        se.ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+                        "-i", str(outro_mp3),
+                        "-af", f"atrim={(wav_end_in_mp3 - int(0.02 * sr)) / sr:.4f}:{(end_idx) / sr + 0.06:.4f},asetpts=PTS-STARTPTS",
+                        "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(ext),
+                    ], timeout=60)
+                    joined = dest_wav.with_name(dest_wav.stem + "_join.wav")
+                    # 20ms crossfade so the restored release joins seamlessly
+                    se.run([
+                        se.ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+                        "-i", str(outro_wav), "-i", str(ext),
+                        # ext starts 20ms before the tight wav end -> trim that overlap, then concat seamlessly
+                    "-filter_complex", "[0:a]aresample=48000,aformat=channel_layouts=stereo[a0];"
+                        "[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start=0.02,asetpts=PTS-STARTPTS[a1];"
+                        "[a0][a1]concat=n=2:v=0:a=1[o]",
+                        "-map", "[o]", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(joined),
+                    ], timeout=60)
+                    src_for_tail = joined
+    except Exception:
+        src_for_tail = outro_wav
+    # gentle 60ms fade at the very end of the restored release (well after the word), then silence pad
+    d_src = se.media_duration(src_for_tail)
+    se.run([
+        se.ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(src_for_tail),
+        "-af", f"afade=t=out:st={max(0.0, d_src - 0.06):.3f}:d=0.06,apad=pad_dur={pad_s:.3f}",
+        "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(dest_wav),
+    ], timeout=60)
+    return dest_wav, se.media_duration(dest_wav)
+
 def _render_v10_chart_multi_beat_segment(
     zoom_chart_mp4: Path,
     series_label: str,
@@ -1180,7 +1336,7 @@ def _render_v10_chart_multi_beat_segment(
     Beat 3: Tight 1.30x Punch-In on live candles (~1.7-2.2s)
     Beat 4: High-contrast 1.15s Kinetic Rule Flash Card
     """
-    d_flash = se.fr30(1.15)
+    d_flash = se.fr30(RULE_FLASH_CARD_V10_S)
     rem = max(duration - d_flash, 3.0)
     d_b1 = se.fr30(min(3.1, rem * 0.36))
     d_b2 = se.fr30(min(3.2, rem * 0.40))
@@ -1757,9 +1913,18 @@ def render_v9_short(
         hf_pool, 3, seed_str + "|cutaways", ledger=ledger, ledger_key="used_brolls",
         exclude_names={hook_broll.name},
     )
-    cutaway_1 = other_brolls[0]
-    cutaway_2 = other_brolls[1] if len(other_brolls) > 1 else other_brolls[0]
-    outro_broll = other_brolls[2] if len(other_brolls) > 2 else cutaway_1
+    # Clean, intentional B-roll mapping (no stray bridge B-roll between the two charts):
+    #   Hook = archetype hero B-roll (mistake_callout -> Wall Street)
+    #   1% Risk = 3D candles, Outro = desk / monitors
+    risk_pick = _pick_named_broll(hf_pool, RISK_BROLL_V10, exclude={hook_broll.name})
+    if risk_pick is None:
+        risk_pick = other_brolls[0]
+    outro_pick = _pick_named_broll(hf_pool, OUTRO_BROLL_V10, exclude={hook_broll.name, risk_pick.name})
+    if outro_pick is None:
+        outro_pick = next((b for b in other_brolls if b.name != risk_pick.name), risk_pick)
+    cutaway_1 = risk_pick
+    cutaway_2 = risk_pick
+    outro_broll = outro_pick
 
     if resolved_format == "v9_avatar":
         av = _avatar_visuals()
@@ -1788,37 +1953,48 @@ def render_v9_short(
     if not ok_copy:
         raise ValueError(f"Script failed honesty & finance compliance check: {copy_violations}")
 
+    voice_rates = voice_rates_for_lang(lang_key)
+
     # 4. Synthesize Edge TTS with dynamic per-beat rate variation + strip dead trailing pauses
     hook_wav_r, hook_words, _ = se.synthesize_voice_words(
-        hook_copy["voice_text"], lang_key, sources, work, "v10_hook_vo", rate_override=VOICE_RATES_V10["hook"]
+        hook_copy["voice_text"], lang_key, sources, work, "v10_hook_vo", rate_override=voice_rates["hook"]
     )
     part_a_wav_r, part_a_words, _ = se.synthesize_voice_words(
-        teach["part_a"], lang_key, sources, work, "v10_part_a_vo", rate_override=VOICE_RATES_V10["part_a"]
+        teach["part_a"], lang_key, sources, work, "v10_part_a_vo", rate_override=voice_rates["part_a"]
     )
     part_b_wav_r, part_b_words, _ = se.synthesize_voice_words(
-        teach["part_b"], lang_key, sources, work, "v10_part_b_vo", rate_override=VOICE_RATES_V10["part_b"]
+        teach["part_b"], lang_key, sources, work, "v10_part_b_vo", rate_override=voice_rates["part_b"]
     )
     risk_wav_r, risk_words, _ = se.synthesize_voice_words(
-        teach["risk_beat"], lang_key, sources, work, "v10_risk_vo", rate_override=VOICE_RATES_V10["risk"]
+        teach["risk_beat"], lang_key, sources, work, "v10_risk_vo", rate_override=voice_rates["risk"]
     )
     outro_wav_r, outro_words, _ = se.synthesize_voice_words(
-        teach["outro_voice"], lang_key, sources, work, "v10_outro_vo", rate_override=VOICE_RATES_V10["outro"]
+        teach["outro_voice"], lang_key, sources, work, "v10_outro_vo", rate_override=voice_rates["outro"]
     )
 
     hook_wav, d_hook_a = _tighten_beat_wav(hook_wav_r, hook_words, work / "v10_hook_tight.wav", pad_tail=0.08)
     part_a_wav, d_part_a = _tighten_beat_wav(part_a_wav_r, part_a_words, work / "v10_part_a_tight.wav", pad_tail=0.08)
     part_b_wav, d_part_b = _tighten_beat_wav(part_b_wav_r, part_b_words, work / "v10_part_b_tight.wav", pad_tail=0.08)
     risk_wav, d_risk_a = _tighten_beat_wav(risk_wav_r, risk_words, work / "v10_risk_tight.wav", pad_tail=0.08)
-    outro_wav, d_outro_a = _tighten_beat_wav(outro_wav_r, outro_words, work / "v10_outro_tight.wav", pad_tail=0.06)
+    # Outro: never chop the final word; restore its natural release and add a clean tail pad.
+    outro_tight, _ = _tighten_beat_wav(outro_wav_r, outro_words, work / "v10_outro_tight.wav", pad_tail=0.20)
+    outro_wav, d_outro_a = _restore_outro_tail_and_pad(
+        outro_tight, work / "v10_outro_vo.mp3", work / "v10_outro_padded.wav", pad_s=OUTRO_TAIL_PAD_V10_S,
+    )
+    d_outro_speech = max(0.25, d_outro_a - OUTRO_TAIL_PAD_V10_S)
 
     # Tight segment durations accounting for 0.20s xfade overlaps (target 32-37s total)
-    xfade_d = se.fr30(0.20)
-    seg_hook_d = se.fr30(max(d_hook_a + 0.30, 3.2))
-    seg_chart_a_d = se.fr30(max(d_part_a + 0.45, 8.2))
-    seg_cut1_d = se.fr30(1.50)
-    seg_chart_b_d = se.fr30(max(d_part_b + 0.45, 6.8))
-    seg_risk_d = se.fr30(max(d_risk_a + 0.40, 4.4))
-    seg_outro_d = se.fr30(max(d_outro_a + 0.28, 3.4))
+    # Scene plan: Hook -> Chart A -> Chart B -> 1% Risk -> Outro, joined by 0.22s xfades that
+    # land inside a >=0.30s breathing silence between voice beats (no overlap, no J-cut lead).
+    xfade_d = se.fr30(XFADE_V10_S)
+    timeline = plan_v10_timeline({
+        "hook": d_hook_a,
+        "part_a": d_part_a,
+        "part_b": d_part_b,
+        "risk": d_risk_a,
+        "outro": d_outro_speech,
+    }, xfade_d=xfade_d)
+    seg_hook_d, seg_chart_a_d, seg_chart_b_d, seg_risk_d, seg_outro_d = timeline["seg_durs"]
 
     # 5. Prepare Ken-Burns zoomed real class chart clips (Panel A + Panel B, ungraded & sharp)
     src_a, panel_a, s_a, e_a = class_clips[0]
@@ -1871,9 +2047,8 @@ def render_v9_short(
         teach["outro_cta"], teach["outro_sub"], series_label, disclaimer, step_label=_ui(lang_key, "outro_step"),
     ).save(outro_ov)
 
-    s3 = _render_fullscreen_broll_segment(
-        seg_cut1_src, cut1_hud, seg_cut1_d, work / "seg3_v10_cut1.mp4", grade_broll=grade_broll,
-    )
+    # (Removed the 1.5s B-roll bridge between Chart A and Chart B: it flashed ~1s and forced a
+    #  hard-feeling cut into Chart B, and shifted the risk/outro B-roll assignment.)
     s4 = _render_v10_chart_multi_beat_segment(
         zoom_b_mp4, series_label, teach["step_b"],
         teach["callout_b"][0], teach["callout_b"][1],
@@ -1894,29 +2069,20 @@ def render_v9_short(
     seg_specs = [
         (s1, seg_hook_d),
         (s2, seg_chart_a_d),
-        (s3, seg_cut1_d),
         (s4, seg_chart_b_d),
         (s5, seg_risk_d),
         (s6, seg_outro_d),
     ]
-    transitions = ["smoothleft", "zoomin", "wipeleft", "smoothleft", "fadeblack"]
+    transitions = ["fade", "fade", "fade", "fade"]
     total_d, trans_times = _concat_with_xfade(seg_specs, transitions, xfade_d, concat_silent)
-    t2, t3, t4, t5, t6 = trans_times
+    t2, t_b, t5, t6 = trans_times  # Hook->A, A->B, B->Risk, Risk->Outro
 
-    # 9. Tight J-cut voice timeline (slight audio lead-in across visual transitions, zero speech overlap)
-    slot_hook = 0.06
-    end_hook = slot_hook + d_hook_a
-
-    slot_part_a = max(end_hook + 0.08, t2 + 0.02)
-    end_part_a = slot_part_a + d_part_a
-
-    slot_part_b = max(end_part_a + 0.14, t4 - 0.14)
-    end_part_b = slot_part_b + d_part_b
-
-    slot_risk = max(end_part_b + 0.10, t5 - 0.12)
-    end_risk = slot_risk + d_risk_a
-
-    slot_outro = max(end_risk + 0.08, t6 - 0.10)
+    # 9. Clean voice timeline: >=0.30s breathing silence between major beats, zero overlaps/J-cuts
+    slot_hook = timeline["slots"]["hook"]
+    slot_part_a = timeline["slots"]["part_a"]
+    slot_part_b = timeline["slots"]["part_b"]
+    slot_risk = timeline["slots"]["risk"]
+    slot_outro = timeline["slots"]["outro"]
 
     voice_slots = [
         (hook_wav, slot_hook),
@@ -1928,7 +2094,7 @@ def render_v9_short(
     master_vo = work / "v10_master_vo.wav"
     se.assemble_delayed_voices(voice_slots, total_d, master_vo)
 
-    # 100% continuous, frame-accurate karaoke captions locked to exact J-cut slot starts
+    # 100% continuous, frame-accurate karaoke captions locked to exact padded voice slot starts
     body_words = sorted(
         [(s + slot_hook, e + slot_hook, w) for s, e, w in hook_words]
         + [(s + slot_part_a, e + slot_part_a, w) for s, e, w in part_a_words]
@@ -1943,7 +2109,7 @@ def render_v9_short(
     # 10. Studio vocal chain + real sidechaincompress ducking + synchronized SFX + 2-pass -14.0 LUFS
     music, whoosh, pop, riser, bass_hit = se.ensure_audio_assets(work, seed=seed_str)
     # Pop times: contrast card (0.68s), spotlight A (~t2 + 3.0s), spotlight B (~t4 + 2.6s), risk badge (t5 + 0.35s)
-    pop_times = [0.68, t2 + 2.95, t4 + 2.55, t5 + 0.35]
+    pop_times = [0.68, t2 + 2.95, t_b + 2.55, t5 + 0.35]
     final_audio = _mix_studio_audio_2pass(
         master_vo, music, whoosh, pop, bass_hit,
         whoosh_times=[max(0.0, tt - 0.04) for tt in trans_times],
@@ -1987,7 +2153,7 @@ def render_v9_short(
             segments=[(s_a, e_a, topic), (s_b, e_b, topic)],
             hook_id=hook_copy["hook_id"],
             hook_visual=seg_hook_src.name,
-            broll_names=[seg_cut1_src.name, seg_risk_src.name, seg_outro_src.name],
+            broll_names=[seg_risk_src.name, seg_outro_src.name],
             format_used=resolved_format,
             episode_number=episode_num,
             title_format_id=yt_meta.get("title_format_id"),
@@ -2011,10 +2177,15 @@ def render_v9_short(
         "hook_id": hook_copy["hook_id"],
         "hook_label": hook_copy["hook_label"],
         "hook_visual": seg_hook_src.name,
-        "broll_cutaways": [seg_cut1_src.name, seg_risk_src.name, seg_outro_src.name],
+        "broll_cutaways": [seg_risk_src.name, seg_outro_src.name],
+        "broll_map": {"hook": seg_hook_src.name, "risk": seg_risk_src.name, "outro": seg_outro_src.name},
+        "voice_slots": {k: round(v, 3) for k, v in timeline["slots"].items()},
+        "voice_ends": {k: round(v, 3) for k, v in timeline["ends"].items()},
+        "transition_times": [round(t, 3) for t in trans_times],
+        "segment_durations": [round(d, 3) for d in timeline["seg_durs"]],
         "panels": [panel_a, panel_b],
         "transitions": transitions,
-        "voice_rates": VOICE_RATES_V10,
+        "voice_rates": voice_rates,
         "full_script": full_script,
         "youtube_snippet": yt_meta,
         "tiktok_caption": tt_cap,
