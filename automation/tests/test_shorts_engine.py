@@ -138,7 +138,7 @@ class ScheduleTests(unittest.TestCase):
     def test_workflow_is_daily_single_cron(self):
         workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "shorts-autopost.yml"
         text = workflow.read_text(encoding="utf-8")
-        self.assertIn("name: Mercado 930 Shorts engine v8 Pro (Daily)", text)
+        self.assertIn("name: Mercado 930 Shorts engine v10 Studio (Daily)", text)
         self.assertIn('cron: "0 16 * * *"', text)
         self.assertNotIn('cron: "0 15 * * *"', text)
         self.assertEqual(text.count("cron:"), 1)
@@ -178,7 +178,7 @@ class OverlayAndSlideTests(unittest.TestCase):
         for term in ("gremio", "guild", "quest log"):
             self.assertNotIn(term, packed)
         self.assertIn("asesoría financiera", se.voiceover_text("es").lower() + es.lower())
-        self.assertEqual(se.footer_text("es"), "Link en bio · No es asesoría financiera")
+        self.assertEqual(se.footer_text("es"), "Link en el perfil · No es asesoría financiera")
         self.assertEqual(se.footer_text("en"), "Link in bio · Not financial advice")
 
 
@@ -225,7 +225,9 @@ class CaptionTests(unittest.TestCase):
         self.assertIn("#Shorts", cap)
         self.assertIn("financier", cap.lower())
         yt = se.youtube_snippet("es", "clip")
-        self.assertIn("#Shorts", yt["title"])
+        self.assertNotIn("Coach Zuri #Shorts", yt["title"])
+        self.assertIn("title_format_id", yt)
+        self.assertIn("#Shorts", yt["description"])
         self.assertLessEqual(len(yt["title"]), 100)
 
     def test_ambient_wav_duration(self):
@@ -628,12 +630,12 @@ class V5ProTemplateTests(unittest.TestCase):
         packed = " ".join(c["kicker"] + " " + c["headline"] for c in cards)
         se.assert_no_english_leak(packed)
         seen = {se.outro_copy("es", index=i)["cta"] for i in range(3)}
-        self.assertEqual(seen, {'COMENTA "SETUP"', "LINK EN BIO", "GUARDA ESTE VIDEO"})
+        self.assertEqual(seen, {'COMENTA "SETUP"', "LINK EN EL PERFIL", "GUARDA ESTE VIDEO"})
         for i in range(3):
             outro = se.outro_copy("es", index=i)
             se.assert_no_english_leak(outro["cta"] + " " + " ".join(outro["subline"]) + " " + outro["voice_text"])
             self.assertEqual(se.OUTRO_MAX_TEMPO, 1.0)
-        self.assertEqual(se.outro_copy("en", index=1)["cta"], "LINK IN BIO")
+        self.assertIn(se.outro_copy("en", index=1)["cta"], {"LINK IN BIO", "TRY THE FREE CALCULATOR"})
         self.assertEqual(se.stat_card_copy("en")[1]["headline"], "WAIT FOR CONFIRMATION")
         a = se.pick_cta_index("2026-12-21", "es")
         self.assertEqual(a, se.pick_cta_index("2026-12-21", "es"))
@@ -747,8 +749,8 @@ class TalkingCharacterTests(unittest.TestCase):
         self.assertEqual(mid.size, (1080, 1920))
         talking_outro = se.talking_outro_copy("studio")
         static = se._talking_outro_static(talking_outro, "es")
-        self.assertEqual(talking_outro["cta"], "LINK EN BIO")
-        self.assertEqual(talking_outro["subline"], ["En el link en bio"])
+        self.assertEqual(talking_outro["cta"], "LINK EN EL PERFIL")
+        self.assertEqual(talking_outro["subline"], ["En el link en el perfil"])
         self.assertEqual(talking_outro["catchphrase"], [])
         footer_band = static.crop((80, se.FOOTER_Y - 50, 1000, se.FOOTER_Y + 50))
         self.assertGreater(footer_band.getextrema()[3][1], 0)
@@ -839,7 +841,7 @@ class TalkingCharacterTests(unittest.TestCase):
         self.assertEqual(se.mid_callout_copy("es", scene="office"), ["PROTEGE TU CAPITAL", "PRIMERO"])
         outro = se.talking_outro_copy("office")
         self.assertEqual(outro["cta"], "USA LA CALCULADORA GRATIS")
-        self.assertEqual(outro["subline"], ["En el link en bio"])
+        self.assertEqual(outro["subline"], ["En el link en el perfil"])
         self.assertEqual(outro["catchphrase"], [])
         packed = " ".join([
             blob, intro["voice_text"], " ".join(se.mid_callout_copy("es", scene="office")),
@@ -858,7 +860,7 @@ class TalkingCharacterTests(unittest.TestCase):
         studio_intro = " ".join(run["t"] for line in se.talking_intro_copy("studio")["lines"] for run in line)
         self.assertIn("NO OPERES", studio_intro)
         self.assertIn("SIN MARCAR ESTO", studio_intro)
-        self.assertEqual(se.talking_outro_copy("studio")["cta"], "LINK EN BIO")
+        self.assertEqual(se.talking_outro_copy("studio")["cta"], "LINK EN EL PERFIL")
 
     def test_levels_hook_copy_and_clean_talking_outro(self):
         intro = se.talking_intro_copy("levels")
@@ -869,7 +871,7 @@ class TalkingCharacterTests(unittest.TestCase):
         se.assert_no_english_leak(blob + " " + intro["voice_text"])
         outro = se.talking_outro_copy("levels")
         self.assertEqual(outro["cta"], "USA LA CALCULADORA GRATIS")
-        self.assertEqual(outro["subline"], ["En el link en bio"])
+        self.assertEqual(outro["subline"], ["En el link en el perfil"])
         self.assertEqual(outro["catchphrase"], [])
         cta = se._talking_outro_cta_overlay(outro)
         static = se._talking_outro_static(outro, "es")

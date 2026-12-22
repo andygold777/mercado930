@@ -368,7 +368,7 @@ class BurnedInCaptionTests(unittest.TestCase):
         self.assertIsNotNone(office_cta.getbbox())
         self.assertTrue(se.scene_has_burned_in_outro("arrows"))
         self.assertTrue(se.clip_has_burned_in_captions("talk_outro_tools_es.mp4"))
-        self.assertEqual(se.footer_text("es"), "Link en bio · No es asesoría financiera")
+        self.assertEqual(se.footer_text("es"), "Link en el perfil · No es asesoría financiera")
         self.assertEqual(se.ny_badge_text("es"), "APERTURA NY · 9:30 AM")
         packed = se.talking_scene_spec("arrows")["hook_voice"] + " " + se.talking_scene_spec("arrows")["outro_voice"]
         se.assert_no_english_leak(packed)

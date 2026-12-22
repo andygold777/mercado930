@@ -1,4 +1,4 @@
-name: Mercado 930 Shorts engine v8 Pro (Daily)
+name: Mercado 930 Shorts engine v10 Studio (Daily)
 
 on:
   schedule:
@@ -41,6 +41,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Restore anti-repeat history (v9_history.json)
+        uses: actions/cache/restore@v4
+        with:
+          path: automation/state/v9_history.json
+          key: v10-shorts-history-${{ github.run_id }}
+          restore-keys: |
+            v10-shorts-history-
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -86,9 +94,17 @@ jobs:
             output/shorts/short.mp4
             output/shorts/video.mp4
             output/shorts/preview.png
+            output/shorts/cover.png
             output/shorts/caption_tiktok.txt
             output/shorts/caption.txt
             output/shorts/meta.json
             output/shorts/metadata.json
             output/shorts/script.txt
           if-no-files-found: ignore
+
+      - name: Save anti-repeat history (v9_history.json)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: automation/state/v9_history.json
+          key: v10-shorts-history-${{ github.run_id }}
