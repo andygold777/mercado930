@@ -2,9 +2,8 @@ name: Mercado 930 Shorts engine v8 Pro (Daily)
 
 on:
   schedule:
-    # Daily 11:00 AM ET
-    - cron: "0 15 * * *"  # EDT
-    - cron: "0 16 * * *"  # EST
+    # Daily 12:00 PM AST (America/Puerto_Rico, year-round; no DST)
+    - cron: "0 16 * * *"
   workflow_dispatch:
     inputs:
       mode:

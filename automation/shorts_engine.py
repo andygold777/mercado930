@@ -61,6 +61,7 @@ from brand import (  # noqa: E402
 import clip_sync  # noqa: E402
 
 ET_TZ = ZoneInfo("America/New_York")
+AST_TZ = ZoneInfo("America/Puerto_Rico")
 VW, VH = 1080, 1920
 FPS = 30
 OUT_DIR = REPO / "output" / "shorts"
@@ -476,11 +477,17 @@ def ffprobe_info(path: Path) -> dict:
     }
 
 
-def scheduled_window_ok(now: dt.datetime, window_before: int = 10, window_after: int = 50) -> bool:
-    # Daily 11:00 AM ET window (10:50–11:50), Monday–Sunday.
-    target = now.replace(hour=11, minute=0, second=0, microsecond=0)
-    delta = (now - target).total_seconds() / 60.0
-    return -window_before <= delta <= window_after
+def scheduled_window_ok(now: dt.datetime) -> bool:
+    # Daily Shorts window: 11:50 AM–11:59 PM America/Puerto_Rico, Monday–Sunday.
+    # The wide afternoon/evening range absorbs GitHub Actions cron delays of several hours.
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=AST_TZ)
+    else:
+        now = now.astimezone(AST_TZ)
+    minutes = now.hour * 60 + now.minute
+    start = 11 * 60 + 50  # 11:50 AM AST
+    end = 23 * 60 + 59  # 11:59 PM AST
+    return start <= minutes <= end
 
 
 def http_get(url: str, timeout: int = 25) -> bytes:
