@@ -488,6 +488,7 @@ def load_ledger(path: Path | None = None) -> dict[str, Any]:
             "used_brolls": [],
             "used_title_formats": [],
             "used_topics": [],
+            "used_speaking_hooks": {},
             "last_format": "",
             "episode_number": 0,
         }
@@ -504,6 +505,7 @@ def load_ledger(path: Path | None = None) -> dict[str, Any]:
             "used_brolls": [],
             "used_title_formats": [],
             "used_topics": [],
+            "used_speaking_hooks": {},
             "last_format": "",
             "episode_number": 0,
         }
@@ -512,6 +514,8 @@ def load_ledger(path: Path | None = None) -> dict[str, Any]:
             data[k] = []
     data.setdefault("version", 9)
     data.setdefault("last_format", "")
+    if not isinstance(data.get("used_speaking_hooks"), dict):
+        data["used_speaking_hooks"] = {}
     try:
         data["episode_number"] = int(data.get("episode_number") or 0)
     except Exception:
@@ -535,6 +539,13 @@ def save_ledger(ledger: dict[str, Any], path: Path | None = None) -> Path:
         "last_format": str(ledger.get("last_format") or ""),
         "episode_number": int(ledger.get("episode_number") or 0),
     }
+    speaking = ledger.get("used_speaking_hooks")
+    if isinstance(speaking, dict) and speaking:
+        trimmed["used_speaking_hooks"] = {
+            str(channel): [str(name) for name in list(names or [])][-24:]
+            for channel, names in speaking.items()
+            if isinstance(names, list)
+        }
     # Preserve the post-live 1/day guard (posted_shorts: {"es": "YYYY-MM-DD", ...}).
     if isinstance(ledger.get("posted_shorts"), dict) and ledger.get("posted_shorts"):
         trimmed["posted_shorts"] = dict(ledger["posted_shorts"])
@@ -888,6 +899,15 @@ def record_run_in_ledger(
         "last_format": format_used if format_used in V9_FORMATS else str(ledger.get("last_format") or ""),
         "episode_number": int(episode_number) if episode_number is not None else int(ledger.get("episode_number") or 0) + 1,
     }
+    speaking = ledger.get("used_speaking_hooks")
+    if isinstance(speaking, dict) and speaking:
+        out["used_speaking_hooks"] = {
+            str(channel): list(names or [])
+            for channel, names in speaking.items()
+            if isinstance(names, list)
+        }
+    if isinstance(ledger.get("posted_shorts"), dict) and ledger.get("posted_shorts"):
+        out["posted_shorts"] = dict(ledger["posted_shorts"])
     for s, e, topic in segments:
         out["used_segments"].append({
             "video_id": video_id,

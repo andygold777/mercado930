@@ -29,6 +29,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 import clip_sync
 import shorts_engine as se
+import speaking_hooks as sh
 import v9_highlights as v9
 from brand import DISCLAIMER_EN, DISCLAIMER_ES
 
@@ -1940,6 +1941,15 @@ def render_v9_short(
         seg_outro_src = outro_broll
         grade_broll = True
 
+    speaking_channel = sh.CHANNEL_ANDREW_EN if lang_key == "en" else sh.CHANNEL_VG_COACH_ES
+    speaking_hook = sh.pick_speaking_hook(speaking_channel, seed=seed_str, ledger=ledger)
+    speaking_spec = sh.speaking_hook_spec(speaking_hook.name) if speaking_hook else None
+    if speaking_hook and speaking_spec:
+        hook_copy = dict(hook_copy)
+        hook_copy["voice_text"] = str(speaking_spec["spoken"])
+        seg_hook_src = speaking_hook
+        grade_broll = False
+
     # 3. Load tight topic teaching script + finance honesty check
     teach = (TOPIC_TEACHING_SCRIPTS.get(topic) or TOPIC_TEACHING_SCRIPTS["spx_pairing"])[lang_key]
     full_script = " ".join([
@@ -1956,9 +1966,13 @@ def render_v9_short(
     voice_rates = voice_rates_for_lang(lang_key)
 
     # 4. Synthesize Edge TTS with dynamic per-beat rate variation + strip dead trailing pauses
-    hook_wav_r, hook_words, _ = se.synthesize_voice_words(
-        hook_copy["voice_text"], lang_key, sources, work, "v10_hook_vo", rate_override=voice_rates["hook"]
-    )
+    if speaking_hook and speaking_spec:
+        hook_wav_r = se.extract_audio_wav(speaking_hook, work / "v10_hook_talk.wav")
+        hook_words = sh.caption_words(str(speaking_spec["spoken"]), se.media_duration(hook_wav_r))
+    else:
+        hook_wav_r, hook_words, _ = se.synthesize_voice_words(
+            hook_copy["voice_text"], lang_key, sources, work, "v10_hook_vo", rate_override=voice_rates["hook"]
+        )
     part_a_wav_r, part_a_words, _ = se.synthesize_voice_words(
         teach["part_a"], lang_key, sources, work, "v10_part_a_vo", rate_override=voice_rates["part_a"]
     )
@@ -1972,7 +1986,10 @@ def render_v9_short(
         teach["outro_voice"], lang_key, sources, work, "v10_outro_vo", rate_override=voice_rates["outro"]
     )
 
-    hook_wav, d_hook_a = _tighten_beat_wav(hook_wav_r, hook_words, work / "v10_hook_tight.wav", pad_tail=0.08)
+    if speaking_hook:
+        hook_wav, d_hook_a = hook_wav_r, se.media_duration(hook_wav_r)
+    else:
+        hook_wav, d_hook_a = _tighten_beat_wav(hook_wav_r, hook_words, work / "v10_hook_tight.wav", pad_tail=0.08)
     part_a_wav, d_part_a = _tighten_beat_wav(part_a_wav_r, part_a_words, work / "v10_part_a_tight.wav", pad_tail=0.08)
     part_b_wav, d_part_b = _tighten_beat_wav(part_b_wav_r, part_b_words, work / "v10_part_b_tight.wav", pad_tail=0.08)
     risk_wav, d_risk_a = _tighten_beat_wav(risk_wav_r, risk_words, work / "v10_risk_tight.wav", pad_tail=0.08)
@@ -2159,6 +2176,8 @@ def render_v9_short(
             title_format_id=yt_meta.get("title_format_id"),
             topic=topic,
         )
+        if speaking_hook:
+            new_ledger = sh.record_speaking_hook(new_ledger, speaking_channel, speaking_hook.name)
         v9.save_ledger(new_ledger, ledger_path)
 
     return {
@@ -2177,6 +2196,8 @@ def render_v9_short(
         "hook_id": hook_copy["hook_id"],
         "hook_label": hook_copy["hook_label"],
         "hook_visual": seg_hook_src.name,
+        "speaking_hook": speaking_hook.name if speaking_hook else None,
+        "speaking_channel": speaking_channel if speaking_hook else None,
         "broll_cutaways": [seg_risk_src.name, seg_outro_src.name],
         "broll_map": {"hook": seg_hook_src.name, "risk": seg_risk_src.name, "outro": seg_outro_src.name},
         "voice_slots": {k: round(v, 3) for k, v in timeline["slots"].items()},
@@ -2432,6 +2453,12 @@ def render_v12_daily_es_recap(
             title_format_id=yt_meta.get("title_format_id"),
             topic=topic,
         )
+        speaking_name = str(res.get("speaking_hook") or "")
+        if speaking_name:
+            import speaking_hooks as sh
+            new_ledger = sh.record_speaking_hook(
+                new_ledger, sh.CHANNEL_VG_COACH_ES, speaking_name,
+            )
         v9.save_ledger(new_ledger, ledger_path)
 
     wr_public = None

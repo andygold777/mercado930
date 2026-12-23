@@ -61,6 +61,7 @@ from brand import (  # noqa: E402
     YOUTUBE,
 )
 import clip_sync  # noqa: E402
+import speaking_hooks as sh  # noqa: E402
 
 ET_TZ = ZoneInfo("America/New_York")
 AST_TZ = ZoneInfo("America/Puerto_Rico")
@@ -3907,6 +3908,20 @@ def render_short(
     scene_spec = talking_scene_spec(scene) if scene else None
     intro = talking_intro_copy(scene, lang) if char_mode == "talking" else intro_copy(lang, script.get("topic") or "")
     outro = talking_outro_copy(scene, lang) if char_mode == "talking" else outro_copy(lang, seed=seed)
+    speaking_channel = sh.resolve_speaking_channel(lang=lang, pipeline="shorts", scene=scene or None)
+    speaking_hook = None
+    if talking_character:
+        speaking_hook = sh.pick_speaking_hook(speaking_channel, seed=seed)
+    if speaking_hook:
+        hook_intro = sh.intro_copy_for_clip(speaking_hook.name)
+        hook_spec = sh.speaking_hook_spec(speaking_hook.name)
+        if hook_intro:
+            intro = hook_intro
+        if scene_spec is not None and hook_spec:
+            scene_spec = dict(scene_spec)
+            scene_spec["hook"] = speaking_hook.name
+            scene_spec["hook_voice"] = hook_spec["spoken"]
+        log(f"speaking hook {speaking_channel}: {speaking_hook.name}")
     if lang == "es":
         assert_no_english_leak(script["voice"])
         assert_no_english_leak(intro["voice_text"])
@@ -3931,7 +3946,7 @@ def render_short(
     footer_ov.save(ifr)
 
     if char_mode == "talking":
-        hook_clip = character_video_path(scene_spec["hook"])
+        hook_clip = speaking_hook or character_video_path(scene_spec["hook"])
         outro_clip = character_video_path(scene_spec["outro"])
         log(f"character scene {scene}")
         intro_wav = extract_audio_wav(hook_clip, work / "intro_vo.wav")
@@ -3956,16 +3971,23 @@ def render_short(
         )
         log("character mode talking: native Spanish Muse clips")
     else:
-        intro_wav, intro_words, _ = synthesize_voice_words(intro["voice_text"], lang, sources, work, "intro_vo")
+        andrew_intro = lang == "en" and speaking_hook is not None
+        if andrew_intro:
+            intro_wav = extract_audio_wav(speaking_hook, work / "intro_vo.wav")
+            intro_vo_d = media_duration(intro_wav)
+            intro_d = clip_scene_duration(speaking_hook)
+            intro_lead = 0.0
+        else:
+            intro_wav, intro_words, _ = synthesize_voice_words(intro["voice_text"], lang, sources, work, "intro_vo")
+            intro_wav, _, intro_vo_d = fit_voice_to_window(intro_wav, intro_words, 1.6, 3.55, work, "intro", pad=INTRO_PAD_S)
+            intro_vo_d = media_duration(intro_wav)
+            intro_d = fr30(scene_window(intro_vo_d, INTRO_LEAD_S, INTRO_PAD_S, min_d=3.0) + HOOK_PAUSE_S)
         outro_wav, outro_words, _ = synthesize_voice_words(outro["voice_text"], lang, sources, work, "outro_vo")
-        intro_wav, _, intro_vo_d = fit_voice_to_window(intro_wav, intro_words, 1.6, 3.55, work, "intro", pad=INTRO_PAD_S)
         outro_wav, _, outro_vo_d = fit_voice_to_window(
             outro_wav, outro_words, 3.6, OUTRO_VOICE_MAX_S, work, "outro",
             pad=OUTRO_PAD_S, max_tempo=OUTRO_MAX_TEMPO,
         )
-        intro_vo_d = media_duration(intro_wav)
         outro_vo_d = media_duration(outro_wav)
-        intro_d = fr30(scene_window(intro_vo_d, INTRO_LEAD_S, INTRO_PAD_S, min_d=3.0) + HOOK_PAUSE_S)
         outro_d = scene_window(outro_vo_d, OUTRO_LEAD_S, OUTRO_PAD_S, min_d=4.2)
         ip, io = work / "intro_plate.png", work / "intro_overlay.png"
         op, oo, ost = work / "outro_plate.png", work / "outro_overlay.png", work / "outro_static.png"
@@ -3974,7 +3996,22 @@ def render_short(
         outro_static = _outro_static_overlay(outro, lang)
         outro_static.alpha_composite(footer_ov)
         outro_static.save(ost)
-        if char_mode == "animated":
+        if andrew_intro:
+            talking_intro_overlay_for_scene(None, intro, lang, theme=theme).save(io)
+            _video_character_segment(speaking_hook, io, intro_d, intro_mp4, loop=False, static_png=ifr, animate=True)
+            if char_mode == "animated":
+                analytical_loop = character_video_path(LOOP_ANALYTICAL)
+                _video_character_segment(analytical_loop, oo, outro_d, outro_mp4, loop=True, static_png=ost, animate=True)
+            else:
+                _character_plate(CHAR_DIR / "cta.png").save(op)
+                _character_segment(op, oo, outro_d, outro_mp4, zoom=0.05, static_png=ost, animate=True)
+            subprocess.run(
+                [ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error", "-ss", "1.0",
+                 "-i", str(intro_mp4), "-frames:v", "1", str(preview)],
+                capture_output=True,
+            )
+            log("character mode andrew_en: native English speaking hook")
+        elif char_mode == "animated":
             hook_loop = character_video_path(LOOP_HOOK)
             analytical_loop = character_video_path(LOOP_ANALYTICAL)
             _video_character_segment(hook_loop, io, intro_d, intro_mp4, loop=True, static_png=ifr, animate=True)
@@ -4141,7 +4178,8 @@ def render_short(
         "voice_windows": chart_info.get("voice_windows") or [],
         "broll_cutaways": chart_info.get("broll_cutaways") or [],
         "split_screen": bool(chart_info.get("split_screen")),
-        "hook_clip": (scene_spec or {}).get("hook") if scene_spec else None,
+        "hook_clip": (speaking_hook.name if speaking_hook else ((scene_spec or {}).get("hook") if scene_spec else None)),
+        "speaking_channel": speaking_channel if speaking_hook else None,
         "outro_clip": (scene_spec or {}).get("outro") if scene_spec else None,
         "clip_sync": {
             "enabled": bool(sync_info.get("enabled")),
