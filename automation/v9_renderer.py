@@ -2343,6 +2343,107 @@ def render_v11_daily_es_recap(
     return res
 
 
+def render_v12_daily_es_recap(
+    sources: dict[str, Any],
+    work: Path,
+    out_mp4: Path,
+    *,
+    video_id: str,
+    video_title: str,
+    video_url: str,
+    class_clips: list[tuple[Path, str, float, float]],
+    transcript: Any,
+    transcript_kind: str = "",
+    topic: str = "spx_pairing",
+    asset: str = "SPX",
+    ledger_path: Path | None = None,
+    update_ledger: bool = True,
+) -> dict[str, Any]:
+    """Daily 12:00 PM AST Spanish Short: v12 MrBeast-style retention cut with RECAP 9:30 NY
+    framing and the strictly zero-fabrication Coach Zuri win-rate extraction from THIS class
+    transcript (same inputs as render_v11_daily_es_recap)."""
+    import v12_mrbeast_cut as v12
+    import win_rate_extractor as wre
+
+    work = Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    ledger_path = Path(ledger_path) if ledger_path else v9.DEFAULT_LEDGER_PATH
+    ledger = v9.load_ledger(ledger_path)
+    episode_num = v9.next_episode_number(ledger)
+    seed_str = f"{dt.date.today().isoformat()}|{video_id}|es|v12mrbeast"
+
+    win_rate = None
+    extraction_error = ""
+    try:
+        win_rate = wre.extract_win_rate(transcript, source_video_id=video_id)
+    except Exception as e:  # never invent; a failed parse simply means no stat
+        extraction_error = str(e)
+        win_rate = None
+
+    # The win rate was already extracted above (None = this class stated none). Pass it
+    # explicitly and no transcript, so v12 never re-reads or substitutes another figure.
+    res = v12.render_v12_mrbeast_cut(
+        sources, work / "v12", Path(out_mp4),
+        class_clips=class_clips,
+        transcript_path=None,
+        win_rate=win_rate,
+        source_video_id=video_id,
+        seed=seed_str,
+    )
+    out_path = Path(out_mp4)
+    if not out_path.exists() or out_path.stat().st_size < 1000:
+        raise RuntimeError("v12 render produced no usable output")
+
+    video_meta = {"title": video_title, "url": video_url}
+    yt_meta = se.youtube_snippet(
+        "es", "recap", video_meta,
+        asset=asset, topic=topic, episode_number=episode_num,
+        seed=seed_str, ledger=ledger,
+    )
+    tt_cap = se.tiktok_caption("es", "recap", video_meta, topic=topic, episode_number=episode_num)
+
+    if update_ledger:
+        starts = [(float(c[2]), float(c[3])) for c in class_clips] or [(0.0, 0.0)]
+        new_ledger = v9.record_run_in_ledger(
+            ledger,
+            video_id=video_id,
+            segments=[(a, b, topic) for a, b in starts],
+            hook_id="v12_mrbeast_tension_hook",
+            hook_visual="hf_ny_open_wallstreet.mp4",
+            broll_names=["hf_candlestick_momentum.mp4", "hf_watch_930_discipline.mp4"],
+            format_used="v12_mrbeast_recap",
+            episode_number=episode_num,
+            title_format_id=yt_meta.get("title_format_id"),
+            topic=topic,
+        )
+        v9.save_ledger(new_ledger, ledger_path)
+
+    wr_public = None
+    if win_rate:
+        wr_public = {k: v for k, v in win_rate.items() if k != "candidates"}
+    res.update({
+        "lang": "es",
+        "engine_version": "v10_studio",
+        "directors_cut": "v12_mrbeast_recap",
+        "format_used": "v12_mrbeast_recap",
+        "episode_number": episode_num,
+        "series_tag": v12.RECAP_BADGE_V12,
+        "series_label": v12.RECAP_BADGE_V12,
+        "recap_badge": v12.RECAP_BADGE_V12,
+        "video_id": video_id,
+        "video_title": video_title,
+        "video_url": video_url,
+        "topic": topic,
+        "win_rate_reported": wr_public,
+        "win_rate_source": transcript_kind,
+        "win_rate_extraction_error": extraction_error,
+        "script": res.get("full_script") or "",
+        "youtube_snippet": yt_meta,
+        "tiktok_caption": tt_cap,
+    })
+    return res
+
+
 def render_v10_daily(
     lang: str,
     sources: dict[str, Any],
@@ -2403,33 +2504,43 @@ def render_v10_daily(
         clips.append((dest, panel, float(w["start_s"]), float(w["end_s"])))
 
     if lang_key == "es":
-        # Daily Spanish Short (12:00 PM AST): v11 Director's Cut, RECAP 9:30 NY + real
-        # attributed Coach Zuri win rate from this class transcript (None -> no stat shown).
+        # Daily Spanish Short (12:00 PM AST): v12 MrBeast-style retention cut (primary),
+        # RECAP 9:30 NY + real attributed Coach Zuri win rate from this class transcript
+        # (None -> no stat shown). Automatic fallbacks: v11 Director's Cut, then v10 Studio.
         try:
             transcript, transcript_kind = _load_class_transcript_for_win_rate(url, work, cues, vid)
-            res = render_v11_daily_es_recap(
-                sources, work, Path(out_mp4),
-                video_id=vid,
-                video_title=str(meta.get("title") or ""),
-                video_url=url,
-                class_clips=clips,
-                transcript=transcript,
-                transcript_kind=transcript_kind,
-                topic=topic,
-                asset=asset,
-                ledger_path=ledger_path,
-                update_ledger=update_ledger,
-            )
-            res.update({
-                "mode": "recap",
-                "highlight_windows": [
-                    {k: w.get(k) for k in ("start_s", "end_s", "topic", "score")}
-                    for w in (win_a, win_b)
-                ],
-            })
-            return res
         except Exception as e:
-            se.log(f"v11 RECAP 9:30 NY render unavailable, falling back to v10 Studio: {e}")
+            se.log(f"win-rate transcript load failed, using caption cues (no stat unless stated): {e}")
+            transcript, transcript_kind = list(cues or []), "caption_cues"
+
+        for label, renderer in (
+            ("v12 MrBeast-style retention", render_v12_daily_es_recap),
+            ("v11 RECAP 9:30 NY", render_v11_daily_es_recap),
+        ):
+            try:
+                res = renderer(
+                    sources, work, Path(out_mp4),
+                    video_id=vid,
+                    video_title=str(meta.get("title") or ""),
+                    video_url=url,
+                    class_clips=clips,
+                    transcript=transcript,
+                    transcript_kind=transcript_kind,
+                    topic=topic,
+                    asset=asset,
+                    ledger_path=ledger_path,
+                    update_ledger=update_ledger,
+                )
+                res.update({
+                    "mode": "recap",
+                    "highlight_windows": [
+                        {k: w.get(k) for k in ("start_s", "end_s", "topic", "score")}
+                        for w in (win_a, win_b)
+                    ],
+                })
+                return res
+            except Exception as e:
+                se.log(f"{label} render unavailable, falling back to the next Spanish format: {e}")
 
     res = render_v9_short(
         lang_key, sources, work / "v10", Path(out_mp4),
