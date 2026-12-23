@@ -565,12 +565,88 @@ def _draw_vignette_bands(draw: ImageDraw.ImageDraw, *, heavy_top: bool = False) 
 # ---------------------------------------------------------------------------
 # Video Background Filters (Dynamic Ken Burns Zoom + Broadcast Grade)
 # ---------------------------------------------------------------------------
-def _broll_zoom_bg_filter(duration: float, zoom_end: float = 1.10) -> str:
+# Crisp morning / opening-bell clips preferred for the 9:30 AM hook beat.
+V12_HOOK_MORNING_BROLLS: tuple[str, ...] = (
+    "hf_morning_desk_sunlight.mp4",
+    "hf_ny_morning_blue_sky.mp4",
+    "hf_morning_coffee_journal.mp4",
+    "hf_bright_glass_trading_loft.mp4",
+    "hf_nyse_manhattan_dawn.mp4",
+    "hf_ny_open_wallstreet.mp4",
+    "hf_nyse_atrium_gold.mp4",
+)
+# Daylight clips stay bright; v12 HUD scrims and caption boxes keep white text readable.
+BRIGHT_BROLL_GRADE = (
+    "eq=contrast=1.03:saturation=1.05:brightness=0.02,"
+    "colorbalance=rs=0.01:gs=0.01:bs=0.00:rm=0.01:gm=0.01:bm=0.00,"
+    "vignette=angle=PI/8,"
+    "noise=alls=2:allf=t+u"
+)
+_BRIGHT_BROLL_PREFIXES = ("hf_morning_", "hf_ny_morning_", "hf_bright_")
+
+
+def is_bright_morning_broll(src: Path | str | None) -> bool:
+    if src is None:
+        return False
+    return Path(src).name.startswith(_BRIGHT_BROLL_PREFIXES)
+
+
+def pick_v12_brolls(
+    hf_pool: list[Path],
+    seed_str: str,
+    ledger: dict[str, Any] | None = None,
+) -> tuple[Path, Path, Path]:
+    """Pick hook / risk / outro B-rolls for the v12 daily cut.
+
+    Hook prefers crisp morning and opening-bell clips, rotating by ``seed_str``
+    and skipping recent ledger repeats when a ledger is provided. Risk and outro
+    rotate across the full pool. The three beats use distinct clips whenever
+    ``len(hf_pool) >= 3``.
+    """
+    if not hf_pool:
+        raise RuntimeError("v12 requires at least one Higgsfield B-roll clip")
+
+    by_name = {p.name: p for p in hf_pool}
+    morning_pool = [by_name[name] for name in V12_HOOK_MORNING_BROLLS if name in by_name]
+    hook_pool = morning_pool or list(hf_pool)
+    hook_broll = v9.pick_non_repeating_brolls(
+        hook_pool,
+        1,
+        f"{seed_str}|v12-hook",
+        ledger=ledger,
+        ledger_key="used_hook_visuals",
+    )[0]
+
+    def _pick_beat(exclude: set[str], salt: str) -> Path:
+        candidates = [p for p in hf_pool if p.name not in exclude]
+        if not candidates:
+            # Smaller pools reuse a clip, preferring one that is not the previous beat.
+            prev = risk_broll.name if salt == "outro" else hook_broll.name
+            candidates = [p for p in hf_pool if p.name != prev] or list(hf_pool)
+        return v9.pick_non_repeating_brolls(
+            candidates,
+            1,
+            f"{seed_str}|v12-{salt}",
+            ledger=ledger,
+            ledger_key="used_brolls",
+        )[0]
+
+    risk_broll = _pick_beat({hook_broll.name}, "risk")
+    outro_broll = _pick_beat({hook_broll.name, risk_broll.name}, "outro")
+    return hook_broll, risk_broll, outro_broll
+
+
+def _broll_zoom_bg_filter(
+    duration: float,
+    zoom_end: float = 1.10,
+    src: Path | str | None = None,
+) -> str:
     n_frames = max(int(round(duration * FPS)), 1)
     dz = (zoom_end - 1.0) / n_frames
+    grade = BRIGHT_BROLL_GRADE if is_bright_morning_broll(src) else vr.LUXURY_BROLL_GRADE
     return (
         f"scale={VW}:{VH}:force_original_aspect_ratio=increase,"
-        f"crop={VW}:{VH},setsar=1,fps={FPS},{vr.LUXURY_BROLL_GRADE},"
+        f"crop={VW}:{VH},setsar=1,fps={FPS},{grade},"
         f"zoompan=z='min({zoom_end:.3f},1+{dz:.6f}*on)':"
         f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
         f"d=1:s={VW}x{VH}:fps={FPS},"
@@ -734,7 +810,7 @@ def _render_v12_beat1_hook(
 
     return _pipe_rgba_frames_over_video(
         bg_mp4, out_mp4, duration, make_frame,
-        bg_filter=_broll_zoom_bg_filter(duration, zoom_end=1.10),
+        bg_filter=_broll_zoom_bg_filter(duration, zoom_end=1.10, src=bg_mp4),
     )
 
 
@@ -1044,7 +1120,7 @@ def _render_v12_beat4_risk_meter(
 
     return _pipe_rgba_frames_over_video(
         bg_mp4, out_mp4, duration, make_frame,
-        bg_filter=_broll_zoom_bg_filter(duration, zoom_end=1.10),
+        bg_filter=_broll_zoom_bg_filter(duration, zoom_end=1.10, src=bg_mp4),
     )
 
 
@@ -1153,7 +1229,7 @@ def _render_v12_beat5_outro(
 
     return _pipe_rgba_frames_over_video(
         bg_mp4, out_mp4, duration, make_frame,
-        bg_filter=_broll_zoom_bg_filter(duration, zoom_end=1.08),
+        bg_filter=_broll_zoom_bg_filter(duration, zoom_end=1.08, src=bg_mp4),
     )
 
 
@@ -1318,6 +1394,7 @@ def render_v12_mrbeast_cut(
     seed: str | None = None,
     is_todays_session: bool = False,
     announcement: dict[str, Any] | None = None,
+    ledger: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Render the standalone v12 MrBeast-style retention Spanish Short.
 
@@ -1343,9 +1420,7 @@ def render_v12_mrbeast_cut(
     seed_str = seed or f"{dt.date.today().isoformat()}|{source_video_id or 'Or3PKqruydQ'}|es|v12"
 
     hf_pool = v9.list_higgsfield_brolls()
-    hook_broll = vr._pick_named_broll(hf_pool, "hf_ny_open_wallstreet.mp4") or hf_pool[0]
-    risk_broll = vr._pick_named_broll(hf_pool, "hf_candlestick_momentum.mp4", exclude={hook_broll.name}) or hf_pool[1]
-    outro_broll = vr._pick_named_broll(hf_pool, "hf_watch_930_discipline.mp4", exclude={hook_broll.name, risk_broll.name}) or hf_pool[-1]
+    hook_broll, risk_broll, outro_broll = pick_v12_brolls(hf_pool, seed_str, ledger=ledger)
 
     rates = dict(VOICE_RATES_V12_ES)
     if script.get("announcement"):
@@ -1492,6 +1567,9 @@ def render_v12_mrbeast_cut(
         "session_line": script.get("session_line"),
         "announcement": script.get("announcement"),
         "outro_tail_pad_s": OUTRO_TAIL_PAD_V12_S,
+        "hook_broll": hook_broll.name,
+        "risk_broll": risk_broll.name,
+        "outro_broll": outro_broll.name,
     }
 
 
