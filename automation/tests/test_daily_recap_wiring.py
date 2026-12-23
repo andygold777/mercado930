@@ -157,7 +157,8 @@ class DailyEnglishUnchangedTests(DailyWiringBase):
     def test_workflow_schedule_unchanged(self):
         text = (HERE.parents[1] / ".github" / "workflows" / "shorts-autopost.yml").read_text(encoding="utf-8")
         self.assertIn("python3 automation/shorts_engine.py --mode auto --lang es --scheduled", text)
-        self.assertIn('cron: "30 14,15,16,17 * * 1-5"', text)
+        self.assertIn('cron: "41 13 * * 1-5"', text)
+        self.assertIn('cron: "11,41 14,15,16,17,18 * * 1-5"', text)
 
 
 if __name__ == "__main__":

@@ -3,14 +3,18 @@ name: Mercado 930 Shorts engine v10 Studio (Daily)
 on:
   schedule:
     # Post-live trigger (America/Puerto_Rico, AST = UTC-4, year-round; no DST).
-    # Weekdays: poll every 30 min from 10:30 AM to 1:30 PM AST. Each tick posts the
+    # Off-peak minutes (:11 / :41) avoid GitHub scheduler congestion at :00 / :30.
+    # Weekdays: poll every 30 min from 9:41 AM to 2:41 PM AST. Each tick posts the
     # Spanish Short once today's Coach Zuri live has finished and has captions;
-    # otherwise it waits. The 1:30 PM AST tick is the fallback (latest finished class).
+    # otherwise it waits. Ticks before 1:30 PM AST never post a fallback.
+    # The 1:41 PM AST tick is the first fallback (latest finished class). Afternoon
+    # ticks through 2:41 PM AST catch delayed GitHub Actions runs.
     # Ticks after today's Short was posted exit immediately (1/day guard).
-    - cron: "30 14,15,16,17 * * 1-5"
-    - cron: "0 15,16,17 * * 1-5"
-    # Weekends: 12:00 PM AST fallback so the daily streak never breaks.
-    - cron: "0 16 * * 0,6"
+    - cron: "41 13 * * 1-5"
+    - cron: "11,41 14,15,16,17,18 * * 1-5"
+    # Weekends: 12:11 PM AST fallback plus afternoon safety ticks so the daily
+    # streak never breaks if the first tick is delayed.
+    - cron: "11,41 16,17,18 * * 0,6"
   workflow_dispatch:
     inputs:
       mode:
@@ -34,6 +38,11 @@ on:
 
 permissions:
   contents: read
+
+# Serialize ticks so a delayed run and a later tick cannot publish twice.
+concurrency:
+  group: shorts-autopost
+  cancel-in-progress: false
 
 jobs:
   shorts:
@@ -61,14 +70,26 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: automation/requirements.txt
 
       - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          else
+            ffmpeg -version | head -n 1
+          fi
 
       - name: Install dependencies
-        run: pip install -r automation/requirements.txt numpy pytest
+        run: pip install -r automation/requirements.txt
+
+      - name: Install pytest
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run == true
+        run: pip install pytest
 
       - name: Unit tests
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run == true
         run: python3 -m pytest automation/tests -q
 
       - name: Scheduled Short

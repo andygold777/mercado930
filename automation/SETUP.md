@@ -14,9 +14,10 @@ El sitio (`site/`), la verificación de Google Search Console y el brief de Tele
 | Lun–Vie | **1:30 PM** | X · slot `midday` |
 | Lun–Vie | **6:30 PM** | X · slot `evening` |
 | Sábado | **11:00 AM** | X · slot `weekend` · Score Recap |
-| Todos los días | **12:00 PM AST** | Short vertical: intro hablada Muse (ES, escenas `studio`/`office`/`levels`/`arrows`), gráficas clip-sync de Coach Zuri (o B-roll), corte hablado de riesgo, tarjetas de retención y CTA. `--character-scene studio\|office\|levels\|arrows` fuerza la escena; `--no-talking-character` vuelve al modo PNG/TTS v5 Pro |
+| Lun–Vie | **9:41 AM–2:41 PM AST** | Short vertical: sondeo cada 30 min en minutos `:11`/`:41`. Publica cuando termina el live de Coach Zuri y hay subtítulos; si no, espera. Fallback a las **1:30 PM AST**. `--character-scene studio\|office\|levels\|arrows` fuerza la escena; `--no-talking-character` vuelve al modo PNG/TTS v5 Pro |
+| Sáb–Dom | **12:11 PM AST** | Mismo Short diario (fallback de fin de semana) para no romper la racha |
 
-Los workflows de X disparan en UTC con pareja EDT/EST. El script de X solo publica cuando el reloj de `America/New_York` cae en la ventana. El Short diario usa un solo cron `0 16 * * *` (12:00 PM `America/Puerto_Rico`, sin horario de verano) y publica si el run programado cae entre las 11:50 AM y las 11:59 PM AST, aunque GitHub Actions lo retrase varias horas.
+Los workflows de X disparan en UTC con pareja EDT/EST. El script de X solo publica cuando el reloj de `America/New_York` cae en la ventana. El Short diario usa crons en minutos fuera de pico (`:11` / `:41`, `America/Puerto_Rico`, sin horario de verano). En días laborables sondea desde las 9:41 AM hasta las 2:41 PM AST y solo publica antes de la 1:30 PM AST si el live de hoy ya terminó y tiene subtítulos. Un run retrasado sigue publicando hasta las 11:59 PM AST, y el guardia de 1 Short por día evita duplicados.
 
 ---
 

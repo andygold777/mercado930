@@ -139,13 +139,20 @@ class ScheduleTests(unittest.TestCase):
         workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "shorts-autopost.yml"
         text = workflow.read_text(encoding="utf-8")
         self.assertIn("name: Mercado 930 Shorts engine v10 Studio (Daily)", text)
-        # Post-live polling: weekdays every 30 min 10:30 AM-1:30 PM AST + weekend noon fallback.
-        self.assertIn('cron: "30 14,15,16,17 * * 1-5"', text)
-        self.assertIn('cron: "0 15,16,17 * * 1-5"', text)
-        self.assertIn('cron: "0 16 * * 0,6"', text)
+        # Post-live polling: weekdays 9:41 AM-2:41 PM AST on off-peak minutes + weekend fallback.
+        self.assertIn('cron: "41 13 * * 1-5"', text)
+        self.assertIn('cron: "11,41 14,15,16,17,18 * * 1-5"', text)
+        self.assertIn('cron: "11,41 16,17,18 * * 0,6"', text)
         self.assertNotIn('cron: "0 16 * * *"', text)
+        self.assertNotIn('cron: "30 14,15,16,17 * * 1-5"', text)
+        self.assertNotIn('cron: "0 15,16,17 * * 1-5"', text)
         self.assertEqual(text.count("cron:"), 3)
         self.assertNotIn("1,3,5", text)
+        self.assertIn("cache: pip", text)
+        self.assertIn("cache-dependency-path: automation/requirements.txt", text)
+        self.assertIn("command -v ffmpeg", text)
+        self.assertIn("inputs.dry_run == true", text)
+        self.assertIn("concurrency:", text)
 
 
 class OverlayAndSlideTests(unittest.TestCase):
@@ -273,7 +280,7 @@ class WritePackageTests(unittest.TestCase):
 
 class CliTests(unittest.TestCase):
     def test_scheduled_skip(self):
-        rc = se.main(["--scheduled", "--now", "2026-12-22T09:00:00", "--dry-run"])
+        rc = se.main(["--scheduled", "--now", "2026-12-22T08:00:00-04:00", "--dry-run"])
         self.assertEqual(rc, 0)
 
     def test_sources_json_is_valid(self):
