@@ -2401,6 +2401,7 @@ def render_v12_daily_es_recap(
         seed=seed_str,
         is_todays_session=bool(is_todays_session),
         announcement=announcement,
+        ledger=ledger,
     )
     out_path = Path(out_mp4)
     if not out_path.exists() or out_path.stat().st_size < 1000:
@@ -2421,8 +2422,11 @@ def render_v12_daily_es_recap(
             video_id=video_id,
             segments=[(a, b, topic) for a, b in starts],
             hook_id="v12_mrbeast_tension_hook",
-            hook_visual="hf_ny_open_wallstreet.mp4",
-            broll_names=["hf_candlestick_momentum.mp4", "hf_watch_930_discipline.mp4"],
+            hook_visual=str(res.get("hook_broll") or "hf_ny_open_wallstreet.mp4"),
+            broll_names=[
+                str(res.get("risk_broll") or "hf_candlestick_momentum.mp4"),
+                str(res.get("outro_broll") or "hf_watch_930_discipline.mp4"),
+            ],
             format_used="v12_mrbeast_recap",
             episode_number=episode_num,
             title_format_id=yt_meta.get("title_format_id"),

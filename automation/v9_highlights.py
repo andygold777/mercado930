@@ -24,6 +24,18 @@ HF_BROLL_NAMES = (
     "hf_trader_charts_focus.mp4",
     "hf_watch_930_discipline.mp4",
     "hf_candlestick_momentum.mp4",
+    "hf_nyse_manhattan_dawn.mp4",
+    "hf_market_pulse_breakout.mp4",
+    "hf_risk_discipline_desk.mp4",
+    "hf_dual_screen_orderflow.mp4",
+    "hf_nyse_atrium_gold.mp4",
+    "hf_rain_penthouse_skyline.mp4",
+    "hf_precision_chronometer_gears.mp4",
+    "hf_liquidity_wave_obsidian.mp4",
+    "hf_morning_desk_sunlight.mp4",
+    "hf_morning_coffee_journal.mp4",
+    "hf_bright_glass_trading_loft.mp4",
+    "hf_ny_morning_blue_sky.mp4",
 )
 
 
