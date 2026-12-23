@@ -4657,6 +4657,316 @@ def write_package(out_dir: Path, mp4: Path, caption: str, meta: dict) -> None:
         )
 
 
+# ---------------------------------------------------------------------------
+# Post-live trigger for the daily Spanish Short (NB-30).
+#
+# Weekday cron ticks poll every 30 min from 10:30 AM to 1:30 PM AST. Each tick:
+#   1. If an es Short was already posted today (AST date) -> exit 0 (fast no-op).
+#   2. Before 1:20 PM AST on weekdays -> post only if today's @vectorgames_ live
+#      stream has finished AND its captions are ready; otherwise wait.
+#   3. At/after 1:20 PM AST (1:30 PM fallback tick, incl. delayed runs) or on
+#      weekends -> post with the latest finished class so a day is never missed.
+# Manual runs (no --scheduled) never go through this gate.
+# ---------------------------------------------------------------------------
+
+POST_LIVE_STATE_KEY = "posted_shorts"
+POST_LIVE_WINDOW_START_MIN = 10 * 60 + 20   # 10:20 AM AST (cron 10:30, small early tolerance)
+POST_LIVE_FALLBACK_MIN = 13 * 60 + 20       # 1:20 PM AST: the 1:30 PM tick is the fallback
+POST_LIVE_MIN_CLASS_S = 120.0
+FINISHED_LIVE_STATUSES = ("was_live", "not_live", "")
+UNFINISHED_LIVE_STATUSES = ("is_live", "is_upcoming", "post_live")
+WAITING_FOR_LIVE_MSG = "Waiting for today's Coach Zuri live stream to finish (fallback at 1:30 PM AST)"
+
+
+def _to_ast(now: dt.datetime | None) -> dt.datetime:
+    if now is None:
+        return dt.datetime.now(AST_TZ)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=AST_TZ)
+    return now.astimezone(AST_TZ)
+
+
+def post_live_window_ok(now: dt.datetime) -> bool:
+    """Scheduled es ticks may run from 10:20 AM AST through 11:59 PM AST (absorbs
+    GitHub Actions cron delays, same late edge as the previous noon window)."""
+    local = _to_ast(now)
+    minutes = local.hour * 60 + local.minute
+    return POST_LIVE_WINDOW_START_MIN <= minutes <= 23 * 60 + 59
+
+
+def ast_date_str(now: dt.datetime | None) -> str:
+    return _to_ast(now).date().isoformat()
+
+
+def _read_ledger_raw(path: Path | None = None) -> dict:
+    import v9_highlights as v9
+    target = Path(path or v9.DEFAULT_LEDGER_PATH)
+    if not target.exists():
+        return {}
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def posted_short_today(lang: str, now: dt.datetime, ledger_path: Path | None = None) -> bool:
+    data = _read_ledger_raw(ledger_path)
+    posted = data.get(POST_LIVE_STATE_KEY) or {}
+    entry = posted.get("en" if lang == "en" else "es") if isinstance(posted, dict) else None
+    return bool(entry) and str(entry) == ast_date_str(now)
+
+
+def record_posted_short(lang: str, now: dt.datetime, ledger_path: Path | None = None) -> None:
+    """Persist today's AST post date for lang inside the cached anti-repeat ledger."""
+    import v9_highlights as v9
+    target = Path(ledger_path or v9.DEFAULT_LEDGER_PATH)
+    ledger = v9.load_ledger(target)
+    raw = _read_ledger_raw(target)
+    posted = dict(raw.get(POST_LIVE_STATE_KEY) or {})
+    posted["en" if lang == "en" else "es"] = ast_date_str(now)
+    ledger[POST_LIVE_STATE_KEY] = posted
+    v9.save_ledger(ledger, target)
+
+
+def _entry_session_datetime_ast(entry: dict) -> dt.datetime | None:
+    """Best-effort AST datetime of when a stream/video happened.
+    Prefer the live start (release_timestamp), then timestamp, then ISO published."""
+    for key in ("release_timestamp", "timestamp"):
+        val = entry.get(key)
+        try:
+            if val not in (None, "", "NA"):
+                return dt.datetime.fromtimestamp(float(val), AST_TZ)
+        except Exception:
+            pass
+    published = str(entry.get("published") or "").strip()
+    if published:
+        try:
+            parsed = dt.datetime.fromisoformat(published.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.timezone.utc)
+            return parsed.astimezone(AST_TZ)
+        except Exception:
+            pass
+    return None
+
+
+def stream_is_finished(entry: dict) -> bool:
+    status = str(entry.get("live_status") or "").strip().lower()
+    if status in UNFINISHED_LIVE_STATUSES:
+        return False
+    if entry.get("is_live") is True:
+        return False
+    return True
+
+
+def list_channel_streams(channel_handle: str = "@vectorgames_", limit: int = 6) -> list[dict]:
+    """Recent @vectorgames_ streams (flat listing: id, duration, live_status, title)."""
+    cmd_prefix = None
+    try:
+        import clip_sync
+        cmd_prefix = clip_sync.ytdlp_cmd()
+    except Exception:
+        cmd_prefix = None
+    if not cmd_prefix:
+        binary = ytdlp_bin()
+        cmd_prefix = [binary] if binary else None
+    if not cmd_prefix:
+        return []
+    url = f"https://www.youtube.com/{channel_handle}/streams"
+    try:
+        proc = subprocess.run(
+            [*cmd_prefix, "--flat-playlist", "--playlist-end", str(int(limit)),
+             "--print", "%(id)s\t%(duration)s\t%(live_status)s\t%(title)s", url],
+            timeout=60, capture_output=True, text=True,
+        )
+    except Exception as e:
+        log(f"streams listing failed: {e}")
+        return []
+    rows: list[dict] = []
+    for line in (proc.stdout or "").splitlines():
+        parts = line.split("\t", 3)
+        if len(parts) < 3:
+            continue
+        vid = parts[0].strip()
+        try:
+            dur = float(parts[1].strip())
+        except Exception:
+            dur = 0.0
+        rows.append({
+            "video_id": vid,
+            "duration": dur,
+            "live_status": parts[2].strip(),
+            "title": parts[3].strip() if len(parts) > 3 else "",
+            "url": watch_url(vid),
+        })
+    return rows
+
+
+def fetch_video_details(video_id: str) -> dict:
+    """Full metadata for one video (live_status, release_timestamp, timestamp, captions)."""
+    binary = ytdlp_bin()
+    if not binary or not video_id:
+        return {}
+    try:
+        proc = subprocess.run(
+            [binary, "--skip-download", "--dump-json", "--no-warnings", *ytdlp_common_args(None),
+             watch_url(video_id)],
+            timeout=90, capture_output=True, text=True,
+        )
+        if proc.returncode != 0 or not (proc.stdout or "").strip():
+            return {}
+        data = json.loads(proc.stdout)
+    except Exception as e:
+        log(f"video details failed for {video_id}: {e}")
+        return {}
+    subs = data.get("subtitles") or {}
+    auto = data.get("automatic_captions") or {}
+    has_caption_tracks = any(k != "live_chat" for k in subs) or any(
+        str(k).lower().startswith("en") for k in auto
+    )
+    return {
+        "video_id": video_id,
+        "title": data.get("title") or "",
+        "duration": data.get("duration") or 0,
+        "live_status": data.get("live_status") or "",
+        "is_live": data.get("is_live"),
+        "release_timestamp": data.get("release_timestamp"),
+        "timestamp": data.get("timestamp"),
+        "upload_date": data.get("upload_date"),
+        "has_caption_tracks": bool(has_caption_tracks),
+    }
+
+
+def video_captions_ready(video_id: str, details: dict | None = None) -> bool:
+    """Captions are ready when the same caption sources the renderer uses return cues."""
+    try:
+        import clip_sync
+        cues = clip_sync.fetch_transcript_api_cues(watch_url(video_id)) or []
+        if len(cues) >= 5:
+            return True
+    except Exception:
+        pass
+    if details is not None and details.get("has_caption_tracks") is False:
+        return False
+    try:
+        import clip_sync
+        with tempfile.TemporaryDirectory(prefix="postlive_subs_") as tmp:
+            sub = clip_sync.fetch_subtitles(watch_url(video_id), Path(tmp), extra_args=ytdlp_common_args(Path(tmp)))
+            if sub and Path(sub).exists() and Path(sub).stat().st_size > 200:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def find_todays_finished_stream(
+    now: dt.datetime,
+    *,
+    streams: list[dict] | None = None,
+    details_fn=None,
+    captions_fn=None,
+) -> dict | None:
+    """Return today's (AST) finished @vectorgames_ stream with captions ready, else None.
+    If today's stream exists but is still live / processing / without captions, returns
+    a dict with ready=False so callers can log why they wait."""
+    details_fn = details_fn or fetch_video_details
+    captions_fn = captions_fn or video_captions_ready
+    rows = streams if streams is not None else list_channel_streams()
+    today = _to_ast(now).date()
+    pending: dict | None = None
+    for row in rows[:6]:
+        vid = str(row.get("video_id") or "")
+        if not vid:
+            continue
+        status = str(row.get("live_status") or "").lower()
+        dur = float(row.get("duration") or 0)
+        if status not in UNFINISHED_LIVE_STATUSES and 0 < dur < POST_LIVE_MIN_CLASS_S:
+            continue
+        details = dict(details_fn(vid) or {})
+        merged = {**row, **{k: v for k, v in details.items() if v not in (None, "")}}
+        when = _entry_session_datetime_ast(merged)
+        if when is None:
+            # Unknown date: never assume it is today's session.
+            if status in UNFINISHED_LIVE_STATUSES:
+                pending = pending or {**merged, "ready": False, "reason": "live_unfinished_unknown_date"}
+            continue
+        if when.date() > today:
+            continue
+        if when.date() < today:
+            # Streams are listed newest first: older than today => no stream today yet.
+            break
+        if not stream_is_finished(merged):
+            pending = pending or {**merged, "ready": False, "reason": f"live_status={merged.get('live_status')}"}
+            continue
+        if float(merged.get("duration") or 0) < POST_LIVE_MIN_CLASS_S:
+            continue
+        if not captions_fn(vid, details):
+            pending = pending or {**merged, "ready": False, "reason": "captions_not_ready"}
+            continue
+        return {**merged, "ready": True, "session_date": when.date().isoformat()}
+    return pending
+
+
+def latest_finished_stream(streams: list[dict] | None = None) -> dict | None:
+    rows = streams if streams is not None else list_channel_streams()
+    for row in rows:
+        status = str(row.get("live_status") or "").lower()
+        if status in UNFINISHED_LIVE_STATUSES:
+            continue
+        if float(row.get("duration") or 0) >= POST_LIVE_MIN_CLASS_S:
+            return dict(row)
+    return None
+
+
+def decide_post_live_action(
+    now: dt.datetime,
+    *,
+    already_posted: bool,
+    todays_stream: dict | None,
+) -> dict:
+    """Pure decision: action in {skip_posted, wait, post_today, post_fallback}."""
+    local = _to_ast(now)
+    if already_posted:
+        return {"action": "skip_posted", "reason": f"es Short already posted today ({local.date().isoformat()} AST)"}
+    weekend = local.weekday() >= 5
+    minutes = local.hour * 60 + local.minute
+    fallback_time = weekend or minutes >= POST_LIVE_FALLBACK_MIN
+    if todays_stream and todays_stream.get("ready"):
+        return {"action": "post_today", "video_id": todays_stream.get("video_id"), "is_todays_session": True}
+    if fallback_time:
+        return {"action": "post_fallback", "is_todays_session": None,
+                "reason": "weekend fallback" if weekend else "1:30 PM AST fallback"}
+    return {"action": "wait", "reason": (todays_stream or {}).get("reason") or "no finished stream today yet"}
+
+
+def is_video_from_today_ast(
+    video_id: str,
+    *,
+    now: dt.datetime | None = None,
+    video_meta: dict | None = None,
+    details_fn=None,
+) -> bool:
+    """True only when the video's session date (AST) equals today's AST date.
+    Unknown dates return False so the script never falsely says "de hoy"."""
+    if not video_id:
+        return False
+    details_fn = details_fn or fetch_video_details
+    entry: dict = {}
+    meta = dict(video_meta or {})
+    if str(meta.get("video_id") or video_id) == video_id:
+        entry.update({k: meta.get(k) for k in ("release_timestamp", "timestamp", "published") if meta.get(k)})
+    if not any(entry.get(k) for k in ("release_timestamp", "timestamp")):
+        try:
+            entry.update({k: v for k, v in (details_fn(video_id) or {}).items() if v not in (None, "")})
+        except Exception:
+            pass
+    when = _entry_session_datetime_ast(entry)
+    if when is None:
+        return False
+    return when.date() == _to_ast(now).date()
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="Coach Zuri v8 Pro branded Shorts engine")
     p.add_argument("--mode", default="auto", choices=["auto", "clip", "faceless", "recap"])
@@ -4709,7 +5019,44 @@ def main(argv=None) -> int:
     else:
         now = dt.datetime.now(ET_TZ)
 
-    if args.scheduled and not scheduled_window_ok(now):
+    post_live_decision: dict | None = None
+    if args.scheduled and args.lang == "es":
+        # Post-live trigger (Spanish daily Short): poll ticks 10:30 AM-1:30 PM AST.
+        if not post_live_window_ok(now):
+            log(f"scheduled skip: outside post-live window {now.astimezone(AST_TZ):%Y-%m-%d %H:%M} AST")
+            return 0
+        already = posted_short_today("es", now)
+        todays_stream = None
+        if not already:
+            local = now.astimezone(AST_TZ)
+            before_fallback = local.weekday() < 5 and (local.hour * 60 + local.minute) < POST_LIVE_FALLBACK_MIN
+            if before_fallback:
+                try:
+                    todays_stream = find_todays_finished_stream(now)
+                except Exception as e:
+                    log(f"post-live stream check failed: {e}")
+                    todays_stream = None
+        post_live_decision = decide_post_live_action(now, already_posted=already, todays_stream=todays_stream)
+        action = post_live_decision["action"]
+        if action == "skip_posted":
+            log(f"scheduled skip: {post_live_decision['reason']}")
+            return 0
+        if action == "wait":
+            log(f"{WAITING_FOR_LIVE_MSG} [{post_live_decision.get('reason')}]")
+            return 0
+        if action == "post_today" and post_live_decision.get("video_id") and not args.video_url:
+            args.video_url = watch_url(str(post_live_decision["video_id"]))
+        if action == "post_fallback" and not args.video_url:
+            try:
+                latest = latest_finished_stream()
+            except Exception as e:
+                log(f"latest finished stream lookup failed: {e}")
+                latest = None
+            if latest and latest.get("video_id"):
+                args.video_url = watch_url(str(latest["video_id"]))
+        log(f"post-live gate: {action} ({post_live_decision.get('reason') or 'today finished + captions ready'})"
+            f" video={video_id_from_url(args.video_url) or 'auto'}")
+    elif args.scheduled and not scheduled_window_ok(now):
         log(f"scheduled skip: {now:%Y-%m-%d %H:%M %Z}")
         return 0
 
@@ -4748,6 +5095,8 @@ def main(argv=None) -> int:
                 video_url=args.video_url,
                 format_mode=getattr(args, "v9_format", "auto") or "auto",
                 update_ledger=not args.dry_run,
+                is_todays_session=(True if (post_live_decision or {}).get("action") == "post_today" else None),
+                now=now,
             )
             meta.update(v10_result)
             mode_used = "recap"
@@ -4828,6 +5177,12 @@ def main(argv=None) -> int:
         log("Telegram TikTok delivery secrets missing — artifact only")
 
     write_package(out_dir, out_dir / "short.mp4", caption, meta)
+    if lang == "es" and (yt_secrets_present() or telegram_ready()):
+        # Record the AST post date so later post-live cron ticks today are no-ops.
+        try:
+            record_posted_short("es", now)
+        except Exception as e:
+            log(f"could not record posted state: {e}")
     print(caption)
     return 0
 

@@ -523,6 +523,9 @@ def save_ledger(ledger: dict[str, Any], path: Path | None = None) -> Path:
         "last_format": str(ledger.get("last_format") or ""),
         "episode_number": int(ledger.get("episode_number") or 0),
     }
+    # Preserve the post-live 1/day guard (posted_shorts: {"es": "YYYY-MM-DD", ...}).
+    if isinstance(ledger.get("posted_shorts"), dict) and ledger.get("posted_shorts"):
+        trimmed["posted_shorts"] = dict(ledger["posted_shorts"])
     target.write_text(json.dumps(trimmed, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return target
 

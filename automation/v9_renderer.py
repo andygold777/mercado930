@@ -2358,10 +2358,12 @@ def render_v12_daily_es_recap(
     asset: str = "SPX",
     ledger_path: Path | None = None,
     update_ledger: bool = True,
+    is_todays_session: bool = False,
 ) -> dict[str, Any]:
-    """Daily 12:00 PM AST Spanish Short: v12 MrBeast-style retention cut with RECAP 9:30 NY
+    """Daily Spanish Short: v12 MrBeast-style retention cut with RECAP 9:30 NY
     framing and the strictly zero-fabrication Coach Zuri win-rate extraction from THIS class
     transcript (same inputs as render_v11_daily_es_recap)."""
+    import news_extractor as nxe
     import v12_mrbeast_cut as v12
     import win_rate_extractor as wre
 
@@ -2380,6 +2382,14 @@ def render_v12_daily_es_recap(
         extraction_error = str(e)
         win_rate = None
 
+    # Zero-fabrication class announcement (ATM/VG tool update or macro news) from THIS transcript.
+    announcement = None
+    try:
+        announcement = nxe.extract_class_announcement(transcript, source_video_id=video_id)
+    except Exception as e:
+        se.log(f"announcement extraction failed, showing none: {e}")
+        announcement = None
+
     # The win rate was already extracted above (None = this class stated none). Pass it
     # explicitly and no transcript, so v12 never re-reads or substitutes another figure.
     res = v12.render_v12_mrbeast_cut(
@@ -2389,6 +2399,8 @@ def render_v12_daily_es_recap(
         win_rate=win_rate,
         source_video_id=video_id,
         seed=seed_str,
+        is_todays_session=bool(is_todays_session),
+        announcement=announcement,
     )
     out_path = Path(out_mp4)
     if not out_path.exists() or out_path.stat().st_size < 1000:
@@ -2426,6 +2438,9 @@ def render_v12_daily_es_recap(
         "engine_version": "v10_studio",
         "directors_cut": "v12_mrbeast_recap",
         "format_used": "v12_mrbeast_recap",
+        "is_todays_session": bool(is_todays_session),
+        "session_line": res.get("session_line"),
+        "class_announcement": ({k: v for k, v in announcement.items() if k != "candidates"} if announcement else None),
         "episode_number": episode_num,
         "series_tag": v12.RECAP_BADGE_V12,
         "series_label": v12.RECAP_BADGE_V12,
@@ -2455,6 +2470,8 @@ def render_v10_daily(
     format_mode: str = "auto",
     ledger_path: Path | None = None,
     update_ledger: bool = True,
+    is_todays_session: bool | None = None,
+    now: dt.datetime | None = None,
 ) -> dict[str, Any]:
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
@@ -2504,7 +2521,16 @@ def render_v10_daily(
         clips.append((dest, panel, float(w["start_s"]), float(w["end_s"])))
 
     if lang_key == "es":
-        # Daily Spanish Short (12:00 PM AST): v12 MrBeast-style retention cut (primary),
+        # Honest session freshness: "de hoy" only if the selected class is from today (AST).
+        if is_todays_session is None:
+            try:
+                todays = bool(se.is_video_from_today_ast(vid, now=now, video_meta=meta))
+            except Exception as e:
+                se.log(f"session date check failed, using 'última sesión' wording: {e}")
+                todays = False
+        else:
+            todays = bool(is_todays_session)
+        # Daily Spanish Short (post-live trigger): v12 MrBeast-style retention cut (primary),
         # RECAP 9:30 NY + real attributed Coach Zuri win rate from this class transcript
         # (None -> no stat shown). Automatic fallbacks: v11 Director's Cut, then v10 Studio.
         try:
@@ -2530,6 +2556,7 @@ def render_v10_daily(
                     asset=asset,
                     ledger_path=ledger_path,
                     update_ledger=update_ledger,
+                    **({"is_todays_session": todays} if renderer is render_v12_daily_es_recap else {}),
                 )
                 res.update({
                     "mode": "recap",

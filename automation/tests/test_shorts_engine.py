@@ -139,9 +139,12 @@ class ScheduleTests(unittest.TestCase):
         workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "shorts-autopost.yml"
         text = workflow.read_text(encoding="utf-8")
         self.assertIn("name: Mercado 930 Shorts engine v10 Studio (Daily)", text)
-        self.assertIn('cron: "0 16 * * *"', text)
-        self.assertNotIn('cron: "0 15 * * *"', text)
-        self.assertEqual(text.count("cron:"), 1)
+        # Post-live polling: weekdays every 30 min 10:30 AM-1:30 PM AST + weekend noon fallback.
+        self.assertIn('cron: "30 14,15,16,17 * * 1-5"', text)
+        self.assertIn('cron: "0 15,16,17 * * 1-5"', text)
+        self.assertIn('cron: "0 16 * * 0,6"', text)
+        self.assertNotIn('cron: "0 16 * * *"', text)
+        self.assertEqual(text.count("cron:"), 3)
         self.assertNotIn("1,3,5", text)
 
 

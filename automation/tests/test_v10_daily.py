@@ -37,8 +37,8 @@ class V10DailyTests(unittest.TestCase):
         self.assertIn("actions/cache/save@v4", text)
         self.assertIn("automation/state/v9_history.json", text)
         self.assertIn("output/shorts/cover.png", text)
-        self.assertIn('cron: "0 16 * * *"', text)
-        self.assertEqual(text.count("cron:"), 1)
+        self.assertIn('cron: "0 16 * * 0,6"', text)
+        self.assertEqual(text.count("cron:"), 3)
 
     def test_empty_ledger_loads(self):
         ledger = v9.load_ledger(HERE.parent / "state" / "v9_history.json")
