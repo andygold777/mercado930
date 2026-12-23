@@ -38,6 +38,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
 import shorts_engine as se
+import speaking_hooks as sh
 import v9_highlights as v9
 import v9_renderer as vr
 import news_extractor as nxe
@@ -701,11 +702,22 @@ def _pipe_rgba_frames_over_video(
 # ---------------------------------------------------------------------------
 # Beat 1: 0.0-3.5s Instant Tension Hook + Animated 09:30:00 Clock + Split Cards
 # ---------------------------------------------------------------------------
+def _talking_hook_bg_filter(duration: float) -> str:
+    """Keep the bright-morning talking clip sharp; HUD scrims handle caption contrast."""
+    return (
+        f"scale={VW}:{VH}:force_original_aspect_ratio=increase,"
+        f"crop={VW}:{VH},setsar=1,fps={FPS},"
+        f"eq=contrast=1.02:saturation=1.04:brightness=0.01,"
+        f"trim=0:{duration:.3f},setpts=PTS-STARTPTS"
+    )
+
+
 def _render_v12_beat1_hook(
     bg_mp4: Path,
     script: dict[str, Any],
     duration: float,
     out_mp4: Path,
+    talking: bool = False,
 ) -> Path:
     recap_badge = script["recap_badge"]
     win_rate_pill = script.get("win_rate_pill")
@@ -715,6 +727,21 @@ def _render_v12_beat1_hook(
     def make_frame(_fi: int, t: float) -> Image.Image:
         img = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
+        if talking:
+            # Light scrims keep Andres visible while HUD / captions stay readable.
+            for y in range(0, 220):
+                alpha = int(150 * (1 - y / 220) ** 1.05)
+                d.line([(0, y), (VW, y)], fill=(6, 10, 18, alpha))
+            for y in range(1280, VH):
+                frac = (y - 1280) / (VH - 1280)
+                d.line([(0, y), (VW, y)], fill=(6, 10, 18, int(210 * (frac ** 0.85))))
+            _draw_top_hud(d, recap_badge, win_rate_pill)
+            _draw_step_tracker(d, completed_steps=0, active_step=1, pulse_t=t)
+            headline = str(script.get("hook_headline") or "FILTRO VG DEL COACH")
+            f_h = vr._fit_font(d, headline, 820, 54, 32)
+            _draw_centered_text(d, SAFE_CX, 1328, headline, f_h, (*WHITE, 255), stroke_w=4)
+            vr._draw_disclaimer(d, disclaimer)
+            return img
         d.rectangle([0, 0, VW, VH], fill=(6, 10, 18, 125))
         _draw_vignette_bands(d, heavy_top=True)
         _draw_top_hud(d, recap_badge, win_rate_pill)
@@ -808,9 +835,14 @@ def _render_v12_beat1_hook(
         vr._draw_disclaimer(d, disclaimer)
         return img
 
+    bg_filter = (
+        _talking_hook_bg_filter(duration)
+        if talking
+        else _broll_zoom_bg_filter(duration, zoom_end=1.10, src=bg_mp4)
+    )
     return _pipe_rgba_frames_over_video(
         bg_mp4, out_mp4, duration, make_frame,
-        bg_filter=_broll_zoom_bg_filter(duration, zoom_end=1.10, src=bg_mp4),
+        bg_filter=bg_filter,
     )
 
 
@@ -1421,19 +1453,42 @@ def render_v12_mrbeast_cut(
 
     hf_pool = v9.list_higgsfield_brolls()
     hook_broll, risk_broll, outro_broll = pick_v12_brolls(hf_pool, seed_str, ledger=ledger)
+    speaking_hook = sh.pick_speaking_hook(
+        sh.CHANNEL_VG_COACH_ES, seed=seed_str, ledger=ledger,
+    )
+    speaking_spec = sh.speaking_hook_spec(speaking_hook.name) if speaking_hook else None
+    if speaking_hook and speaking_spec:
+        # Native talking-hook audio replaces Beat 1 TTS only. Beat 2 stays on the
+        # existing JorgeNeural path so "En la sesión en vivo de hoy..." is untouched.
+        script = dict(script)
+        script["hook_voice"] = str(speaking_spec["spoken"])
+        intro = sh.intro_copy_for_clip(speaking_hook.name) or {}
+        lines = intro.get("lines") or []
+        if lines:
+            last = lines[-1][0]["t"] if lines[-1] else script.get("hook_headline")
+            script["hook_headline"] = str(last or script.get("hook_headline"))
+        full_script = v12_full_script(script)
+        ok_hook, hook_violations = validate_v12_spanish_copy(full_script)
+        if not ok_hook:
+            raise ValueError(f"v12 speaking-hook copy failed Spanish compliance: {hook_violations}")
 
     rates = dict(VOICE_RATES_V12_ES)
     if script.get("announcement"):
         # Keep the Short tight (~26-31s) when the class announcement line is added.
         rates.update({"hook": "+18%", "part_a": "+22%", "part_b": "+18%", "risk": "+18%", "outro": "+14%"})
     lang_key = "es"
-    hook_wav_r, hook_words, _ = se.synthesize_voice_words(script["hook_voice"], lang_key, sources_v12, work, "v12_hook_vo", rate_override=rates["hook"])
+    if speaking_hook and speaking_spec:
+        hook_wav = se.extract_audio_wav(speaking_hook, work / "v12_hook_talk.wav")
+        d_hook_a = se.media_duration(hook_wav)
+        hook_words = sh.caption_words(str(speaking_spec["spoken"]), d_hook_a)
+    else:
+        hook_wav_r, hook_words, _ = se.synthesize_voice_words(script["hook_voice"], lang_key, sources_v12, work, "v12_hook_vo", rate_override=rates["hook"])
+        hook_wav, d_hook_a = vr._tighten_beat_wav(hook_wav_r, hook_words, work / "v12_hook_tight.wav", pad_tail=0.06)
     part_a_wav_r, part_a_words, _ = se.synthesize_voice_words(script["part_a"], lang_key, sources_v12, work, "v12_part_a_vo", rate_override=rates["part_a"])
     part_b_wav_r, part_b_words, _ = se.synthesize_voice_words(script["part_b"], lang_key, sources_v12, work, "v12_part_b_vo", rate_override=rates["part_b"])
     risk_wav_r, risk_words, _ = se.synthesize_voice_words(script["risk_beat"], lang_key, sources_v12, work, "v12_risk_vo", rate_override=rates["risk"])
     outro_wav_r, outro_words, _ = se.synthesize_voice_words(script["outro_voice"], lang_key, sources_v12, work, "v12_outro_vo", rate_override=rates["outro"])
 
-    hook_wav, d_hook_a = vr._tighten_beat_wav(hook_wav_r, hook_words, work / "v12_hook_tight.wav", pad_tail=0.06)
     part_a_wav, d_part_a = vr._tighten_beat_wav(part_a_wav_r, part_a_words, work / "v12_part_a_tight.wav", pad_tail=0.06)
     part_b_wav, d_part_b = vr._tighten_beat_wav(part_b_wav_r, part_b_words, work / "v12_part_b_tight.wav", pad_tail=0.06)
     risk_wav, d_risk_a = vr._tighten_beat_wav(risk_wav_r, risk_words, work / "v12_risk_tight.wav", pad_tail=0.06)
@@ -1474,9 +1529,12 @@ def render_v12_mrbeast_cut(
     v9.render_zoomed_panel_clip(src_b, zoom_b_mp4, panel=panel_b, out_w=VW, out_h=1030, duration=seg_b_d + 0.5, ss=10.0, ken_burns_zoom=1.12)
 
     cover_png = out_mp4.with_name(f"{out_mp4.stem}_cover.png")
-    generate_v12_cover_image(hook_broll, zoom_a_mp4, script, cover_png, work)
+    generate_v12_cover_image(speaking_hook or hook_broll, zoom_a_mp4, script, cover_png, work)
 
-    s1 = _render_v12_beat1_hook(hook_broll, script, seg_hook_d, work / "seg1_v12_hook.mp4")
+    s1 = _render_v12_beat1_hook(
+        speaking_hook or hook_broll, script, seg_hook_d, work / "seg1_v12_hook.mp4",
+        talking=bool(speaking_hook),
+    )
     s2 = _render_v12_beat2_confirm(zoom_a_mp4, script, seg_a_d, work / "seg2_v12_confirm.mp4")
     s3 = _render_v12_beat3_pullback(zoom_b_mp4, script, seg_b_d, work / "seg3_v12_pullback.mp4")
     s4 = _render_v12_beat4_risk_meter(risk_broll, script, seg_risk_d, work / "seg4_v12_risk.mp4")
@@ -1570,6 +1628,8 @@ def render_v12_mrbeast_cut(
         "hook_broll": hook_broll.name,
         "risk_broll": risk_broll.name,
         "outro_broll": outro_broll.name,
+        "speaking_hook": speaking_hook.name if speaking_hook else None,
+        "speaking_channel": sh.CHANNEL_VG_COACH_ES,
     }
 
 

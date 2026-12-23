@@ -31,6 +31,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 import shorts_engine as se
+import speaking_hooks as sh
 import v9_highlights as v9
 import v9_renderer as vr
 import win_rate_extractor as wre
@@ -1131,15 +1132,32 @@ def render_v11_directors_cut(
     hook_broll = vr._pick_named_broll(hf_pool, "hf_ny_open_wallstreet.mp4") or hf_pool[0]
     risk_broll = vr._pick_named_broll(hf_pool, "hf_candlestick_momentum.mp4", exclude={hook_broll.name}) or hf_pool[1]
     outro_broll = vr._pick_named_broll(hf_pool, "hf_trader_charts_focus.mp4", exclude={hook_broll.name, risk_broll.name}) or hf_pool[-1]
+    speaking_hook = sh.pick_speaking_hook(sh.CHANNEL_VG_COACH_ES, seed=seed_str)
+    speaking_spec = sh.speaking_hook_spec(speaking_hook.name) if speaking_hook else None
+    if speaking_hook and speaking_spec:
+        script = dict(script)
+        script["hook_voice"] = str(speaking_spec["spoken"])
+        hook_broll = speaking_hook
+        full_script = v11_full_script(script)
+        ok_copy, violations = v9.validate_honest_finance_copy(full_script, lang_key)
+        if not ok_copy:
+            raise ValueError(f"v11 speaking-hook copy failed finance honesty check: {violations}")
 
     rates = VOICE_RATES_V11_ES
-    hook_wav_r, hook_words, _ = se.synthesize_voice_words(script["hook_voice"], lang_key, sources, work, "v11_hook_vo", rate_override=rates["hook"])
+    if speaking_hook and speaking_spec:
+        hook_wav_r = se.extract_audio_wav(speaking_hook, work / "v11_hook_talk.wav")
+        hook_words = sh.caption_words(str(speaking_spec["spoken"]), se.media_duration(hook_wav_r))
+    else:
+        hook_wav_r, hook_words, _ = se.synthesize_voice_words(script["hook_voice"], lang_key, sources, work, "v11_hook_vo", rate_override=rates["hook"])
     part_a_wav_r, part_a_words, _ = se.synthesize_voice_words(script["part_a"], lang_key, sources, work, "v11_part_a_vo", rate_override=rates["part_a"])
     part_b_wav_r, part_b_words, _ = se.synthesize_voice_words(script["part_b"], lang_key, sources, work, "v11_part_b_vo", rate_override=rates["part_b"])
     risk_wav_r, risk_words, _ = se.synthesize_voice_words(script["risk_beat"], lang_key, sources, work, "v11_risk_vo", rate_override=rates["risk"])
     outro_wav_r, outro_words, _ = se.synthesize_voice_words(script["outro_voice"], lang_key, sources, work, "v11_outro_vo", rate_override=rates["outro"])
 
-    hook_wav, d_hook_a = vr._tighten_beat_wav(hook_wav_r, hook_words, work / "v11_hook_tight.wav", pad_tail=0.08)
+    if speaking_hook:
+        hook_wav, d_hook_a = hook_wav_r, se.media_duration(hook_wav_r)
+    else:
+        hook_wav, d_hook_a = vr._tighten_beat_wav(hook_wav_r, hook_words, work / "v11_hook_tight.wav", pad_tail=0.08)
     part_a_wav, d_part_a = vr._tighten_beat_wav(part_a_wav_r, part_a_words, work / "v11_part_a_tight.wav", pad_tail=0.08)
     part_b_wav, d_part_b = vr._tighten_beat_wav(part_b_wav_r, part_b_words, work / "v11_part_b_tight.wav", pad_tail=0.08)
     risk_wav, d_risk_a = vr._tighten_beat_wav(risk_wav_r, risk_words, work / "v11_risk_tight.wav", pad_tail=0.08)
@@ -1171,7 +1189,10 @@ def render_v11_directors_cut(
     cover_png = out_mp4.with_name(f"{out_mp4.stem}_cover.png")
     generate_v11_cover_image(hook_broll, zoom_a_mp4, script, series_label, cover_png, work)
 
-    s1 = _render_v11_scroll_stopper_hook(hook_broll, script, series_label, seg_hook_d, work / "seg1_v11_hook.mp4")
+    s1 = _render_v11_scroll_stopper_hook(
+        hook_broll, script, series_label, seg_hook_d, work / "seg1_v11_hook.mp4",
+        grade_broll=not bool(speaking_hook),
+    )
     s2 = _render_v11_combo_chart_scene(zoom_a_mp4, series_label, script, seg_chart_a_d, work / "seg2_v11_combo.mp4")
     s3 = _render_v11_pullback_chart_scene(zoom_b_mp4, series_label, script, seg_chart_b_d, work / "seg3_v11_pullback.mp4")
     s4 = _render_v11_risk_calculator_scene(risk_broll, series_label, script, seg_risk_d, work / "seg4_v11_risk_calc.mp4")
@@ -1253,6 +1274,8 @@ def render_v11_directors_cut(
         "series_label": series_label,
         "win_rate": script.get("win_rate"),
         "outro_tail_pad_s": tail_pad,
+        "speaking_hook": speaking_hook.name if speaking_hook else None,
+        "speaking_channel": sh.CHANNEL_VG_COACH_ES,
     }
 
 
