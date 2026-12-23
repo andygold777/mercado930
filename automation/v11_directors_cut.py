@@ -33,6 +33,7 @@ from PIL import Image, ImageDraw, ImageFilter
 import shorts_engine as se
 import v9_highlights as v9
 import v9_renderer as vr
+import win_rate_extractor as wre
 
 VW, VH, FPS = se.VW, se.VH, se.FPS
 SAFE_X_LEFT = vr.SAFE_X_LEFT
@@ -87,6 +88,68 @@ V11_COMBO_SCRIPT_ES: dict[str, Any] = {
     ),
     "disclaimer": vr.DISCLAIMER_ES,
 }
+
+
+# ---- Fase 1: congruent "RECAP 9:30 NY" framing + real attributed Coach Zuri win rate ----
+RECAP_BADGE_V11 = "RECAP 9:30 NY"
+OUTRO_TAIL_PAD_RECAP_V11_S = 0.40  # >= 0.40s clean pad after the final word
+
+# Tighter recap copy of the approved v11 combo (same teaching, fewer words) so the
+# attributed win-rate sentence fits inside ~26-32s. Every trading fact is unchanged.
+V11_RECAP_SCRIPT_ES: dict[str, Any] = {
+    **V11_COMBO_SCRIPT_ES,
+    "series_label": RECAP_BADGE_V11,
+    "recap_badge": RECAP_BADGE_V11,
+    "win_rate": None,
+}
+
+
+def build_v11_recap_script(
+    win_rate: dict[str, Any] | None = None,
+    *,
+    recap: bool = True,
+) -> dict[str, Any]:
+    """Return the v11 script.
+
+    * ``recap=False`` and no win rate -> the original approved v11 script (unchanged).
+    * recap -> same combo with the ``RECAP 9:30 NY`` top badge.
+    * win_rate (output of ``win_rate_extractor.extract_win_rate``) -> additionally shows the
+      attributed scoreboard pill and speaks the attributed sentence in the risk beat.
+      A win rate is only ever taken from the extractor output; nothing is invented here.
+    """
+    if not recap and not win_rate:
+        return dict(V11_COMBO_SCRIPT_ES)
+    script = dict(V11_RECAP_SCRIPT_ES)
+    if win_rate:
+        spoken = str(win_rate.get("spoken_attribution") or "").strip()
+        pill = str(win_rate.get("scoreboard_pill") or "").strip()
+        if not spoken or not pill or not win_rate.get("value_pct"):
+            raise ValueError("win_rate must come from win_rate_extractor (missing attribution)")
+        ok, problems = wre.validate_attribution_copy(spoken)
+        if not ok:
+            raise ValueError(f"win-rate attribution failed compliance: {problems}")
+        if str(win_rate["value_pct"]) not in str(win_rate.get("raw_quote", "")):
+            raise ValueError("win-rate value is not present verbatim in the source quote")
+        script["win_rate"] = dict(win_rate)
+        script["win_rate_pill"] = pill
+        # Replace "Coach Zuri lo explicó en vivo:" with the attributed result so the
+        # Short stays within ~26-32s while keeping every combo teaching point.
+        script["part_a"] = (
+            f"{spoken} S P X alterna entre U S treinta y Nas cien; "
+            "empareja señales iguales, A T M o V G."
+        )
+        script["part_b"] = "En Nas cien A T M, espera el cierre y el retroceso; nunca persigas la vela."
+    return script
+
+
+def v11_full_script(script: dict[str, Any]) -> str:
+    return " ".join([
+        script["hook_voice"],
+        script["part_a"],
+        script["part_b"],
+        script["risk_beat"],
+        script["outro_voice"],
+    ])
 
 
 def plan_v11_timeline(
@@ -299,6 +362,18 @@ def _draw_rule_flash_overlay(
     frame.alpha_composite(ov)
 
 
+def _draw_win_rate_pill(d: ImageDraw.ImageDraw, text: str, y_top: int) -> None:
+    """High-contrast attributed scoreboard pill, e.g. 'CLASE COACH ZURI: 92,7%'."""
+    f = vr._fit_font(d, text, 620, 30, 20)
+    bb = d.textbbox((0, 0), text, font=f)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    pw, ph = tw + 48, th + 18
+    x0 = SAFE_CX - pw // 2
+    d.rounded_rectangle([x0, y_top, x0 + pw, y_top + ph], radius=ph // 2,
+                        fill=(236, 253, 245, 245), outline=(16, 185, 129, 255), width=3)
+    d.text((SAFE_CX - tw // 2, y_top + 9 - bb[1]), text, font=f, fill=(6, 78, 59, 255))
+
+
 def _render_v11_scroll_stopper_hook(
     broll_mp4: Path,
     script: dict[str, Any],
@@ -335,6 +410,7 @@ def _render_v11_scroll_stopper_hook(
     )
     bd.text((SAFE_CX - sw // 2, 112 + 9), series_label, font=sf, fill=(*gold, 255))
     vr._draw_disclaimer(bd, disclaimer)
+    wr_pill = script.get("win_rate_pill")
 
     l1_txt = "¿POR QUÉ FALLAS"
     l2_txt = "EN SPX?"
@@ -369,6 +445,8 @@ def _render_v11_scroll_stopper_hook(
             width=4,
         )
         d.text((SAFE_CX - bw // 2, by0 + b_pad_y - 2), badge_txt, font=bf, fill=(255, 255, 255, 255))
+        if wr_pill:
+            _draw_win_rate_pill(d, wr_pill, by1 + 12)
 
         p1 = vr._clamp01((t + 0.14) / 0.22)
         if p1 >= 1.0:
@@ -966,6 +1044,8 @@ def generate_v11_cover_image(
     bw = bb[2] - bb[0]
     d.rounded_rectangle([SAFE_CX - bw // 2 - 32, 260, SAFE_CX + bw // 2 + 32, 326], radius=24, fill=(153, 27, 27, 245), outline=(248, 113, 113, 255), width=4)
     d.text((SAFE_CX - bw // 2, 274), bt, font=bf, fill=(255, 255, 255, 255))
+    if script.get("win_rate_pill"):
+        _draw_win_rate_pill(d, script["win_rate_pill"], 334)
 
     t1 = "LA COMBO DE"
     t2 = "SPX + NAS100"
@@ -1013,25 +1093,34 @@ def render_v11_directors_cut(
     class_clips: list[tuple[Path, str, float, float]],
     episode_number: int = 1,
     seed: str | None = None,
+    recap: bool = False,
+    win_rate: dict[str, Any] | None = None,
+    transcript_path: Path | str | None = None,
+    source_video_id: str | None = None,
 ) -> dict[str, Any]:
-    """Render the v11 Director's Cut Spanish Short (1080x1920, 30fps, -14 LUFS)."""
+    """Render the v11 Director's Cut Spanish Short (1080x1920, 30fps, -14 LUFS).
+
+    Fase 1 (opt-in, default keeps the approved v11 output byte-for-byte in logic):
+      recap=True            -> top badge ``RECAP 9:30 NY`` on frame 1, every scene HUD and cover.
+      transcript_path=...   -> run the strict extractor on the source class transcript.
+      win_rate={...}        -> pass an extractor result directly.
+      If the class transcript has no explicit win rate, no number is shown.
+    """
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     out_mp4 = Path(out_mp4)
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
 
-    script = dict(V11_COMBO_SCRIPT_ES)
+    if transcript_path and win_rate is None:
+        win_rate = wre.extract_win_rate(transcript_path, source_video_id=source_video_id)
+    recap_mode = bool(recap or win_rate or transcript_path)
+    script = build_v11_recap_script(win_rate, recap=recap_mode)
     lang_key = "es"
     seed_str = seed or f"{dt.date.today().isoformat()}|Or3PKqruydQ|es|v11"
-    series_label = v9.series_tag(lang_key, episode_number)
+    series_label = script.get("series_label") or v9.series_tag(lang_key, episode_number)
+    tail_pad = OUTRO_TAIL_PAD_RECAP_V11_S if recap_mode else OUTRO_TAIL_PAD_V11_S
 
-    full_script = " ".join([
-        script["hook_voice"],
-        script["part_a"],
-        script["part_b"],
-        script["risk_beat"],
-        script["outro_voice"],
-    ])
+    full_script = v11_full_script(script)
     ok_copy, violations = v9.validate_honest_finance_copy(full_script, lang_key)
     if not ok_copy:
         raise ValueError(f"v11 script failed finance honesty check: {violations}")
@@ -1057,9 +1146,9 @@ def render_v11_directors_cut(
 
     outro_tight, _ = vr._tighten_beat_wav(outro_wav_r, outro_words, work / "v11_outro_tight.wav", pad_tail=0.14)
     outro_wav, d_outro_a = vr._restore_outro_tail_and_pad(
-        outro_tight, work / "v11_outro_vo.mp3", work / "v11_outro_padded.wav", pad_s=OUTRO_TAIL_PAD_V11_S,
+        outro_tight, work / "v11_outro_vo.mp3", work / "v11_outro_padded.wav", pad_s=tail_pad,
     )
-    d_outro_speech = max(0.25, d_outro_a - OUTRO_TAIL_PAD_V11_S)
+    d_outro_speech = max(0.25, d_outro_a - tail_pad)
 
     xfade_d = se.fr30(XFADE_V11_S)
     d_risk_slot = max(d_risk_a, 3.85)
@@ -1069,7 +1158,7 @@ def render_v11_directors_cut(
         "part_b": d_part_b,
         "risk": d_risk_slot,
         "outro": d_outro_speech,
-    }, xfade_d=xfade_d)
+    }, xfade_d=xfade_d, tail_pad=tail_pad)
     seg_hook_d, seg_chart_a_d, seg_chart_b_d, seg_risk_d, seg_outro_d = timeline["seg_durs"]
 
     src_a, panel_a, s_a, e_a = class_clips[0]
@@ -1160,4 +1249,39 @@ def render_v11_directors_cut(
         "trans_times": [round(x, 3) for x in trans_times],
         "full_script": full_script,
         "word_count": len(full_script.split()),
+        "recap": recap_mode,
+        "series_label": series_label,
+        "win_rate": script.get("win_rate"),
+        "outro_tail_pad_s": tail_pad,
     }
+
+
+def _cli(argv: list[str] | None = None) -> int:
+    """Standalone renderer: python v11_directors_cut.py --recap --transcript subs/<id>.vtt --out X.mp4"""
+    import argparse
+    ap = argparse.ArgumentParser(description="Render the v11 Director's Cut Spanish Short (optionally RECAP 9:30 NY).")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--work", default=None)
+    ap.add_argument("--chart-a", default="/workspace/v9-assets/class_clips/Or3PKqruydQ_spx_pair.mp4")
+    ap.add_argument("--chart-b", default="/workspace/v9-assets/class_clips/Or3PKqruydQ_nas_atm.mp4")
+    ap.add_argument("--episode", type=int, default=1)
+    ap.add_argument("--seed", default=None)
+    ap.add_argument("--recap", action="store_true", help="Use the RECAP 9:30 NY framing")
+    ap.add_argument("--transcript", default=None, help="Source class transcript (.vtt/.srt/.txt) for win-rate extraction")
+    ap.add_argument("--video-id", default=None)
+    a = ap.parse_args(argv)
+    out = Path(a.out)
+    work = Path(a.work) if a.work else out.parent / f"work_{out.stem}"
+    sources = se.load_sources() if hasattr(se, "load_sources") else json.loads((Path(__file__).parent / "sources.json").read_text())
+    res = render_v11_directors_cut(
+        sources, work, out,
+        class_clips=[(Path(a.chart_a), "spx_3m", 0.0, 0.0), (Path(a.chart_b), "nas100_3m", 0.0, 0.0)],
+        episode_number=a.episode, seed=a.seed,
+        recap=a.recap, transcript_path=a.transcript, source_video_id=a.video_id,
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli())
