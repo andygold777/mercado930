@@ -186,6 +186,24 @@ def test_gate_weekday_1330_no_live_today_fallback() -> None:
     assert se.decide_post_live_action(_ts(2026, 12, 22, 18, 5), already_posted=False, todays_stream=None)["action"] == "post_fallback"
 
 
+def test_gate_weekday_early_ticks_never_fallback_before_1330() -> None:
+    for hh, mm in ((9, 41), (10, 11), (11, 41), (12, 41), (13, 11), (13, 29)):
+        d = se.decide_post_live_action(_ts(2026, 12, 22, hh, mm), already_posted=False, todays_stream=None)
+        assert d["action"] == "wait", (hh, mm, d)
+
+
+def test_gate_weekday_0941_today_finished_captions_ready_posts_today() -> None:
+    rows = [{"video_id": "today1", "duration": 3700, "live_status": "was_live", "title": "Live"}]
+    todays = se.find_todays_finished_stream(
+        _ts(2026, 12, 22, 9, 41), streams=rows,
+        details_fn=_details_for(dt.date(2026, 12, 22)),
+        captions_fn=lambda v, d: True,
+    )
+    assert todays and todays["ready"] is True
+    d = se.decide_post_live_action(_ts(2026, 12, 22, 9, 41), already_posted=False, todays_stream=todays)
+    assert d["action"] == "post_today" and d["is_todays_session"] is True
+
+
 def test_gate_weekend_fallback() -> None:
     sat = _ts(2026, 12, 26, 12, 0)
     assert sat.weekday() == 5
@@ -203,11 +221,15 @@ def test_latest_finished_stream_skips_live_and_short_items() -> None:
 
 
 def test_post_live_window() -> None:
+    assert se.post_live_window_ok(_ts(2026, 12, 22, 9, 41))
     assert se.post_live_window_ok(_ts(2026, 12, 22, 10, 30))
     assert se.post_live_window_ok(_ts(2026, 12, 22, 13, 30))
+    assert se.post_live_window_ok(_ts(2026, 12, 22, 14, 41))
     assert se.post_live_window_ok(_ts(2026, 12, 22, 19, 0))
+    assert se.post_live_window_ok(_ts(2026, 12, 22, 9, 31))
+    assert not se.post_live_window_ok(_ts(2026, 12, 22, 9, 30))
     assert not se.post_live_window_ok(_ts(2026, 12, 22, 9, 0))
-    assert se.post_live_window_ok(dt.datetime(2026, 12, 22, 14, 30, tzinfo=dt.timezone.utc))
+    assert se.post_live_window_ok(dt.datetime(2026, 12, 22, 13, 41, tzinfo=dt.timezone.utc))
 
 
 def test_posted_state_roundtrip_survives_ledger_saves(tmp_path: Path) -> None:
@@ -235,6 +257,19 @@ def test_scheduled_es_wait_exits_zero_without_rendering(tmp_path: Path, monkeypa
                   "--out-dir", str(tmp_path)])
     assert rc == 0
     assert called["render"] == 0
+
+
+def test_scheduled_es_early_tick_waits_without_fallback(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(se, "posted_short_today", lambda *a, **k: False)
+    monkeypatch.setattr(se, "find_todays_finished_stream", lambda *a, **k: None)
+    called = {"render": 0, "fallback": 0}
+    monkeypatch.setattr(se, "latest_finished_stream", lambda *a, **k: called.__setitem__("fallback", 1) or None)
+    monkeypatch.setattr(se, "fetch_latest_video_meta", lambda *a, **k: called.__setitem__("render", 1) or {})
+    rc = se.main(["--mode", "auto", "--lang", "es", "--scheduled", "--now", "2026-12-22T09:41:00-04:00",
+                  "--out-dir", str(tmp_path)])
+    assert rc == 0
+    assert called["render"] == 0
+    assert called["fallback"] == 0
 
 
 def test_scheduled_es_already_posted_exits_zero_fast(tmp_path: Path, monkeypatch) -> None:

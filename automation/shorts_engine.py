@@ -4698,18 +4698,18 @@ def write_package(out_dir: Path, mp4: Path, caption: str, meta: dict) -> None:
 # ---------------------------------------------------------------------------
 # Post-live trigger for the daily Spanish Short (NB-30).
 #
-# Weekday cron ticks poll every 30 min from 10:30 AM to 1:30 PM AST. Each tick:
+# Weekday cron ticks poll every 30 min from 9:41 AM to 2:41 PM AST. Each tick:
 #   1. If an es Short was already posted today (AST date) -> exit 0 (fast no-op).
-#   2. Before 1:20 PM AST on weekdays -> post only if today's @vectorgames_ live
+#   2. Before 1:30 PM AST on weekdays -> post only if today's @vectorgames_ live
 #      stream has finished AND its captions are ready; otherwise wait.
-#   3. At/after 1:20 PM AST (1:30 PM fallback tick, incl. delayed runs) or on
+#   3. At/after 1:30 PM AST (1:41 PM fallback tick, incl. delayed runs) or on
 #      weekends -> post with the latest finished class so a day is never missed.
 # Manual runs (no --scheduled) never go through this gate.
 # ---------------------------------------------------------------------------
 
 POST_LIVE_STATE_KEY = "posted_shorts"
-POST_LIVE_WINDOW_START_MIN = 10 * 60 + 20   # 10:20 AM AST (cron 10:30, small early tolerance)
-POST_LIVE_FALLBACK_MIN = 13 * 60 + 20       # 1:20 PM AST: the 1:30 PM tick is the fallback
+POST_LIVE_WINDOW_START_MIN = 9 * 60 + 31    # 9:31 AM AST (cron 9:41, small early tolerance)
+POST_LIVE_FALLBACK_MIN = 13 * 60 + 30       # 1:30 PM AST: earlier ticks never post a fallback
 POST_LIVE_MIN_CLASS_S = 120.0
 FINISHED_LIVE_STATUSES = ("was_live", "not_live", "")
 UNFINISHED_LIVE_STATUSES = ("is_live", "is_upcoming", "post_live")
@@ -4725,7 +4725,7 @@ def _to_ast(now: dt.datetime | None) -> dt.datetime:
 
 
 def post_live_window_ok(now: dt.datetime) -> bool:
-    """Scheduled es ticks may run from 10:20 AM AST through 11:59 PM AST (absorbs
+    """Scheduled es ticks may run from 9:31 AM AST through 11:59 PM AST (absorbs
     GitHub Actions cron delays, same late edge as the previous noon window)."""
     local = _to_ast(now)
     minutes = local.hour * 60 + local.minute
@@ -5059,7 +5059,7 @@ def main(argv=None) -> int:
 
     post_live_decision: dict | None = None
     if args.scheduled and args.lang == "es":
-        # Post-live trigger (Spanish daily Short): poll ticks 10:30 AM-1:30 PM AST.
+        # Post-live trigger (Spanish daily Short): poll ticks 9:41 AM-2:41 PM AST.
         if not post_live_window_ok(now):
             log(f"scheduled skip: outside post-live window {now.astimezone(AST_TZ):%Y-%m-%d %H:%M} AST")
             return 0
