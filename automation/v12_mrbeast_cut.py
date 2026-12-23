@@ -40,6 +40,7 @@ from PIL import Image, ImageDraw, ImageOps
 import shorts_engine as se
 import v9_highlights as v9
 import v9_renderer as vr
+import news_extractor as nxe
 import win_rate_extractor as wre
 
 VW, VH, FPS = se.VW, se.VH, se.FPS
@@ -117,7 +118,7 @@ V12_BASE_SCRIPT_ES: dict[str, Any] = {
     ),
     "outro_voice": (
         "Así filtras las nueve y treinta. "
-        "Calculadora gratis en el perfil. Solo educativo."
+        "Sesión en vivo gratis en inglés y calculadora en el perfil. Solo educativo."
     ),
     "outro_title": "FILTRA LA TRAMPA 9:30",
     "outro_bullets": [
@@ -125,7 +126,12 @@ V12_BASE_SCRIPT_ES: dict[str, Any] = {
         "2. Cierre + Retroceso",
         "3. Riesgo máximo 1%",
     ],
-    "outro_cta": "CALCULADORA GRATIS EN EL PERFIL",
+    "outro_cta": "SESIÓN GRATIS EN INGLÉS (EN VIVO)",
+    "outro_cta_sub": "CALCULADORA Y ENLACE EN EL PERFIL",
+    "is_todays_session": False,
+    "session_line": "En la última sesión en vivo aplicamos tres filtros para operar la apertura.",
+    "announcement": None,
+    "announcement_pill": None,
     "disclaimer": vr.DISCLAIMER_ES,
 }
 
@@ -147,16 +153,58 @@ def validate_v12_spanish_copy(full_script: str) -> tuple[bool, list[str]]:
     return (len(problems) == 0, problems)
 
 
+def session_freshness_line(
+    win_rate: dict[str, Any] | None = None,
+    is_todays_session: bool = False,
+) -> str:
+    """Honest session-freshness line: says "de hoy" ONLY when the selected Coach Zuri
+    class is from today (America/Puerto_Rico calendar date); otherwise "la última".
+    With a real extracted win rate, keeps the extractor's own metric noun (récord /
+    precisión / efectividad) so nothing about the reported figure is altered."""
+    session = "la sesión en vivo de hoy" if is_todays_session else "la última sesión en vivo"
+    if not win_rate:
+        return f"En {session} aplicamos tres filtros para operar la apertura."
+    spoken = str(win_rate.get("spoken_attribution") or "").strip().rstrip(".")
+    prefix = "En la clase, "
+    if not spoken.startswith(prefix):
+        raise ValueError("win_rate attribution has an unexpected format")
+    return f"En {session}, {spoken[len(prefix):]} con tres filtros."
+
+
 def build_v12_mrbeast_script(
     win_rate: dict[str, Any] | None = None,
+    is_todays_session: bool = False,
+    announcement: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the v12 MrBeast-paced Spanish script grounded in Coach Zuri's class.
+
+    is_todays_session=True only when the selected class is from today (AST); the
+    default False keeps the safe "En la última sesión en vivo" wording.
 
     If win_rate is provided (must come from win_rate_extractor.extract_win_rate),
     injects the attributed Coach Zuri record verbatim without hardcoding or fabricating
     any number. If win_rate is None, omits all win-rate claims cleanly.
     """
     script = dict(V12_BASE_SCRIPT_ES)
+    is_todays_session = bool(is_todays_session)
+    script["is_todays_session"] = is_todays_session
+    session_line = session_freshness_line(win_rate if win_rate else None, is_todays_session)
+    script["session_line"] = session_line
+    announce_spoken = ""
+    if announcement:
+        spoken_news = str(announcement.get("spoken_es") or "").strip()
+        pill_news = str(announcement.get("display_pill") or "").strip()
+        if not spoken_news or not pill_news or not announcement.get("raw_quote"):
+            raise ValueError("announcement must come from news_extractor (missing fields)")
+        ok_news, news_problems = nxe.validate_announcement_copy(announcement)
+        if not ok_news:
+            raise ValueError(f"announcement failed zero-fabrication check: {news_problems}")
+        script["announcement"] = dict(announcement)
+        script["announcement_pill"] = pill_news
+        announce_spoken = spoken_news.rstrip(",. ") + ". "
+    script["announcement_spoken"] = announce_spoken.strip()
+    if not win_rate:
+        script["part_a"] = f"{session_line} {announce_spoken}{script['part_a']}"
     if win_rate:
         spoken = str(win_rate.get("spoken_attribution") or "").strip()
         pill = str(win_rate.get("scoreboard_pill") or "").strip()
@@ -170,9 +218,8 @@ def build_v12_mrbeast_script(
             raise ValueError("win-rate value is not present verbatim in the source quote")
         script["win_rate"] = dict(win_rate)
         script["win_rate_pill"] = pill
-        spoken_core = spoken.rstrip(".")
         script["part_a"] = (
-            f"{spoken_core} con tres filtros. "
+            f"{session_line.rstrip('.')}. {announce_spoken}"
             "Primero: empareja S P X con Nas cien o U S treinta, A T M o V G."
         )
     return script
@@ -1004,6 +1051,13 @@ def _render_v12_beat4_risk_meter(
 # ---------------------------------------------------------------------------
 # Beat 5: Cierre Seco + Loop (3/3 Lit + CTA "CALCULADORA GRATIS EN EL PERFIL")
 # ---------------------------------------------------------------------------
+OUTRO_CTA_PRIMARY_V12 = "SESIÓN GRATIS EN INGLÉS (EN VIVO)"
+OUTRO_CTA_SECONDARY_V12 = "CALCULADORA Y ENLACE EN EL PERFIL"
+# Layout bounds of the outro card (all inside x=60..910 safe zone, below the step
+# tracker y<=214 and above the burned captions around y=1445).
+OUTRO_CARD_V12 = (76, 292, 894, 1236)
+
+
 def _render_v12_beat5_outro(
     bg_mp4: Path,
     script: dict[str, Any],
@@ -1015,7 +1069,9 @@ def _render_v12_beat5_outro(
     disclaimer = script["disclaimer"]
     title = script["outro_title"]
     bullets = script["outro_bullets"]
-    cta = script["outro_cta"]
+    cta = script.get("outro_cta") or OUTRO_CTA_PRIMARY_V12
+    cta_sub = script.get("outro_cta_sub") or OUTRO_CTA_SECONDARY_V12
+    cx0, cy0, cx1, cy1 = OUTRO_CARD_V12
 
     def make_frame(_fi: int, t: float) -> Image.Image:
         img = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
@@ -1026,43 +1082,71 @@ def _render_v12_beat5_outro(
         _draw_step_tracker(d, completed_steps=3, active_step=None, pulse_t=t)
 
         d.rounded_rectangle(
-            [76, 292, 894, 1168],
+            [cx0, cy0, cx1, cy1],
             radius=34,
             fill=(11, 17, 29, 245),
             outline=(*GOLD_BRIGHT, 245),
             width=5,
         )
 
-        f_kicker = vr._font(28)
-        _draw_centered_text(d, SAFE_CX, 336, "MERCADO 930 · RESUMEN 3/3", f_kicker, (*GOLD_BRIGHT, 255))
+        news_pill = script.get("announcement_pill")
+        if news_pill:
+            f_kicker = vr._fit_font(d, news_pill, 520, 28, 18)
+            kb = d.textbbox((0, 0), news_pill, font=f_kicker)
+            kw = kb[2] - kb[0]
+            is_tool = str((script.get("announcement") or {}).get("category")) == "tool_update"
+            accent = EMERALD if is_tool else GOLD_BRIGHT
+            d.rounded_rectangle(
+                [SAFE_CX - kw // 2 - 26, 314, SAFE_CX + kw // 2 + 26, 362],
+                radius=22,
+                fill=(12, 54, 34, 245) if is_tool else (48, 36, 8, 245),
+                outline=(*accent, 250),
+                width=3,
+            )
+            _draw_centered_text(d, SAFE_CX, 323, news_pill, f_kicker, (*accent, 255))
+        else:
+            f_kicker = vr._font(28)
+            _draw_centered_text(d, SAFE_CX, 326, "MERCADO 930 · RESUMEN 3/3", f_kicker, (*GOLD_BRIGHT, 255))
 
-        f_t = vr._fit_font(d, title, 750, 62, 36)
-        _draw_centered_text(d, SAFE_CX, 392, title, f_t, (*WHITE, 255), stroke_w=3)
+        f_t = vr._fit_font(d, title, 750, 60, 36)
+        _draw_centered_text(d, SAFE_CX, 376, title, f_t, (*WHITE, 255), stroke_w=3)
 
-        by = 516
+        by = 486
+        row_h, row_gap = 104, 18
         for item in bullets:
             d.rounded_rectangle(
-                [122, by, 848, by + 114],
+                [122, by, 848, by + row_h],
                 radius=20,
                 fill=(16, 28, 44, 240),
                 outline=(*EMERALD, 220),
                 width=3,
             )
-            _draw_check_icon(d, 172, by + 57, r=24, bg=(*EMERALD, 255))
+            _draw_check_icon(d, 172, by + row_h // 2, r=24, bg=(*EMERALD, 255))
             fb = vr._fit_font(d, item, 610, 32, 20)
-            d.text((216, by + 38), item, font=fb, fill=(*WHITE, 255))
-            by += 136
+            fb_box = d.textbbox((0, 0), item, font=fb)
+            d.text((216, by + (row_h - (fb_box[3] - fb_box[1])) // 2 - fb_box[1]), item, font=fb, fill=(*WHITE, 255))
+            by += row_h + row_gap
 
         pulse = 0.5 + 0.5 * math.sin(t * 6.5)
+        cta_top, cta_bot = 872, 1204
         d.rounded_rectangle(
-            [116, 970, 854, 1106],
+            [112, cta_top, 858, cta_bot],
             radius=28,
             fill=(20, 124, 66, 255),
             outline=(*EMERALD, int(210 + 45 * pulse)),
             width=5,
         )
-        fc = vr._fit_font(d, cta, 690, 34, 22)
-        _draw_centered_text(d, SAFE_CX, 1020, cta, fc, (*WHITE, 255))
+        fc = vr._fit_font(d, cta, 690, 46, 26)
+        _draw_centered_text(d, SAFE_CX, cta_top + 34, cta, fc, (*WHITE, 255), stroke_w=2)
+        d.line([170, cta_top + 118, 800, cta_top + 118], fill=(214, 255, 228, 170), width=3)
+        fs = vr._fit_font(d, cta_sub, 660, 36, 22)
+        _draw_centered_text(d, SAFE_CX, cta_top + 146, cta_sub, fs, (236, 255, 242, 255))
+        # Small down-chevron pointing to "el perfil" link area (purely graphic)
+        ch_y = cta_top + 222
+        d.polygon(
+            [(SAFE_CX - 26, ch_y), (SAFE_CX + 26, ch_y), (SAFE_CX, ch_y + 26)],
+            fill=(*GOLD_BRIGHT, 255),
+        )
 
         vr._draw_disclaimer(d, disclaimer)
         return img
@@ -1232,8 +1316,13 @@ def render_v12_mrbeast_cut(
     win_rate: dict[str, Any] | None = None,
     source_video_id: str | None = "Or3PKqruydQ",
     seed: str | None = None,
+    is_todays_session: bool = False,
+    announcement: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Render the standalone v12 MrBeast-style retention Spanish Short."""
+    """Render the standalone v12 MrBeast-style retention Spanish Short.
+
+    is_todays_session: True only when the source class is from today (AST calendar
+    date); controls "En la sesión en vivo de hoy" vs "En la última sesión en vivo"."""
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     out_mp4 = Path(out_mp4)
@@ -1245,7 +1334,7 @@ def render_v12_mrbeast_cut(
     if transcript_path and win_rate is None:
         win_rate = wre.extract_win_rate(transcript_path, source_video_id=source_video_id)
 
-    script = build_v12_mrbeast_script(win_rate)
+    script = build_v12_mrbeast_script(win_rate, is_todays_session=is_todays_session, announcement=announcement)
     full_script = v12_full_script(script)
     ok_copy, violations = validate_v12_spanish_copy(full_script)
     if not ok_copy:
@@ -1258,7 +1347,10 @@ def render_v12_mrbeast_cut(
     risk_broll = vr._pick_named_broll(hf_pool, "hf_candlestick_momentum.mp4", exclude={hook_broll.name}) or hf_pool[1]
     outro_broll = vr._pick_named_broll(hf_pool, "hf_watch_930_discipline.mp4", exclude={hook_broll.name, risk_broll.name}) or hf_pool[-1]
 
-    rates = VOICE_RATES_V12_ES
+    rates = dict(VOICE_RATES_V12_ES)
+    if script.get("announcement"):
+        # Keep the Short tight (~26-31s) when the class announcement line is added.
+        rates.update({"hook": "+18%", "part_a": "+22%", "part_b": "+18%", "risk": "+18%", "outro": "+14%"})
     lang_key = "es"
     hook_wav_r, hook_words, _ = se.synthesize_voice_words(script["hook_voice"], lang_key, sources_v12, work, "v12_hook_vo", rate_override=rates["hook"])
     part_a_wav_r, part_a_words, _ = se.synthesize_voice_words(script["part_a"], lang_key, sources_v12, work, "v12_part_a_vo", rate_override=rates["part_a"])
@@ -1396,6 +1488,9 @@ def render_v12_mrbeast_cut(
         "word_count": len(full_script.split()),
         "voice_es": REQUIRED_VOICE_ES,
         "win_rate": script.get("win_rate"),
+        "is_todays_session": bool(script.get("is_todays_session")),
+        "session_line": script.get("session_line"),
+        "announcement": script.get("announcement"),
         "outro_tail_pad_s": OUTRO_TAIL_PAD_V12_S,
     }
 

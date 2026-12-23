@@ -2,8 +2,15 @@ name: Mercado 930 Shorts engine v10 Studio (Daily)
 
 on:
   schedule:
-    # Daily 12:00 PM AST (America/Puerto_Rico, year-round; no DST)
-    - cron: "0 16 * * *"
+    # Post-live trigger (America/Puerto_Rico, AST = UTC-4, year-round; no DST).
+    # Weekdays: poll every 30 min from 10:30 AM to 1:30 PM AST. Each tick posts the
+    # Spanish Short once today's Coach Zuri live has finished and has captions;
+    # otherwise it waits. The 1:30 PM AST tick is the fallback (latest finished class).
+    # Ticks after today's Short was posted exit immediately (1/day guard).
+    - cron: "30 14,15,16,17 * * 1-5"
+    - cron: "0 15,16,17 * * 1-5"
+    # Weekends: 12:00 PM AST fallback so the daily streak never breaks.
+    - cron: "0 16 * * 0,6"
   workflow_dispatch:
     inputs:
       mode:
