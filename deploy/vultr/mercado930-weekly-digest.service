@@ -1,0 +1,15 @@
+[Unit]
+Description=Mercado 930 Sunday executive click digest
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=mercado930
+Group=mercado930
+WorkingDirectory=/opt/mercado930
+EnvironmentFile=-/etc/mercado930.env
+ExecStart=/opt/mercado930/.venv/bin/python /opt/mercado930/bot/weekly_digest.py
+Nice=15
+MemoryHigh=60M
+MemoryMax=96M

@@ -5,6 +5,9 @@ bot/.env
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
 
 # Automation outputs
 output/
