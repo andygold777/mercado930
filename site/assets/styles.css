@@ -1388,6 +1388,31 @@ footer a { color: var(--navy-legacy); text-decoration: none; font-family: var(--
   color: var(--gold-dark);
   margin-bottom: 8px;
 }
+.guide-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 18px;
+}
+.guide-pills a {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 13px;
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, var(--ivory), var(--ribbon));
+  color: var(--navy-legacy);
+  font-family: var(--font-sc);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-size: 0.74rem;
+  text-decoration: none;
+  box-shadow: inset 0 0 0 1px rgba(227, 206, 158, 0.55);
+}
+.guide-pills a:hover {
+  color: var(--navy-legacy);
+  border-color: var(--gold-dark);
+}
 
 [data-pamm][hidden], [data-pamm-note][hidden], [data-pamm-code-row][hidden],
 [hidden] { display: none !important; }
