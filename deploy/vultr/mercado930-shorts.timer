@@ -1,0 +1,13 @@
+[Unit]
+Description=Mercado 930 Shorts poll Mon-Fri every 10 min 09:35-14:35 America/Puerto_Rico
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:35,45,55:00 America/Puerto_Rico
+OnCalendar=Mon..Fri *-*-* 10..13:05/10:00 America/Puerto_Rico
+OnCalendar=Mon..Fri *-*-* 14:05,15,25,35:00 America/Puerto_Rico
+Persistent=true
+AccuracySec=1s
+Unit=mercado930-shorts.service
+
+[Install]
+WantedBy=timers.target

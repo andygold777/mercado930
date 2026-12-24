@@ -2,6 +2,9 @@
 bot/cache/
 .env
 bot/.env
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 
 # Automation outputs
 output/
