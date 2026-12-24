@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mercado 930 Telegram /start 3-step welcome funnel.
+"""Mercado 930 Telegram /start 3-step welcome funnel + /lotaje calculator.
 
 Standalone long-poll bot. Standard library only (urllib). No heavy deps.
 
@@ -8,19 +8,27 @@ Usage:
   python3 bot/welcome_funnel.py --dry-run          # print the 3 steps, send nothing
   python3 bot/welcome_funnel.py --once             # drain pending updates once, then exit
 
-Callbacks: step_1, step_2, step_3
+Callbacks: step_1, step_2, step_3, lotaje, lot:*
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import click_tracker as clicks  # noqa: E402
 
 TOKEN_ENV = "MERCADO930_BOT_TOKEN"
 API_ROOT = "https://api.telegram.org"
@@ -33,12 +41,31 @@ WHOP_URL = "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera"
 CRUCIAL_URL = "https://dashboard.crucialmarkets.com/r/401491"
 CHANNEL_URL = "https://t.me/mercado930"
 CHANNEL_HANDLE = "@mercado930"
+CALC_ES = "https://andygold777.github.io/mercado930/es/calculadora/"
 
 CALLBACK_STEPS = ("step_1", "step_2", "step_3")
 
 DISCLAIMER_ES = "Solo educativo. No es asesoría financiera. Puedes perder capital."
+DISCLAIMER_SHORT = "Solo educativo."
 
 BANNED_RE_WORDS = ("guild", "quest", "raid", "gremio", "en bio")
+
+INSTRUMENT_ALIASES = {
+    "SPX": "SPX500",
+    "SPX500": "SPX500",
+    "NAS100": "NAS100",
+    "US100": "NAS100",
+    "US30": "US30",
+}
+DEFAULT_INSTRUMENT = "SPX"
+DEFAULT_RISK_PCT = 1.0
+VALUE_PER_POINT = 1.0
+LOT_STEP = 0.01
+MIN_LOT = 0.01
+
+BALANCE_PRESETS = (1000, 5000, 10000, 25000)
+INSTRUMENT_PRESETS = ("SPX", "NAS100", "US30")
+STOP_PRESETS = (10, 20, 25, 50)
 
 
 def bot_token() -> str:
@@ -52,6 +79,271 @@ def _assert_clean_spanish(text: str) -> None:
             raise ValueError(f"banned copy in welcome funnel: {bad}")
     if "garantiz" in low and "no garantiza" not in low and "sin garantía" not in low:
         raise ValueError("profit-guarantee wording is not allowed")
+
+
+def _round(n: float, digits: int) -> float:
+    factor = 10 ** digits
+    return round((n + sys.float_info.epsilon) * factor) / factor
+
+
+def floor_to_step(n: float, step: float) -> float:
+    return _round(math.floor(n / step + 1e-9) * step, 8)
+
+
+def normalize_instrument(raw: str | None) -> str:
+    key = (raw or DEFAULT_INSTRUMENT).strip().upper()
+    if key not in INSTRUMENT_ALIASES:
+        raise ValueError("instrument")
+    return key if key != "SPX500" else "SPX"
+
+
+def calculator_instrument(label: str) -> str:
+    return INSTRUMENT_ALIASES[normalize_instrument(label)]
+
+
+def calculate_lotaje(
+    balance: float,
+    stop_pts: float,
+    instrument: str = DEFAULT_INSTRUMENT,
+    risk_pct: float = DEFAULT_RISK_PCT,
+    value_per_unit: float = VALUE_PER_POINT,
+) -> dict[str, Any]:
+    """Match site/assets/calculator.js: 1% risk, $1 per point, floor to 0.01 lot."""
+    label = normalize_instrument(instrument)
+    spec = calculator_instrument(label)
+    bal = float(balance)
+    risk = float(risk_pct)
+    stop = float(stop_pts)
+    vpu = float(value_per_unit)
+    if not math.isfinite(bal) or bal <= 0:
+        return {"ok": False, "error": "balance"}
+    if not math.isfinite(risk) or risk <= 0 or risk > 100:
+        return {"ok": False, "error": "riskPct"}
+    if not math.isfinite(stop) or stop <= 0:
+        return {"ok": False, "error": "stop"}
+    if not math.isfinite(vpu) or vpu <= 0:
+        return {"ok": False, "error": "valuePerUnit"}
+    risk_amount = bal * risk / 100.0
+    raw_lots = risk_amount / (stop * vpu)
+    lots = floor_to_step(raw_lots, LOT_STEP)
+    below_min = lots < MIN_LOT - 1e-12
+    if below_min:
+        lots = 0.0
+    per_unit_at_lots = lots * vpu
+    loss_at_stop = lots * stop * vpu
+    max_risk_per_point = risk_amount / stop
+    return {
+        "ok": True,
+        "instrument": label,
+        "calculator_instrument": spec,
+        "balance": _round(bal, 2),
+        "risk_pct": _round(risk, 4),
+        "stop": _round(stop, 4),
+        "risk_amount": _round(risk_amount, 2),
+        "max_risk_per_point": _round(max_risk_per_point, 4),
+        "value_per_unit_per_lot": _round(vpu, 4),
+        "raw_lots": _round(raw_lots, 6),
+        "lots": _round(lots, 2),
+        "below_min": below_min,
+        "per_unit_at_lots": _round(per_unit_at_lots, 4),
+        "loss_at_stop": _round(loss_at_stop, 2),
+    }
+
+
+def parse_lotaje_args(text: str | None) -> dict[str, Any] | None:
+    """Parse /lotaje, /lotaje 5000 20 SPX, /lotaje 10000 25 NAS100 1."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    parts = raw.split()
+    cmd = parts[0]
+    if not (cmd == "/lotaje" or cmd.startswith("/lotaje@")):
+        return None
+    args = parts[1:]
+    if not args:
+        return {"mode": "interactive"}
+    if len(args) < 2:
+        return {"mode": "error", "error": "usage"}
+    try:
+        balance = float(args[0].replace(",", "."))
+        stop = float(args[1].replace(",", "."))
+    except ValueError:
+        return {"mode": "error", "error": "numbers"}
+    instrument = DEFAULT_INSTRUMENT
+    risk_pct = DEFAULT_RISK_PCT
+    rest = args[2:]
+    if rest:
+        third = rest[0]
+        if third.replace(",", ".").replace("%", "").replace(".", "", 1).isdigit() or _is_number(third):
+            risk_pct = float(third.replace("%", "").replace(",", "."))
+            if len(rest) > 1:
+                instrument = rest[1]
+        else:
+            instrument = third
+            if len(rest) > 1:
+                risk_token = rest[1].replace("%", "").replace(",", ".")
+                if not _is_number(risk_token):
+                    return {"mode": "error", "error": "risk"}
+                risk_pct = float(risk_token)
+    try:
+        normalize_instrument(instrument)
+    except ValueError:
+        return {"mode": "error", "error": "instrument"}
+    result = calculate_lotaje(balance, stop, instrument, risk_pct)
+    if not result.get("ok"):
+        return {"mode": "error", "error": result.get("error") or "calc"}
+    result["mode"] = "direct"
+    return result
+
+
+def _is_number(token: str) -> bool:
+    try:
+        float(str(token).replace("%", "").replace(",", "."))
+        return True
+    except ValueError:
+        return False
+
+
+def extract_command(text: str | None, name: str) -> bool:
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    first = raw.split()[0]
+    return first == f"/{name}" or first.startswith(f"/{name}@")
+
+
+def extract_start_command(text: str | None) -> bool:
+    return extract_command(text, "start")
+
+
+def extract_lotaje_command(text: str | None) -> bool:
+    return extract_command(text, "lotaje")
+
+
+def lotaje_links(src: str = "lotaje", hook_id: str = "", video_id: str = "") -> dict[str, str]:
+    return {
+        "calc": clicks.tracked_url("calc_es", src=src, hook_id=hook_id, video_id=video_id, utm_medium=src),
+        "vg": clicks.tracked_url("vg", src=src, hook_id=hook_id, video_id=video_id, utm_medium=src),
+        "cm": clicks.tracked_url("cm", src=src, hook_id=hook_id, video_id=video_id, utm_medium=src),
+    }
+
+
+def lotaje_result_markup(src: str = "lotaje") -> dict[str, Any]:
+    links = lotaje_links(src=src)
+    return {
+        "inline_keyboard": [
+            [{"text": "Calculadora web 1%", "url": links["calc"]}],
+            [{"text": "Vector Games", "url": links["vg"]}],
+            [{"text": "Crucial Markets", "url": links["cm"]}],
+            [{"text": "Calcular de nuevo", "callback_data": "lotaje"}],
+        ]
+    }
+
+
+def format_lotaje_result(result: dict[str, Any]) -> str:
+    text = (
+        f"Lotaje educativo · {result['instrument']}\n\n"
+        f"Capital: {result['balance']:.2f} USD\n"
+        f"Riesgo: {result['risk_pct']:g}% = {result['risk_amount']:.2f} USD\n"
+        f"Stop: {result['stop']:g} puntos\n"
+        f"Riesgo máximo por punto: {result['max_risk_per_point']:.4f} USD\n"
+        f"Lotaje: {result['lots']:.2f}\n"
+        f"Pérdida al stop con ese lotaje: {result['loss_at_stop']:.2f} USD\n\n"
+        "El valor del punto por lote se toma como 1 USD, igual que la calculadora web. "
+        "Confirma el contrato en tu boleta. El stop se marca primero; el lotaje sale después.\n\n"
+        f"{DISCLAIMER_SHORT}"
+    )
+    _assert_clean_spanish(text)
+    return text
+
+
+def lotaje_usage_text() -> str:
+    text = (
+        "Uso: /lotaje <capital> <stop_puntos> [SPX|NAS100|US30] [% riesgo]\n"
+        "Ejemplos: /lotaje 5000 20 SPX\n"
+        "/lotaje 10000 25 NAS100 1\n"
+        "Sin números, /lotaje abre el flujo con botones.\n\n"
+        f"{DISCLAIMER_SHORT}"
+    )
+    _assert_clean_spanish(text)
+    return text
+
+
+def lotaje_balance_message() -> dict[str, Any]:
+    text = (
+        "Calculadora /lotaje · regla del 1%\n\n"
+        "Elige el capital real de la cuenta. El riesgo por defecto es 1%.\n\n"
+        f"{DISCLAIMER_SHORT}"
+    )
+    _assert_clean_spanish(text)
+    rows = [[{"text": f"{n} USD", "callback_data": f"lot:b:{n}"} for n in BALANCE_PRESETS[:2]]]
+    rows.append([{"text": f"{n} USD", "callback_data": f"lot:b:{n}"} for n in BALANCE_PRESETS[2:]])
+    return {"kind": "lotaje", "step": "lotaje", "text": text, "reply_markup": {"inline_keyboard": rows}}
+
+
+def lotaje_instrument_message(balance: str) -> dict[str, Any]:
+    text = (
+        f"Capital: {balance} USD · riesgo 1%\n\n"
+        "Elige el índice: SPX, NAS100 o US30.\n\n"
+        f"{DISCLAIMER_SHORT}"
+    )
+    _assert_clean_spanish(text)
+    row = [{"text": name, "callback_data": f"lot:i:{balance}:{name}"} for name in INSTRUMENT_PRESETS]
+    return {"kind": "lotaje", "step": "lotaje", "text": text, "reply_markup": {"inline_keyboard": [row]}}
+
+
+def lotaje_stop_message(balance: str, instrument: str) -> dict[str, Any]:
+    text = (
+        f"Capital: {balance} USD · {instrument} · riesgo 1%\n\n"
+        "Elige la distancia del stop en puntos.\n\n"
+        f"{DISCLAIMER_SHORT}"
+    )
+    _assert_clean_spanish(text)
+    rows = [[
+        {"text": f"{pts} pts", "callback_data": f"lot:s:{balance}:{instrument}:{pts}"}
+        for pts in STOP_PRESETS[:2]
+    ], [
+        {"text": f"{pts} pts", "callback_data": f"lot:s:{balance}:{instrument}:{pts}"}
+        for pts in STOP_PRESETS[2:]
+    ]]
+    return {"kind": "lotaje", "step": "lotaje", "text": text, "reply_markup": {"inline_keyboard": rows}}
+
+
+def lotaje_computed_message(balance: float, stop: float, instrument: str, risk_pct: float = 1.0) -> dict[str, Any]:
+    result = calculate_lotaje(balance, stop, instrument, risk_pct)
+    if not result.get("ok"):
+        return {
+            "kind": "lotaje",
+            "step": "lotaje",
+            "text": lotaje_usage_text(),
+            "reply_markup": {"inline_keyboard": [[{"text": "Empezar /lotaje", "callback_data": "lotaje"}]]},
+        }
+    return {
+        "kind": "lotaje",
+        "step": "lotaje",
+        "text": format_lotaje_result(result),
+        "reply_markup": lotaje_result_markup(),
+        "result": result,
+    }
+
+
+def parse_lot_callback(data: str) -> dict[str, Any] | None:
+    raw = (data or "").strip()
+    if raw == "lotaje":
+        return lotaje_balance_message()
+    if not raw.startswith("lot:"):
+        return None
+    parts = raw.split(":")
+    if len(parts) == 3 and parts[1] == "b":
+        return lotaje_instrument_message(parts[2])
+    if len(parts) == 4 and parts[1] == "i":
+        return lotaje_stop_message(parts[2], parts[3])
+    if len(parts) == 5 and parts[1] == "s":
+        try:
+            return lotaje_computed_message(float(parts[2]), float(parts[4]), parts[3], 1.0)
+        except ValueError:
+            return lotaje_balance_message()
+    return None
 
 
 def step_1_message() -> dict[str, Any]:
@@ -139,12 +431,11 @@ def build_step(step: str) -> dict[str, Any]:
     return STEP_BUILDERS[key]()
 
 
-def extract_start_command(text: str | None) -> bool:
-    raw = (text or "").strip()
-    if not raw:
-        return False
-    first = raw.split()[0]
-    return first == "/start" or first.startswith("/start@")
+def _maybe_record_click(slug: str, src: str, hook_id: str = "", video_id: str = "") -> None:
+    try:
+        clicks.record_click(slug, src, hook_id=hook_id, video_id=video_id)
+    except Exception:
+        pass
 
 
 def route_update(update: dict[str, Any]) -> dict[str, Any] | None:
@@ -157,6 +448,33 @@ def route_update(update: dict[str, Any]) -> dict[str, Any] | None:
         message = callback.get("message") or {}
         chat = (message.get("chat") or {}) if isinstance(message, dict) else {}
         chat_id = chat.get("id")
+        from_user = callback.get("from") or {}
+        user_id = from_user.get("id") if isinstance(from_user, dict) else None
+        chat_type = str(chat.get("type") or "")
+        if data.startswith("clk:"):
+            slug = data.split(":", 1)[1].strip()
+            dest = clicks.resolve_destination(slug)
+            if dest and chat_id is not None:
+                _maybe_record_click(slug, src="telegram_callback")
+                payload = {
+                    "kind": "callback",
+                    "step": "clk",
+                    "chat_id": user_id or chat_id,
+                    "callback_query_id": callback.get("id"),
+                    "text": f"Enlace educativo:\n{dest}\n\n{DISCLAIMER_SHORT}",
+                    "reply_markup": {"inline_keyboard": [[{"text": "Abrir enlace", "url": dest}]]},
+                }
+                return payload
+            return None
+        lot_payload = parse_lot_callback(data)
+        if lot_payload and chat_id is not None:
+            target = chat_id
+            if chat_type == "channel" and user_id is not None:
+                target = user_id
+            lot_payload["chat_id"] = target
+            lot_payload["callback_query_id"] = callback.get("id")
+            lot_payload["kind"] = "callback"
+            return lot_payload
         if data in CALLBACK_STEPS and chat_id is not None:
             payload = build_step(data)
             payload["chat_id"] = chat_id
@@ -170,10 +488,33 @@ def route_update(update: dict[str, Any]) -> dict[str, Any] | None:
     chat_id = (message.get("chat") or {}).get("id")
     if chat_id is None:
         return None
-    if extract_start_command(message.get("text")):
+    text = message.get("text")
+    if extract_start_command(text):
         payload = build_step("step_1")
         payload["chat_id"] = chat_id
         payload["kind"] = "start"
+        return payload
+    if extract_lotaje_command(text):
+        parsed = parse_lotaje_args(text)
+        if not parsed or parsed.get("mode") == "interactive":
+            payload = lotaje_balance_message()
+        elif parsed.get("mode") == "error":
+            payload = {
+                "kind": "lotaje",
+                "step": "lotaje",
+                "text": lotaje_usage_text(),
+                "reply_markup": {"inline_keyboard": [[{"text": "Empezar /lotaje", "callback_data": "lotaje"}]]},
+            }
+        else:
+            payload = {
+                "kind": "lotaje",
+                "step": "lotaje",
+                "text": format_lotaje_result(parsed),
+                "reply_markup": lotaje_result_markup(),
+                "result": parsed,
+            }
+        payload["chat_id"] = chat_id
+        payload["kind"] = payload.get("kind") or "lotaje"
         return payload
     return None
 
@@ -201,18 +542,20 @@ def telegram_api(method: str, payload: dict[str, Any], token: str | None = None)
     return data
 
 
+def send_payload(chat_id: int | str, payload: dict[str, Any], token: str | None = None) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "chat_id": chat_id,
+        "text": payload["text"],
+        "disable_web_page_preview": True,
+    }
+    if payload.get("reply_markup"):
+        body["reply_markup"] = payload["reply_markup"]
+    return telegram_api("sendMessage", body, token=token)
+
+
 def send_step(chat_id: int | str, step: str, token: str | None = None) -> dict[str, Any]:
     payload = build_step(step)
-    return telegram_api(
-        "sendMessage",
-        {
-            "chat_id": chat_id,
-            "text": payload["text"],
-            "reply_markup": payload["reply_markup"],
-            "disable_web_page_preview": True,
-        },
-        token=token,
-    )
+    return send_payload(chat_id, payload, token=token)
 
 
 def handle_update(update: dict[str, Any], token: str | None = None, dry_run: bool = False) -> dict[str, Any] | None:
@@ -230,7 +573,7 @@ def handle_update(update: dict[str, Any], token: str | None = None, dry_run: boo
             )
         except Exception:
             pass
-    send_step(planned["chat_id"], planned["step"], token=token)
+    send_payload(planned["chat_id"], planned, token=token)
     return planned
 
 
@@ -278,6 +621,15 @@ def dry_run_print() -> None:
         print(step["text"])
         print(json.dumps(step["reply_markup"], ensure_ascii=False, indent=2))
         print()
+    sample = calculate_lotaje(5000, 20, "SPX", 1)
+    print("=== /lotaje 5000 20 SPX ===")
+    print(format_lotaje_result(sample))
+    print(json.dumps(lotaje_result_markup(), ensure_ascii=False, indent=2))
+    print()
+    flow = lotaje_balance_message()
+    print("=== /lotaje ===")
+    print(flow["text"])
+    print(json.dumps(flow["reply_markup"], ensure_ascii=False, indent=2))
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

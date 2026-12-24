@@ -1,0 +1,18 @@
+[Unit]
+Description=Mercado 930 Telegram welcome funnel and /lotaje bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mercado930
+Group=mercado930
+WorkingDirectory=/opt/mercado930
+EnvironmentFile=-/etc/mercado930.env
+ExecStart=/opt/mercado930/.venv/bin/python /opt/mercado930/bot/welcome_funnel.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

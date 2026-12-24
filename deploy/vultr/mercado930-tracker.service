@@ -1,0 +1,20 @@
+[Unit]
+Description=Mercado 930 click-attribution tracker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mercado930
+Group=mercado930
+WorkingDirectory=/opt/mercado930
+EnvironmentFile=-/etc/mercado930.env
+Environment=CLICK_TRACKER_HOST=127.0.0.1
+Environment=CLICK_TRACKER_PORT=8787
+ExecStart=/opt/mercado930/.venv/bin/python /opt/mercado930/bot/click_tracker.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -3,8 +3,9 @@
 
 Reads uploaded Short records + hook_id metadata from automation/state/v9_history.json
 (restored in CI via actions/cache), optionally fetches YouTube statistics, writes
-normalized hook_weights back into the ledger, and sends a 5-line Spanish Sunday
-summary to Telegram.
+normalized hook_weights back into the ledger, and sends a Spanish Sunday
+summary to Telegram. When click data is present, weights blend views with
+tracked conversions and the digest includes the top click hook.
 """
 from __future__ import annotations
 
@@ -27,7 +28,11 @@ YT_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 VIEW_W = 1.0
 LIKE_W = 8.0
 COMMENT_W = 15.0
+CLICK_W = 25.0
+VIEW_BLEND = 0.40
+CLICK_BLEND = 0.60
 UPLOADED_CAP = 80
+CLICK_LOOKBACK_DAYS = 7
 
 
 def _env(name: str) -> str:
@@ -159,8 +164,30 @@ def score_metrics(views: int, likes: int, comments: int) -> float:
     return (views * VIEW_W) + (likes * LIKE_W) + (comments * COMMENT_W)
 
 
-def compute_hook_weights(records: list[dict[str, Any]]) -> dict[str, float]:
-    """Normalized per-hook weights that sum to 1.0 (or equal share if no metrics)."""
+def _normalize_weights(averages: dict[str, float]) -> dict[str, float]:
+    if not averages:
+        return {}
+    mass = sum(averages.values())
+    if mass <= 0:
+        equal = 1.0 / len(averages)
+        return {hook: round(equal, 6) for hook in sorted(averages)}
+    weights = {hook: averages[hook] / mass for hook in averages}
+    rounded = {hook: round(weight, 6) for hook, weight in weights.items()}
+    drift = round(1.0 - sum(rounded.values()), 6)
+    if rounded:
+        top = max(rounded, key=lambda h: (rounded[h], h))
+        rounded[top] = round(rounded[top] + drift, 6)
+    return dict(sorted(rounded.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def compute_hook_weights(
+    records: list[dict[str, Any]],
+    click_counts: dict[str, int] | None = None,
+) -> dict[str, float]:
+    """Normalized per-hook weights that sum to 1.0 (or equal share if no metrics).
+
+    When click_counts is present, blend YouTube engagement with real tracked clicks.
+    """
     totals: dict[str, float] = {}
     counts: dict[str, int] = {}
     for rec in records:
@@ -172,22 +199,36 @@ def compute_hook_weights(records: list[dict[str, Any]]) -> dict[str, float]:
         comments = _as_int(rec.get("comments") if rec.get("comments") is not None else rec.get("commentCount"))
         totals[hook_id] = totals.get(hook_id, 0.0) + score_metrics(views, likes, comments)
         counts[hook_id] = counts.get(hook_id, 0) + 1
+    clicks = {str(k): _as_int(v) for k, v in (click_counts or {}).items() if str(k).strip()}
+    for hook_id in clicks:
+        totals.setdefault(hook_id, 0.0)
+        counts.setdefault(hook_id, 1)
     if not totals:
         return {}
     # Average score per upload so a hook posted more often is not auto-favoured.
     averages = {hook: (totals[hook] / max(1, counts[hook])) for hook in totals}
-    mass = sum(averages.values())
-    if mass <= 0:
-        equal = 1.0 / len(averages)
-        return {hook: round(equal, 6) for hook in sorted(averages)}
-    weights = {hook: averages[hook] / mass for hook in averages}
-    # Renormalize rounding drift onto the top hook.
-    rounded = {hook: round(weight, 6) for hook, weight in weights.items()}
-    drift = round(1.0 - sum(rounded.values()), 6)
-    if rounded:
-        top = max(rounded, key=lambda h: (rounded[h], h))
-        rounded[top] = round(rounded[top] + drift, 6)
-    return dict(sorted(rounded.items(), key=lambda kv: (-kv[1], kv[0])))
+    view_weights = _normalize_weights(averages)
+    click_mass = sum(clicks.values())
+    if click_mass <= 0:
+        return view_weights
+    click_avg = {hook: float(clicks.get(hook, 0)) * CLICK_W for hook in totals}
+    click_weights = _normalize_weights(click_avg)
+    blended = {
+        hook: (VIEW_BLEND * view_weights.get(hook, 0.0)) + (CLICK_BLEND * click_weights.get(hook, 0.0))
+        for hook in totals
+    }
+    return _normalize_weights(blended)
+
+
+def load_click_report(click_db: str | Path | None = None, days: int = CLICK_LOOKBACK_DAYS) -> dict[str, Any]:
+    """Load click stats when a DB path is configured and the file exists."""
+    try:
+        import click_stats as cs
+    except ImportError:
+        sys.path.insert(0, str(HERE))
+        import click_stats as cs  # type: ignore
+    path = click_db or _env("CLICK_DB_PATH") or None
+    return cs.summarize_clicks(db_path=path, days=days)
 
 
 def apply_statistics(records: list[dict[str, Any]], stats: dict[str, dict[str, int]]) -> list[dict[str, Any]]:
@@ -206,7 +247,11 @@ def apply_statistics(records: list[dict[str, Any]], stats: dict[str, dict[str, i
     return out
 
 
-def build_sunday_summary(weights: dict[str, float], records: list[dict[str, Any]]) -> str:
+def build_sunday_summary(
+    weights: dict[str, float],
+    records: list[dict[str, Any]],
+    click_report: dict[str, Any] | None = None,
+) -> str:
     ranked = sorted(weights.items(), key=lambda kv: (-kv[1], kv[0]))
     best = ranked[0][0] if ranked else "sin datos"
     worst = ranked[-1][0] if ranked else "sin datos"
@@ -218,6 +263,20 @@ def build_sunday_summary(weights: dict[str, float], records: list[dict[str, Any]
         f"Hook más flojo: {worst}",
         "Solo educativo.",
     ]
+    report = click_report or {}
+    total_clicks = int(report.get("total") or 0)
+    if report.get("available") and total_clicks > 0:
+        top_click = str(report.get("top_hook_id") or "sin datos")
+        lines = [
+            "Resumen semanal Mercado 930",
+            f"Shorts leídos: {len(records)} · hooks: {len(weights)}",
+            f"Mejor hook: {best} ({best_w:.2f})",
+            f"Hook con más clics: {top_click}",
+            f"Clics rastreados: {total_clicks}",
+            f"Hook más flojo: {worst}",
+            "Solo educativo.",
+        ]
+        return "\n".join(lines)
     if len(lines) != 5:
         raise RuntimeError("Sunday summary must stay at 5 lines")
     return "\n".join(lines)
@@ -283,6 +342,7 @@ def run_optimizer(
     dry_run: bool = False,
     fetch_stats: bool | None = None,
     send_telegram: bool | None = None,
+    click_db: str | Path | None = None,
 ) -> dict[str, Any]:
     target = Path(ledger_path or DEFAULT_LEDGER)
     ledger = load_history(target)
@@ -299,8 +359,16 @@ def run_optimizer(
             if isinstance(ledger["hook_optimizer_errors"], list):
                 ledger["hook_optimizer_errors"] = (ledger["hook_optimizer_errors"] + [str(exc)])[-5:]
     records = apply_statistics(records, stats)
-    weights = compute_hook_weights(records)
-    summary = build_sunday_summary(weights, records)
+    click_report = load_click_report(click_db)
+    click_counts = {}
+    if click_report.get("available") and int(click_report.get("total") or 0) > 0:
+        click_counts = {
+            str(hook): int(n)
+            for hook, n in (click_report.get("by_hook_id") or {}).items()
+            if hook and hook != "(none)"
+        }
+    weights = compute_hook_weights(records, click_counts=click_counts or None)
+    summary = build_sunday_summary(weights, records, click_report=click_report)
     report = {
         "records": len(records),
         "stats_fetched": len(stats),
@@ -309,6 +377,9 @@ def run_optimizer(
         "dry_run": bool(dry_run),
         "youtube_oauth": youtube_oauth_ready(),
         "telegram_ready": telegram_ready(),
+        "click_total": int(click_report.get("total") or 0),
+        "click_db": click_report.get("db_path") or "",
+        "top_click_hook": click_report.get("top_hook_id") or "",
     }
     if dry_run:
         report["status"] = "dry_run"
@@ -337,6 +408,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--no-youtube", action="store_true")
     parser.add_argument("--no-telegram", action="store_true")
+    parser.add_argument("--click-db", default=None, help="SQLite click DB (or CLICK_DB_PATH)")
     return parser.parse_args(argv)
 
 
@@ -347,6 +419,7 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         fetch_stats=False if args.no_youtube else None,
         send_telegram=False if args.no_telegram or args.dry_run else None,
+        click_db=args.click_db,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     print(report["summary"])

@@ -5308,6 +5308,29 @@ def main(argv=None) -> int:
                 _hook_opt.record_uploaded_short(meta, lang=lang)
             except Exception as rec_err:
                 log(f"could not record uploaded short: {rec_err}")
+            try:
+                meta.setdefault("date", now.date().isoformat() if hasattr(now, "date") else "")
+                import daily_recap_seo as _recap_seo
+                recap_report = _recap_seo.maybe_publish_from_short(meta, lang=lang)
+                log(f"daily recap SEO: {recap_report.get('status')}")
+            except Exception as recap_err:
+                log(f"daily recap SEO skipped: {recap_err}")
+            try:
+                import short_amplifier as _amp
+                snippet_title = ""
+                if isinstance(meta.get("youtube_snippet"), dict):
+                    snippet_title = str(meta["youtube_snippet"].get("title") or "")
+                amp_report = _amp.amplify_short(
+                    video_id=str(yt.get("id") or ""),
+                    title=str(meta.get("youtube_title") or snippet_title or "RECAP 9:30 NY"),
+                    hook_id=str(meta.get("hook_id") or ""),
+                    out_dir=out_dir,
+                    lang=lang,
+                    dry_run=False,
+                )
+                log(f"short amplifier: {amp_report.get('status')} telegram={amp_report.get('telegram')}")
+            except Exception as amp_err:
+                log(f"short amplifier skipped: {amp_err}")
         except Exception as e:
             log(f"YouTube upload failed: {e}")
             return 1

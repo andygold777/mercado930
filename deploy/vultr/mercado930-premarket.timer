@@ -1,0 +1,11 @@
+[Unit]
+Description=Mercado 930 pre-market brief Mon-Fri 09:15 America/Puerto_Rico
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:15:00 America/Puerto_Rico
+Persistent=true
+AccuracySec=1s
+Unit=mercado930-premarket.service
+
+[Install]
+WantedBy=timers.target
