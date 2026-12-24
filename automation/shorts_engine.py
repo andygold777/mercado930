@@ -4488,20 +4488,16 @@ def youtube_snippet(
             "Real live-class breakdown: pair SPX with US30/NAS100 for higher accuracy, wait for the ATM pullback, and cap risk at 1%."
         )
         desc = (
+            f"Free 1% risk calculator: {CALC_EN}\n"
+            f"Telegram @mercado930: {TELEGRAM_URL}\n"
+            f"Vector Games: {WHOP}\n"
+            f"Crucial Markets: {CRUCIAL}\n\n"
             f"{lead}\n\n"
             "Do you trade SPX solo or wait for confirmation? Drop it below.\n\n"
-            "--- LINKS ---\n"
-            "Free 1% Risk & Lot Calculator:\n"
-            f"{CALC_EN}\n\n"
-            "Vector Games Indicators & Community (Whop):\n"
-            f"{WHOP}\n\n"
-            "Crucial Markets Broker (5x Buying Power & PAMM):\n"
-            f"{CRUCIAL}\n\n"
             "Full Live Class (@vectorgames_):\n"
             f"{url}\n\n"
-            "Daily NY Open Hub & Telegram:\n"
-            f"{SITE_EN}\n"
-            f"{TELEGRAM}\n\n"
+            "Daily NY Open Hub:\n"
+            f"{SITE_EN}\n\n"
             f"{DISCLAIMER_EN}\n"
             "#Shorts #VectorGames #Mercado930 #NYOpen #SPX #NAS100 #TradingStrategy"
         )
@@ -4513,24 +4509,21 @@ def youtube_snippet(
             "Resumen real de la clase en vivo: empareja SPX con US30 o NAS100 para subir tu precisión, espera el retroceso en ATM y limita el riesgo al 1%."
         )
         desc = (
+            f"Calculadora de riesgo al 1%: {CALC_ES}\n"
+            f"Telegram @mercado930: {TELEGRAM_URL}\n"
+            f"Vector Games: {WHOP}\n"
+            f"Crucial Markets: {CRUCIAL}\n\n"
             f"{lead}\n\n"
             "¿Entras en SPX solo o esperas confirmación? Cuéntame abajo.\n\n"
-            "--- ENLACES ---\n"
-            "Calculadora Gratuita de Riesgo 1% y Lotaje:\n"
-            f"{CALC_ES}\n\n"
-            "Indicadores y Comunidad Vector Games (Whop):\n"
-            f"{WHOP}\n\n"
-            "Broker Crucial Markets (5x y PAMM):\n"
-            f"{CRUCIAL}\n\n"
-            "Clase Completa en Vivo (@vectorgames_):\n"
+            "Clase completa en vivo (@vectorgames_):\n"
             f"{url}\n\n"
-            "Sitio Oficial y Telegram:\n"
-            f"{SITE_ES}\n"
-            f"{TELEGRAM}\n\n"
+            "Sitio oficial:\n"
+            f"{SITE_ES}\n\n"
             f"{DISCLAIMER_ES}\n"
             "#Shorts #VectorGames #Mercado930 #AperturaNY #SPX #NAS100 #TradingEnVivo"
         )
         assert_no_english_leak(title + " " + title_src + " " + lead)
+        assert_no_english_leak(desc.split("http")[0] + " Solo educativo.")
     ok, violations = _v9.validate_honest_finance_copy(title + " " + lead, lang)
     if not ok:
         raise ValueError(f"YouTube snippet failed finance honesty check: {violations}")
@@ -5278,6 +5271,9 @@ def main(argv=None) -> int:
         snippet = youtube_snippet(lang, meta.get("mode") or mode_used, video_for_copy)
     meta["youtube_title"] = snippet["title"]
     meta["youtube_description"] = snippet["description"]
+    meta["youtube_snippet"] = snippet
+    meta["tiktok_caption"] = caption
+    meta["caption"] = caption
     if lang == "es":
         assert_no_english_leak(caption)
         assert_no_english_leak(snippet["title"])
@@ -5312,7 +5308,12 @@ def main(argv=None) -> int:
                 meta.setdefault("date", now.date().isoformat() if hasattr(now, "date") else "")
                 import daily_recap_seo as _recap_seo
                 recap_report = _recap_seo.maybe_publish_from_short(meta, lang=lang)
-                log(f"daily recap SEO: {recap_report.get('status')}")
+                status = recap_report.get("status")
+                reason = recap_report.get("reason")
+                if status == "ok":
+                    log(f"daily recap SEO: ok {recap_report.get('url')}")
+                else:
+                    log(f"daily recap SEO: {status}" + (f" ({reason})" if reason else ""))
             except Exception as recap_err:
                 log(f"daily recap SEO skipped: {recap_err}")
             try:

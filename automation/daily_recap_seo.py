@@ -449,48 +449,146 @@ def write_recap(
     }
 
 
-def meta_from_short(meta: dict[str, Any], *, lang: str = "es") -> dict[str, Any] | None:
+_SKIP_LINE = re.compile(
+    r"^(https?://|#|---|calculadora|telegram|vector games|crucial markets|"
+    r"clase completa|sitio oficial|full class|full live|daily ny|educational only|"
+    r"educativo\.|solo educativo)",
+    re.I,
+)
+_CTA_TAIL = re.compile(
+    r"(guarda este video|link en el perfil|no es asesor[ií]a financiera|"
+    r"solo educativo|educational only)",
+    re.I,
+)
+
+
+def _usable_bullet(text: str) -> str:
+    line = _clean_text(text).strip(" •-\t")
+    if not line or len(line) < 12:
+        return ""
+    if _SKIP_LINE.search(line) or "http://" in line.lower() or "https://" in line.lower():
+        return ""
+    if _CTA_TAIL.search(line) and len(line) < 90:
+        return ""
+    return line
+
+
+def _bullets_from_lines(text: str, *, limit: int = 4) -> list[str]:
+    bullets: list[str] = []
+    for raw in str(text or "").splitlines():
+        item = _usable_bullet(raw)
+        if item and item not in bullets:
+            bullets.append(item)
+        if len(bullets) >= limit:
+            return bullets
+    return bullets
+
+
+def _bullets_from_prose(text: str, *, limit: int = 4) -> list[str]:
+    bullets = _bullets_from_lines(text, limit=limit)
+    if len(bullets) >= 2:
+        return bullets[:limit]
+    sentences = re.split(r"(?<=[.!?])\s+", str(text or ""))
+    for sentence in sentences:
+        item = _usable_bullet(sentence)
+        if item and item not in bullets:
+            bullets.append(item)
+        if len(bullets) >= limit:
+            break
+    return bullets[:limit]
+
+
+def _collect_bullets(meta: dict[str, Any]) -> list[str]:
+    raw_lists = [
+        meta.get("summary_bullets"),
+        meta.get("takeaways"),
+        (meta.get("video") or {}).get("points") if isinstance(meta.get("video"), dict) else None,
+        meta.get("points"),
+    ]
+    for raw in raw_lists:
+        if isinstance(raw, str):
+            found = _bullets_from_prose(raw)
+        elif isinstance(raw, list):
+            found = [_usable_bullet(item) for item in raw]
+            found = [item for item in found if item]
+        else:
+            found = []
+        if found:
+            return found[:4]
+    for key in ("tiktok_caption", "caption", "full_script", "script", "youtube_description"):
+        found = _bullets_from_prose(str(meta.get(key) or ""))
+        if found:
+            return found
+    return []
+
+
+def skip_reason_from_short(meta: dict[str, Any], *, lang: str = "es") -> str:
     if lang != "es":
-        return None
-    video_id = str(meta.get("youtube_id") or meta.get("video_id") or "").strip()
+        return "lang_not_es"
+    video_id = str(meta.get("youtube_id") or "").strip()
     if not video_id:
+        return "missing_youtube_id"
+    snippet = meta.get("youtube_snippet") if isinstance(meta.get("youtube_snippet"), dict) else {}
+    title = str(meta.get("youtube_title") or snippet.get("title") or meta.get("title") or "").strip()
+    if not title:
+        nested = meta.get("video") if isinstance(meta.get("video"), dict) else {}
+        title = str(nested.get("title") or meta.get("video_title") or "").strip()
+    if not title:
+        return "missing_title"
+    if not _collect_bullets(meta):
+        return "missing_summary_bullets"
+    return ""
+
+
+def meta_from_short(meta: dict[str, Any], *, lang: str = "es") -> dict[str, Any] | None:
+    if skip_reason_from_short(meta, lang=lang):
         return None
+    # Recap pages embed the published Short, never the source class id.
+    video_id = str(meta.get("youtube_id") or "").strip()
     date = str(meta.get("date") or meta.get("posted_at") or "")[:10]
     if not DATE_RE.match(date):
         from datetime import datetime, timezone
         date = datetime.now(timezone.utc).date().isoformat()
     snippet = meta.get("youtube_snippet") if isinstance(meta.get("youtube_snippet"), dict) else {}
-    title = str(meta.get("youtube_title") or snippet.get("title") or meta.get("title") or "").strip()
-    bullets = meta.get("summary_bullets") or []
-    if not bullets:
-        caption = str(meta.get("tiktok_caption") or meta.get("caption") or "")
-        bullets = [line.strip(" •-\t") for line in caption.splitlines() if line.strip()][:4]
-    if not bullets and meta.get("full_script"):
-        sentences = re.split(r"(?<=[.!?])\s+", str(meta.get("full_script")))
-        bullets = [s.strip() for s in sentences if s.strip()][:4]
+    nested = meta.get("video") if isinstance(meta.get("video"), dict) else {}
+    title = str(
+        meta.get("youtube_title")
+        or snippet.get("title")
+        or meta.get("title")
+        or nested.get("title")
+        or meta.get("video_title")
+        or ""
+    ).strip()
+    bullets = _collect_bullets(meta)
     instrument = "SPX"
     blob = f"{title} {' '.join(str(b) for b in bullets)}".upper()
     for name in ("NAS100", "US30", "SPX"):
         if name in blob:
             instrument = name
             break
-    if not title or not bullets:
-        return None
+    hook_id = str(meta.get("hook_id") or meta.get("topic") or "").strip()
     return {
         "date": date,
         "video_id": video_id,
         "title": title,
         "summary_bullets": bullets,
         "instrument": instrument,
-        "hook_id": str(meta.get("hook_id") or ""),
+        "hook_id": hook_id,
     }
 
 
-def maybe_publish_from_short(meta: dict[str, Any], *, lang: str = "es") -> dict[str, Any]:
-    payload = meta_from_short(meta, lang=lang)
+def maybe_publish_from_short(
+    meta: dict[str, Any],
+    *,
+    lang: str = "es",
+    recap_root: Path | None = None,
+    sitemap_path: Path | None = None,
+) -> dict[str, Any]:
+    reason = skip_reason_from_short(meta, lang=lang)
+    payload = None if reason else meta_from_short(meta, lang=lang)
     if not payload:
-        return {"status": "skipped"}
-    written = write_recap(payload)
+        return {"status": "skipped", "reason": reason or "incomplete_meta"}
+    written = write_recap(payload, recap_root=recap_root, sitemap_path=sitemap_path)
     written["status"] = "ok"
     return written
 
@@ -509,6 +607,20 @@ DEC22_META = {
     ],
 }
 
+DEC24_META = {
+    "date": "2026-12-24",
+    "video_id": "4s85TRxwajs",
+    "title": "Filtro de 2 Pasos Antes de Entrar en SPX",
+    "instrument": "SPX",
+    "hook_id": "spx_pairing",
+    "summary_bullets": [
+        "Nueve y treinta en punto: dos índices marcan compra y uno puede ser trampa.",
+        "Espera el cierre de la vela y nunca operes contra la flecha.",
+        "En la apertura de las 9:30, el ATM es una sola jugada: se arma y se deja.",
+        "Un buen trader protege su capital primero. Primero va la disciplina.",
+    ],
+}
+
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate Mercado 930 daily recap SEO pages")
@@ -520,6 +632,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--hook-id", default="")
     parser.add_argument("--bullet", action="append", default=[])
     parser.add_argument("--seed-dec22", action="store_true")
+    parser.add_argument("--seed-dec24", action="store_true")
     parser.add_argument("--site-root", default=None)
     return parser.parse_args(argv)
 
@@ -536,10 +649,19 @@ def main(argv: list[str] | None = None) -> int:
         report = write_recap(DEC22_META, recap_root=recap_root, sitemap_path=sitemap_path)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
+    if args.seed_dec24:
+        report = write_recap(DEC24_META, recap_root=recap_root, sitemap_path=sitemap_path)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
     if args.from_meta:
         raw = json.loads(Path(args.from_meta).read_text(encoding="utf-8"))
-        payload = meta_from_short(raw, lang="es") or raw
+        lang = str(raw.get("lang") or "es")
+        payload = meta_from_short(raw, lang=lang)
+        if not payload:
+            print(json.dumps({"status": "skipped", "reason": skip_reason_from_short(raw, lang=lang)}, ensure_ascii=False))
+            return 1
         report = write_recap(payload, recap_root=recap_root, sitemap_path=sitemap_path)
+        report["status"] = "ok"
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
     if not (args.date and args.video_id and args.title and args.bullet):
