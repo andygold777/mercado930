@@ -208,11 +208,15 @@ class V9HooksAndLedgerTests(unittest.TestCase):
         for lang, calc, disc in (("en", CALC_EN, DISCLAIMER_EN), ("es", CALC_ES, DISCLAIMER_ES)):
             yt = se.youtube_snippet(lang, "recap", {"title": "SPX + NAS100", "url": "https://www.youtube.com/watch?v=Or3PKqruydQ"})
             desc = yt["description"]
-            # Every canonical link on its own bare line for clean YouTube clickability
-            # Calculator link stays on its own line (now UTM-tagged); affiliate/class links stay bare
-            self.assertRegex(desc, r"\n" + re.escape(calc) + r"\?utm_source=youtube_shorts[^\n]*\n")
+            # Above-the-fold CTA: tracked calculator + Telegram on the first two lines
+            lines = [line for line in desc.splitlines() if line.strip()]
+            self.assertIn(calc + "?utm_source=youtube_shorts", lines[0])
+            self.assertIn("https://t.me/mercado930", lines[1])
+            self.assertIn("@mercado930", lines[1])
+            self.assertIn(WHOP, lines[2])
+            self.assertIn(CRUCIAL, lines[3])
             for link in (WHOP, CRUCIAL, "https://www.youtube.com/watch?v=Or3PKqruydQ"):
-                self.assertIn(f"\n{link}\n", desc)
+                self.assertIn(link, desc)
             # Single non-duplicated disclaimer
             self.assertEqual(desc.count(disc), 1)
             self.assertNotIn("No es consejo financiero. No es consejo financiero", desc)

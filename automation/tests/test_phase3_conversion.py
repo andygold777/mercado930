@@ -444,6 +444,12 @@ class TestDailyRecapSeo:
         xml = (SITE / "sitemap.xml").read_text(encoding="utf-8")
         assert "https://andygold777.github.io/mercado930/es/recap/" in xml
         assert "https://andygold777.github.io/mercado930/es/recap/2026-12-22/" in xml
+        assert "https://andygold777.github.io/mercado930/es/recap/2026-12-24/" in xml
+        page24 = SITE / "es" / "recap" / "2026-12-24" / "index.html"
+        assert page24.exists()
+        markup24 = page24.read_text(encoding="utf-8")
+        assert "4s85TRxwajs" in markup24
+        assert '"@type": "VideoObject"' in markup24
         css = (SITE / "assets" / "styles.css").read_text(encoding="utf-8")
         assert ".recap-embed" in css
         assert "border-radius: var(--radius-lg)" in css.split(".recap-embed", 1)[1][:400]
@@ -515,6 +521,11 @@ class TestPhase3Wiring:
         assert amp_at > upload_at
         assert "daily recap SEO skipped" in src
         assert "short amplifier skipped" in src
+        workflow = (REPO / ".github" / "workflows" / "shorts-autopost.yml").read_text(encoding="utf-8")
+        assert "contents: write" in workflow
+        assert "git pull --rebase origin main" in workflow
+        assert "git push origin HEAD:main" in workflow
+        assert "maybe_publish_from_short" in workflow
 
     def test_vultr_units_and_install_script(self):
         deploy = REPO / "deploy" / "vultr"

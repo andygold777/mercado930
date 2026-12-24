@@ -41,7 +41,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 # Serialize ticks so a delayed run and a later tick cannot publish twice.
 concurrency:
@@ -63,6 +63,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          fetch-depth: 0
 
       - name: Restore anti-repeat history (v9_history.json)
         uses: actions/cache/restore@v4
@@ -133,6 +136,42 @@ jobs:
             args+=(--scheduled)
           fi
           python3 automation/shorts_engine.py "${args[@]}"
+
+      - name: Publish daily recap SEO pages
+        if: always() && (github.event_name == 'schedule' || inputs.dry_run != true)
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "automation")
+          import daily_recap_seo as recap
+
+          meta_path = Path("output/shorts/meta.json")
+          if not meta_path.exists():
+              print("daily recap SEO: skipped (missing meta.json)")
+              raise SystemExit(0)
+          meta = json.loads(meta_path.read_text(encoding="utf-8"))
+          lang = str(meta.get("lang") or "es")
+          report = recap.maybe_publish_from_short(meta, lang=lang)
+          print("daily recap SEO:", report.get("status"), report.get("reason") or report.get("url") or "")
+          if report.get("status") != "ok" and lang == "es" and meta.get("youtube_id"):
+              raise SystemExit("daily recap SEO failed for uploaded Spanish Short")
+          PY
+
+      - name: Commit daily recap SEO pages
+        if: always() && (github.event_name == 'schedule' || inputs.dry_run != true)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/es/recap site/sitemap.xml
+          if git diff --cached --quiet; then
+            echo "No daily recap SEO changes to commit"
+            exit 0
+          fi
+          git pull --rebase origin main
+          git commit -m "Publish daily RECAP 9:30 NY SEO page"
+          git push origin HEAD:main
 
       - name: Upload Short + TikTok caption
         if: always()
