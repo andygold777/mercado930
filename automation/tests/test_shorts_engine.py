@@ -377,12 +377,12 @@ class DailyVideoTests(unittest.TestCase):
                 self.assertIn("--cookies", args)
                 self.assertIn(str(path), args)
                 self.assertIn("--extractor-args", args)
-                self.assertIn("youtube:player_client=tv_embedded,android", args)
+                self.assertIn("youtube:player_client=android,ios,tv,tv_embedded", args)
             os.environ["YT_COOKIES_TXT"] = "   "
             self.assertIsNone(se.write_cookies_file(Path(tempfile.mkdtemp())))
             empty_args = se.ytdlp_common_args()
             self.assertNotIn("--cookies", empty_args)
-            self.assertIn("youtube:player_client=tv_embedded,android", empty_args)
+            self.assertIn("youtube:player_client=android,ios,tv,tv_embedded", empty_args)
         finally:
             if saved is None:
                 os.environ.pop("YT_COOKIES_TXT", None)

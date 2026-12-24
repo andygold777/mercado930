@@ -758,6 +758,19 @@ def prepare_clip_sync(
                 sub_path = fetch_subtitles(video_url, work / "subs", extra_args=extra_ytdlp_args)
                 if sub_path:
                     cues = load_transcript(sub_path)
+            if not cues:
+                try:
+                    import whisper_transcript as wt
+                    cues, path = wt.load_class_cues(
+                        video_url,
+                        work / "whisper",
+                        allow_cache=True,
+                        caption_fn=lambda *_a, **_k: [],
+                    )
+                    if cues:
+                        meta["transcript_path"] = path
+                except Exception:
+                    cues = []
         if not cues:
             meta["fallback_reason"] = "no subtitles"
             return {**meta, "clips": [], "script": None, "stat_cards": None}

@@ -96,4 +96,6 @@ automation/           X autopost + Coach Zuri / faceless Shorts
 
 X + Shorts setup (Spanish): [`automation/SETUP.md`](automation/SETUP.md).
 
+Exact-minute Shorts trigger (VPS / external cron): [`docs/exact-trigger.md`](docs/exact-trigger.md).
+
 Educational content only. Not financial advice. Affiliate links are disclosed on every page.

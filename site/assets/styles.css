@@ -1527,6 +1527,32 @@ footer a { color: var(--navy-legacy); text-decoration: none; font-family: var(--
   background: rgba(255, 253, 247, 0.04);
 }
 .bp-panel p { color: #eadcc0; font-size: 0.9rem; }
+.tg-bridge {
+  margin: 22px 0 8px;
+  padding: 22px 22px 20px;
+  background:
+    linear-gradient(180deg, rgba(255, 253, 247, 0.96) 0%, var(--ivory) 100%);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+}
+.tg-bridge .kicker {
+  display: inline-block;
+  margin-bottom: 8px;
+  color: var(--gold-dark);
+}
+.tg-bridge h2 {
+  font-size: clamp(1.28rem, 2.4vw, 1.7rem);
+  margin: 0 0 0.45rem;
+}
+.tg-bridge p {
+  margin: 0 0 14px;
+  color: var(--ink);
+  max-width: 42rem;
+}
+.tg-bridge .btn {
+  border-radius: var(--radius-pill);
+}
 .cta-grid {
   display: grid;
   gap: 16px;

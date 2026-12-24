@@ -2221,20 +2221,14 @@ def render_v9_short(
 # ---------------------------------------------------------------------------
 
 def _load_class_cues(video_url: str, work: Path) -> list[dict[str, Any]]:
-    cues: list[dict[str, Any]] = []
-    try:
-        cues = clip_sync.fetch_transcript_api_cues(video_url) or []
-    except Exception:
-        cues = []
+    """Captions first, then audio+Whisper, then a cached transcript for this class."""
+    import whisper_transcript as wt
+
+    cues, path = wt.load_class_cues(video_url, work)
     if cues:
+        se.log(f"class transcript ready via {path} ({len(cues)} cues)")
         return cues
-    sub = clip_sync.fetch_subtitles(video_url, work / "subs", extra_args=se.ytdlp_common_args(work))
-    if not sub:
-        return []
-    raw = Path(sub).read_text(encoding="utf-8", errors="replace")
-    if Path(sub).suffix.lower() == ".vtt":
-        return v9.deduplicate_vtt_cues(raw)
-    return clip_sync.load_transcript(sub)
+    return []
 
 
 def _load_class_transcript_for_win_rate(
@@ -2527,7 +2521,19 @@ def render_v10_daily(
 
     cues = _load_class_cues(url, work)
     if not cues:
-        raise RuntimeError(f"v10: no transcript for {vid}")
+        import whisper_transcript as wt
+
+        cached_id, cached_cues = wt.latest_cached_class()
+        if cached_cues and cached_id and cached_id != vid:
+            se.log(
+                f"captions+whisper failed for {vid}; falling back to older cached class {cached_id}"
+            )
+            vid = cached_id
+            url = f"https://www.youtube.com/watch?v={vid}"
+            cues = cached_cues
+            meta = {"video_id": vid, "title": meta.get("title") or "", "url": url}
+        else:
+            raise RuntimeError(f"v10: no transcript for {vid}")
     windows = v9.score_highlight_windows(cues, video_id=vid, ledger=ledger)
     if not windows:
         # Every strong window was used recently: relax the anti-repeat filter.
