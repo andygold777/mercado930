@@ -27,8 +27,9 @@ class V10DailyTests(unittest.TestCase):
         texts = [c["text"] for c in cues]
         self.assertEqual(len(texts), len(set(texts)))
 
-    def test_engine_flag_defaults_to_v10(self):
-        self.assertEqual(se.parse_args([]).engine, "v10")
+    def test_engine_flag_defaults_to_studio(self):
+        self.assertEqual(se.parse_args([]).engine, "studio")
+        self.assertEqual(se.parse_args(["--engine", "v10"]).engine, "v10")
         self.assertEqual(se.parse_args(["--engine", "legacy"]).engine, "legacy")
 
     def test_workflow_persists_history_and_cover(self):
