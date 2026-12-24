@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""Weekly hook auto-optimizer for Mercado 930 Shorts.
+
+Reads uploaded Short records + hook_id metadata from automation/state/v9_history.json
+(restored in CI via actions/cache), optionally fetches YouTube statistics, writes
+normalized hook_weights back into the ledger, and sends a 5-line Spanish Sunday
+summary to Telegram.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+DEFAULT_LEDGER = HERE / "state" / "v9_history.json"
+YT_TOKEN_URL = "https://oauth2.googleapis.com/token"
+YT_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
+
+VIEW_W = 1.0
+LIKE_W = 8.0
+COMMENT_W = 15.0
+UPLOADED_CAP = 80
+
+
+def _env(name: str) -> str:
+    return (os.environ.get(name) or "").strip()
+
+
+def load_history(path: Path | None = None) -> dict[str, Any]:
+    target = Path(path or DEFAULT_LEDGER)
+    if not target.exists():
+        return {}
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_history(ledger: dict[str, Any], path: Path | None = None) -> Path:
+    target = Path(path or DEFAULT_LEDGER)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(ledger, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return target
+
+
+def extract_uploaded_shorts(ledger: dict[str, Any]) -> list[dict[str, Any]]:
+    """Collect uploaded Short records from several ledger shapes."""
+    records: list[dict[str, Any]] = []
+    for key in ("uploaded_shorts", "shorts", "uploads", "posted_short_records"):
+        raw = ledger.get(key)
+        if isinstance(raw, list):
+            for item in raw:
+                if isinstance(item, dict):
+                    records.append(dict(item))
+        elif isinstance(raw, dict):
+            for item in raw.values():
+                if isinstance(item, dict):
+                    records.append(dict(item))
+                elif isinstance(item, list):
+                    for nested in item:
+                        if isinstance(nested, dict):
+                            records.append(dict(nested))
+    # Fallback: pair used_hooks with any parallel youtube id list.
+    if not records:
+        hooks = ledger.get("used_hooks") or []
+        yt_ids = ledger.get("youtube_ids") or ledger.get("uploaded_youtube_ids") or []
+        if isinstance(hooks, list):
+            for idx, hook in enumerate(hooks):
+                rec: dict[str, Any] = {"hook_id": hook}
+                if isinstance(yt_ids, list) and idx < len(yt_ids):
+                    rec["youtube_id"] = yt_ids[idx]
+                records.append(rec)
+    cleaned: list[dict[str, Any]] = []
+    for rec in records:
+        hook_id = str(rec.get("hook_id") or rec.get("hook") or "").strip()
+        if not hook_id:
+            continue
+        youtube_id = str(
+            rec.get("youtube_id") or rec.get("yt_id") or rec.get("video_id") or rec.get("id") or ""
+        ).strip()
+        cleaned.append({
+            "hook_id": hook_id,
+            "youtube_id": youtube_id,
+            "lang": rec.get("lang") or "",
+            "date": rec.get("date") or rec.get("posted_at") or "",
+            "views": rec.get("views") or rec.get("viewCount"),
+            "likes": rec.get("likes") or rec.get("likeCount"),
+            "comments": rec.get("comments") or rec.get("commentCount"),
+        })
+    return cleaned
+
+
+def youtube_oauth_ready() -> bool:
+    return all(_env(k) for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"))
+
+
+def refresh_youtube_token() -> str:
+    data = urllib.parse.urlencode({
+        "client_id": _env("YT_CLIENT_ID"),
+        "client_secret": _env("YT_CLIENT_SECRET"),
+        "refresh_token": _env("YT_REFRESH_TOKEN"),
+        "grant_type": "refresh_token",
+    }).encode("utf-8")
+    req = urllib.request.Request(YT_TOKEN_URL, data=data, method="POST")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    token = payload.get("access_token")
+    if not token:
+        raise RuntimeError(f"YouTube token refresh failed: {payload}")
+    return str(token)
+
+
+def fetch_youtube_statistics(video_ids: list[str], token: str | None = None) -> dict[str, dict[str, int]]:
+    ids = [vid for vid in video_ids if vid]
+    if not ids:
+        return {}
+    access = token or refresh_youtube_token()
+    out: dict[str, dict[str, int]] = {}
+    for i in range(0, len(ids), 50):
+        chunk = ids[i:i + 50]
+        query = urllib.parse.urlencode({"part": "statistics", "id": ",".join(chunk)})
+        req = urllib.request.Request(
+            f"{YT_VIDEOS_URL}?{query}",
+            headers={"Authorization": f"Bearer {access}"},
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        for item in payload.get("items") or []:
+            stats = item.get("statistics") or {}
+            vid = str(item.get("id") or "")
+            if not vid:
+                continue
+            out[vid] = {
+                "viewCount": int(stats.get("viewCount") or 0),
+                "likeCount": int(stats.get("likeCount") or 0),
+                "commentCount": int(stats.get("commentCount") or 0),
+            }
+    return out
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def score_metrics(views: int, likes: int, comments: int) -> float:
+    return (views * VIEW_W) + (likes * LIKE_W) + (comments * COMMENT_W)
+
+
+def compute_hook_weights(records: list[dict[str, Any]]) -> dict[str, float]:
+    """Normalized per-hook weights that sum to 1.0 (or equal share if no metrics)."""
+    totals: dict[str, float] = {}
+    counts: dict[str, int] = {}
+    for rec in records:
+        hook_id = str(rec.get("hook_id") or "").strip()
+        if not hook_id:
+            continue
+        views = _as_int(rec.get("views") if rec.get("views") is not None else rec.get("viewCount"))
+        likes = _as_int(rec.get("likes") if rec.get("likes") is not None else rec.get("likeCount"))
+        comments = _as_int(rec.get("comments") if rec.get("comments") is not None else rec.get("commentCount"))
+        totals[hook_id] = totals.get(hook_id, 0.0) + score_metrics(views, likes, comments)
+        counts[hook_id] = counts.get(hook_id, 0) + 1
+    if not totals:
+        return {}
+    # Average score per upload so a hook posted more often is not auto-favoured.
+    averages = {hook: (totals[hook] / max(1, counts[hook])) for hook in totals}
+    mass = sum(averages.values())
+    if mass <= 0:
+        equal = 1.0 / len(averages)
+        return {hook: round(equal, 6) for hook in sorted(averages)}
+    weights = {hook: averages[hook] / mass for hook in averages}
+    # Renormalize rounding drift onto the top hook.
+    rounded = {hook: round(weight, 6) for hook, weight in weights.items()}
+    drift = round(1.0 - sum(rounded.values()), 6)
+    if rounded:
+        top = max(rounded, key=lambda h: (rounded[h], h))
+        rounded[top] = round(rounded[top] + drift, 6)
+    return dict(sorted(rounded.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def apply_statistics(records: list[dict[str, Any]], stats: dict[str, dict[str, int]]) -> list[dict[str, Any]]:
+    out = []
+    for rec in records:
+        item = dict(rec)
+        yt = stats.get(str(item.get("youtube_id") or ""))
+        if yt:
+            item["views"] = yt.get("viewCount", 0)
+            item["likes"] = yt.get("likeCount", 0)
+            item["comments"] = yt.get("commentCount", 0)
+            item["viewCount"] = item["views"]
+            item["likeCount"] = item["likes"]
+            item["commentCount"] = item["comments"]
+        out.append(item)
+    return out
+
+
+def build_sunday_summary(weights: dict[str, float], records: list[dict[str, Any]]) -> str:
+    ranked = sorted(weights.items(), key=lambda kv: (-kv[1], kv[0]))
+    best = ranked[0][0] if ranked else "sin datos"
+    worst = ranked[-1][0] if ranked else "sin datos"
+    best_w = ranked[0][1] if ranked else 0.0
+    lines = [
+        "Resumen semanal Mercado 930",
+        f"Shorts leídos: {len(records)} · hooks: {len(weights)}",
+        f"Mejor hook: {best} ({best_w:.2f})",
+        f"Hook más flojo: {worst}",
+        "Solo educativo.",
+    ]
+    if len(lines) != 5:
+        raise RuntimeError("Sunday summary must stay at 5 lines")
+    return "\n".join(lines)
+
+
+def telegram_ready() -> bool:
+    return bool(_env("MERCADO930_BOT_TOKEN") and _env("TIKTOK_DELIVERY_CHAT_ID"))
+
+
+def send_telegram_summary(text: str) -> dict[str, Any]:
+    token = _env("MERCADO930_BOT_TOKEN")
+    chat = _env("TIKTOK_DELIVERY_CHAT_ID")
+    body = urllib.parse.urlencode({
+        "chat_id": chat,
+        "text": text,
+        "disable_web_page_preview": "true",
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        data=body,
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    if not payload.get("ok"):
+        raise RuntimeError(f"Telegram summary failed: {payload}")
+    return payload
+
+
+def record_uploaded_short(
+    meta: dict[str, Any] | None,
+    *,
+    lang: str = "es",
+    ledger_path: Path | None = None,
+    now: dt.datetime | None = None,
+) -> dict[str, Any]:
+    """Append one uploaded Short record so the Sunday optimizer has hook_id + youtube_id."""
+    meta = meta or {}
+    target = Path(ledger_path or DEFAULT_LEDGER)
+    ledger = load_history(target)
+    records = list(ledger.get("uploaded_shorts") or [])
+    hook_id = str(meta.get("hook_id") or "").strip()
+    if not hook_id:
+        used = ledger.get("used_hooks") or []
+        if isinstance(used, list) and used:
+            hook_id = str(used[-1])
+    stamp = (now or dt.datetime.now(dt.timezone.utc)).date().isoformat()
+    records.append({
+        "date": stamp,
+        "lang": "en" if lang == "en" else "es",
+        "hook_id": hook_id or "unknown",
+        "youtube_id": str(meta.get("youtube_id") or meta.get("id") or ""),
+        "channel": "@andrewtradesdaily" if lang == "en" else "@mercado930",
+    })
+    ledger["uploaded_shorts"] = records[-UPLOADED_CAP:]
+    save_history(ledger, target)
+    return ledger
+
+
+def run_optimizer(
+    *,
+    ledger_path: Path | None = None,
+    dry_run: bool = False,
+    fetch_stats: bool | None = None,
+    send_telegram: bool | None = None,
+) -> dict[str, Any]:
+    target = Path(ledger_path or DEFAULT_LEDGER)
+    ledger = load_history(target)
+    records = extract_uploaded_shorts(ledger)
+    stats: dict[str, dict[str, int]] = {}
+    want_stats = youtube_oauth_ready() if fetch_stats is None else bool(fetch_stats)
+    if want_stats:
+        ids = [str(r.get("youtube_id") or "") for r in records if r.get("youtube_id")]
+        try:
+            stats = fetch_youtube_statistics(ids)
+        except Exception as exc:
+            stats = {}
+            ledger.setdefault("hook_optimizer_errors", [])
+            if isinstance(ledger["hook_optimizer_errors"], list):
+                ledger["hook_optimizer_errors"] = (ledger["hook_optimizer_errors"] + [str(exc)])[-5:]
+    records = apply_statistics(records, stats)
+    weights = compute_hook_weights(records)
+    summary = build_sunday_summary(weights, records)
+    report = {
+        "records": len(records),
+        "stats_fetched": len(stats),
+        "hook_weights": weights,
+        "summary": summary,
+        "dry_run": bool(dry_run),
+        "youtube_oauth": youtube_oauth_ready(),
+        "telegram_ready": telegram_ready(),
+    }
+    if dry_run:
+        report["status"] = "dry_run"
+        return report
+    ledger["hook_weights"] = weights
+    ledger["hook_optimizer_updated_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    if records:
+        ledger["uploaded_shorts"] = records[-UPLOADED_CAP:]
+    save_history(ledger, target)
+    want_tg = telegram_ready() if send_telegram is None else bool(send_telegram)
+    if want_tg:
+        try:
+            send_telegram_summary(summary)
+            report["telegram"] = "sent"
+        except Exception as exc:
+            report["telegram"] = f"error: {exc}"
+    else:
+        report["telegram"] = "skipped"
+    report["status"] = "ok"
+    return report
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Weekly Mercado 930 hook optimizer")
+    parser.add_argument("--ledger", default=str(DEFAULT_LEDGER))
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--no-youtube", action="store_true")
+    parser.add_argument("--no-telegram", action="store_true")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    report = run_optimizer(
+        ledger_path=Path(args.ledger),
+        dry_run=args.dry_run,
+        fetch_stats=False if args.no_youtube else None,
+        send_telegram=False if args.no_telegram or args.dry_run else None,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(report["summary"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
