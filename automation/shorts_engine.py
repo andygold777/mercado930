@@ -5303,6 +5303,11 @@ def main(argv=None) -> int:
             comment = post_youtube_first_comment(str(yt.get("id") or ""), lang, dry_run=False)
             if comment:
                 meta["youtube_first_comment"] = True
+            try:
+                import hook_optimizer as _hook_opt
+                _hook_opt.record_uploaded_short(meta, lang=lang)
+            except Exception as rec_err:
+                log(f"could not record uploaded short: {rec_err}")
         except Exception as e:
             log(f"YouTube upload failed: {e}")
             return 1

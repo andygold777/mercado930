@@ -549,6 +549,13 @@ def save_ledger(ledger: dict[str, Any], path: Path | None = None) -> Path:
     # Preserve the post-live 1/day guard (posted_shorts: {"es": "YYYY-MM-DD", ...}).
     if isinstance(ledger.get("posted_shorts"), dict) and ledger.get("posted_shorts"):
         trimmed["posted_shorts"] = dict(ledger["posted_shorts"])
+    # Preserve Phase 2 growth keys so the Sunday optimizer is not wiped on the next Short.
+    if isinstance(ledger.get("uploaded_shorts"), list) and ledger.get("uploaded_shorts"):
+        trimmed["uploaded_shorts"] = list(ledger["uploaded_shorts"])[-80:]
+    if isinstance(ledger.get("hook_weights"), dict) and ledger.get("hook_weights"):
+        trimmed["hook_weights"] = dict(ledger["hook_weights"])
+    if ledger.get("hook_optimizer_updated_at"):
+        trimmed["hook_optimizer_updated_at"] = ledger.get("hook_optimizer_updated_at")
     target.write_text(json.dumps(trimmed, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return target
 
@@ -908,6 +915,10 @@ def record_run_in_ledger(
         }
     if isinstance(ledger.get("posted_shorts"), dict) and ledger.get("posted_shorts"):
         out["posted_shorts"] = dict(ledger["posted_shorts"])
+    if isinstance(ledger.get("uploaded_shorts"), list) and ledger.get("uploaded_shorts"):
+        out["uploaded_shorts"] = list(ledger["uploaded_shorts"])
+    if isinstance(ledger.get("hook_weights"), dict) and ledger.get("hook_weights"):
+        out["hook_weights"] = dict(ledger["hook_weights"])
     for s, e, topic in segments:
         out["used_segments"].append({
             "video_id": video_id,

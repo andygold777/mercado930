@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calculadora de lotaje SPX y regla del 1% a las 9:30 NY</title>
+  <meta name="description" content="Guía educativa para calcular el lotaje de SPX con la regla del 1% antes de la apertura de Nueva York a las 9:30. Stop primero, tamaño después.">
+  <meta name="theme-color" content="#0E1A26">
+  <link rel="canonical" href="https://andygold777.github.io/mercado930/es/guias/calculadora-lotaje-spx-1-porciento/">
+  <link rel="alternate" hreflang="es" href="https://andygold777.github.io/mercado930/es/guias/calculadora-lotaje-spx-1-porciento/">
+  <link rel="alternate" hreflang="en" href="https://andygold777.github.io/mercado930/guides/spx-1-percent-risk-ny-open/">
+  <link rel="alternate" hreflang="x-default" href="https://andygold777.github.io/mercado930/guides/spx-1-percent-risk-ny-open/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Calculadora de lotaje SPX y regla del 1% a las 9:30 NY">
+  <meta property="og:description" content="Guía educativa para calcular el lotaje de SPX con la regla del 1% antes de la apertura de Nueva York a las 9:30.">
+  <meta property="og:url" content="https://andygold777.github.io/mercado930/es/guias/calculadora-lotaje-spx-1-porciento/">
+  <meta property="og:locale" content="es_419">
+  <meta property="og:image" content="https://andygold777.github.io/mercado930/assets/french-vintage-hero.jpg">
+  <link rel="icon" href="../../../assets/logo.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Cormorant+SC:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600;1,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../../assets/styles.css">
+  <script>document.documentElement.classList.add("js");</script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "headline": "Calculadora de lotaje SPX y regla del 1% a las 9:30 NY",
+  "description": "Guía educativa para calcular el lotaje de SPX con la regla del 1% antes de la apertura de Nueva York a las 9:30.",
+  "inLanguage": "es",
+  "url": "https://andygold777.github.io/mercado930/es/guias/calculadora-lotaje-spx-1-porciento/",
+  "mainEntityOfPage": "https://andygold777.github.io/mercado930/es/guias/calculadora-lotaje-spx-1-porciento/",
+  "author": { "@type": "Organization", "name": "Mercado 930" },
+  "publisher": { "@type": "Organization", "name": "Mercado 930" }
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "¿Qué es la regla del 1% en SPX?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Es el tope de pérdida planeada por operación: como máximo el 1% del capital real. El stop se marca primero y el lotaje se calcula después."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "¿Cuándo se usa la calculadora de lotaje?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Antes de la apertura de Nueva York a las 9:30, cuando ya tienes saldo, porcentaje de riesgo y distancia del stop."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "¿La calculadora garantiza ganancias?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. Solo traduce el 1% de riesgo a un tamaño de posición. Operar implica riesgo de pérdida."
+      }
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <div class="bourse-ticker" role="region" aria-label="Cinta de la bolsa">
+    <div class="ticker-status" data-ny-session data-state="pre">Pre-mercado</div>
+    <div class="ticker-viewport">
+      <div class="ticker-track">
+        <div class="ticker-seq">
+          <span>SPX</span><span class="dot">·</span>
+          <span>NAS100</span><span class="dot">·</span>
+          <span>US30</span><span class="dot">·</span>
+          <span class="ticker-motto">Disciplina primero. El dinero llega después.</span><span class="dot">·</span>
+        </div>
+        <div class="ticker-seq" aria-hidden="true">
+          <span>SPX</span><span class="dot">·</span>
+          <span>NAS100</span><span class="dot">·</span>
+          <span>US30</span><span class="dot">·</span>
+          <span class="ticker-motto">Disciplina primero. El dinero llega después.</span><span class="dot">·</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <header class="site">
+    <div class="mast-rule" aria-hidden="true"></div>
+    <div class="wrap nav">
+      <a class="brand" href="../../index.html">
+        <img src="../../../assets/logo.jpg" alt="Escudo de Mercado 930" width="52" height="52">
+        <span class="brand-lockup">
+          <span class="brand-name">Mercado 930</span>
+          <span class="brand-sub">Niveles · Disciplina · NY</span>
+        </span>
+      </a>
+      <div class="nav-end"><span class="lang" aria-label="Idioma">
+          <a href="../../../guides/spx-1-percent-risk-ny-open/" hreflang="en" lang="en">EN</a>
+          <a href="./" hreflang="es" lang="es" aria-current="true">ES</a>
+        </span><a class="btn primary compact" href="https://t.me/mercado930" data-link="telegram">Entrar a @mercado930</a></div>
+      <nav class="navlinks" aria-label="Principal"><a class="nav-link" href="../../calculadora/">Calculadora</a>
+        <a class="nav-link" href="../../resena-vector-games.html">Vector Games</a>
+        <a class="nav-link" href="../../resena-crucial-markets.html">Crucial Markets</a></nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-hero">
+      <div class="wrap page-hero-grid">
+        <div>
+          <nav class="crumb" aria-label="Ruta"><a href="../../index.html">Inicio</a> › Guía de lotaje SPX</nav>
+          <div class="chapter"><span class="roman">I</span><span class="kicker">Guía educativa · 9:30 NY</span></div>
+          <h1>Calculadora de lotaje SPX y <em class="accent">regla del 1%</em></h1>
+          <p class="lead">Antes de las 9:30 NY, el stop define el riesgo. La calculadora solo traduce ese 1% a un lotaje.</p>
+        </div>
+        <figure class="chart-frame">
+          <img src="../../../assets/french-vintage-trades.jpg" alt="Plano Art Deco de operaciones de Mercado 930" width="1152" height="864">
+        </figure>
+      </div>
+    </section>
+
+    <div class="wrap article-body">
+      <div class="tldr"><strong>En resumen:</strong> en SPX, a las 9:30 NY, arriesga como máximo el 1% del capital real. Marca el stop, mide la distancia y deja que la calculadora lea el lotaje. Solo educativo.</div>
+      <div class="btns">
+        <a class="btn primary" href="../../calculadora/">Abrir la calculadora de riesgo al 1%</a>
+        <a class="btn gold" href="https://t.me/mercado930" data-link="telegram">Entrar a @mercado930</a>
+      </div>
+
+      <div class="chapter"><span class="roman">II</span><span class="kicker">Orden de trabajo</span></div>
+      <h2>Stop primero, lotaje después</h2>
+      <p>La apertura de Nueva York mueve SPX en pocos minutos. Si eliges el lotaje antes que el stop, el 1% se rompe sin darte cuenta. El orden limpio es: nivel de invalidación, distancia en puntos, riesgo en dólares, tamaño de posición.</p>
+      <p>La calculadora de Mercado 930 pide saldo, porcentaje de riesgo y stop. Con esos tres datos entrega el lotaje. Confirma siempre el valor del punto en la boleta de tu intermediario.</p>
+
+      <h2>Cómo leer el 1% en la práctica</h2>
+      <div class="tablewrap"><table>
+        <tbody>
+          <tr><th scope="row">Capital real</th><td>El saldo que puedes permitirte perder, no el poder de compra inflado.</td></tr>
+          <tr><th scope="row">Riesgo</th><td>1% de ese capital. En una cuenta de 1 000, el tope es 10.</td></tr>
+          <tr><th scope="row">Stop</th><td>La distancia hasta el nivel que invalida la idea en SPX.</td></tr>
+          <tr><th scope="row">Lotaje</th><td>El tamaño que hace coincidir esa distancia con el 1%.</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="chapter"><span class="roman">III</span><span class="kicker">Apertura</span></div>
+      <h2>Por qué importa a las 9:30 NY</h2>
+      <p>En la campana, SPX puede barrer stops cortos. Un lotaje calculado con el 1% no evita la pérdida: evita que una sola vela borre la semana. El mapa diario de @mercado930 llega antes de esa hora, en el perfil de Telegram.</p>
+      <div class="verdict">
+        <span class="kicker">Cierre</span>
+        <p>La calculadora es una regla de tamaño, no una señal de entrada. Practica primero en demo. Solo educativo. No es asesoría financiera. Puedes perder capital.</p>
+      </div>
+      <div class="btns">
+        <a class="btn primary" href="../../calculadora/">Calcular mi lotaje al 1%</a>
+        <a class="btn gold" href="https://t.me/mercado930" data-link="telegram">Mapa diario en @mercado930</a>
+      </div>
+
+      <div class="chapter"><span class="roman">IV</span><span class="kicker">Preguntas frecuentes</span></div>
+      <h2>Preguntas frecuentes</h2>
+      <details><summary>¿Qué es la regla del 1% en SPX?</summary><p>Es el tope de pérdida planeada por operación: como máximo el 1% del capital real. El stop se marca primero y el lotaje se calcula después.</p></details>
+      <details><summary>¿Cuándo se usa la calculadora de lotaje?</summary><p>Antes de la apertura de Nueva York a las 9:30, cuando ya tienes saldo, porcentaje de riesgo y distancia del stop.</p></details>
+      <details><summary>¿La calculadora garantiza ganancias?</summary><p>No. Solo traduce el 1% de riesgo a un tamaño de posición. Operar implica riesgo de pérdida.</p></details>
+    </div>
+  </main>
+
+  <footer class="site">
+    <div class="wrap">
+      <div class="colophon-grid">
+        <div>
+          <div class="colophon-brand">
+            <img src="../../../assets/logo.jpg" alt="" width="64" height="64" loading="lazy">
+            <div>
+              <strong>Mercado 930</strong>
+              <div class="footer-motto">Disciplina primero. El dinero llega después.</div>
+            </div>
+          </div>
+          <p class="footer-kicker">Colofón editorial · Niveles · Disciplina · NY</p>
+        </div>
+        <div>
+          <div class="footer-kicker">Explora</div>
+          <nav aria-label="Explora">
+            <a href="../../index.html">Inicio</a>
+            <a href="../../calculadora/">Calculadora</a>
+            <a href="../confirmacion-spx-nas100-ny-open/">Confirmación SPX</a>
+            <a href="https://t.me/mercado930" data-link="telegram">Telegram @mercado930</a>
+          </nav>
+        </div>
+        <div>
+          <div class="footer-kicker">Idioma</div>
+          <span class="lang" aria-label="Idioma">
+            <a href="../../../guides/spx-1-percent-risk-ny-open/" hreflang="en" lang="en">EN</a>
+            <a href="./" hreflang="es" lang="es" aria-current="true">ES</a>
+          </span>
+        </div>
+      </div>
+      <div class="disclaimer">
+        <p><strong>Aviso de afiliado:</strong> Algunos enlaces de este sitio son enlaces de afiliado. Si te registras o compras a través de ellos, Mercado 930 puede ganar una comisión sin costo extra para ti.</p>
+        <p><strong>Advertencia de riesgo:</strong> Operar índices y contratos por diferencia conlleva un riesgo considerable de pérdida. Nada en este sitio es asesoría financiera. Solo educativo.</p>
+      </div>
+    </div>
+  </footer>
+  <script src="../../../assets/config.js"></script>
+  <script src="../../../assets/site.js"></script>
+  <script src="../../../assets/ny-open.js"></script>
+</body>
+</html>

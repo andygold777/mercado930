@@ -1,0 +1,63 @@
+name: Mercado 930 weekly hook optimizer
+
+on:
+  schedule:
+    # Sunday 11:11 AM AST (America/Puerto_Rico, UTC-4, no DST) = 15:11 UTC.
+    # Off-peak minute :11 avoids GitHub scheduler congestion at :00.
+    - cron: "11 15 * * 0"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Compute weights and print the summary without writing Telegram"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-hook-optimizer
+  cancel-in-progress: false
+
+jobs:
+  optimize:
+    runs-on: ubuntu-latest
+    env:
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      MERCADO930_BOT_TOKEN: ${{ secrets.MERCADO930_BOT_TOKEN }}
+      TIKTOK_DELIVERY_CHAT_ID: ${{ secrets.TIKTOK_DELIVERY_CHAT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore anti-repeat history (v9_history.json)
+        uses: actions/cache/restore@v4
+        with:
+          path: automation/state/v9_history.json
+          key: v10-shorts-history-optimizer-${{ github.run_id }}
+          restore-keys: |
+            v10-shorts-history-
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Weekly hook optimizer
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          python3 automation/hook_optimizer.py "${args[@]}"
+
+      - name: Save history with hook_weights
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run != true }}
+        uses: actions/cache/save@v4
+        with:
+          path: automation/state/v9_history.json
+          key: v10-shorts-history-optimizer-${{ github.run_id }}
