@@ -56,16 +56,21 @@ install -m 644 "$REPO_SRC/deploy/vultr/mercado930-premarket.service" "$UNIT_DIR/
 install -m 644 "$REPO_SRC/deploy/vultr/mercado930-premarket.timer" "$UNIT_DIR/mercado930-premarket.timer"
 install -m 644 "$REPO_SRC/deploy/vultr/mercado930-shorts.service" "$UNIT_DIR/mercado930-shorts.service"
 install -m 644 "$REPO_SRC/deploy/vultr/mercado930-shorts.timer" "$UNIT_DIR/mercado930-shorts.timer"
+install -m 644 "$REPO_SRC/deploy/vultr/mercado930-dispatch.service" "$UNIT_DIR/mercado930-dispatch.service"
+install -m 644 "$REPO_SRC/deploy/vultr/mercado930-dispatch.timer" "$UNIT_DIR/mercado930-dispatch.timer"
 
 chown -R "$SERVICE_USER:$SERVICE_USER" "$APP_DIR" "$DATA_DIR"
 
 systemctl daemon-reload
 systemctl enable mercado930-bot.service mercado930-tracker.service
-systemctl enable mercado930-premarket.timer mercado930-shorts.timer
+systemctl enable mercado930-premarket.timer mercado930-dispatch.timer
+# Local Shorts rendering stays available for larger hosts, but a 1 GB VPS
+# should keep mercado930-shorts.timer disabled and use the dispatch timer.
+systemctl disable mercado930-shorts.timer >/dev/null 2>&1 || true
 
 if grep -q '^MERCADO930_BOT_TOKEN=.\+' "$ENV_FILE"; then
   systemctl restart mercado930-bot.service mercado930-tracker.service
-  systemctl start mercado930-premarket.timer mercado930-shorts.timer
+  systemctl start mercado930-premarket.timer mercado930-dispatch.timer
   echo "Services restarted."
 else
   echo "Token missing in $ENV_FILE — units enabled, not started."

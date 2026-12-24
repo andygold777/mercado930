@@ -1,0 +1,16 @@
+[Unit]
+Description=Mercado 930 post-live GitHub workflow_dispatch trigger
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=mercado930
+Group=mercado930
+WorkingDirectory=/opt/mercado930
+EnvironmentFile=/etc/mercado930.env
+ExecStart=/opt/mercado930/.venv/bin/python /opt/mercado930/bot/live_dispatch_trigger.py
+Nice=15
+MemoryHigh=40M
+MemoryMax=64M
+TimeoutStartSec=45s
