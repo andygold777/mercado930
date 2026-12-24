@@ -1,0 +1,11 @@
+[Unit]
+Description=Mercado 930 weekly executive digest Sundays 11:15 AST
+
+[Timer]
+OnCalendar=Sun *-*-* 11:15:00 America/Puerto_Rico
+Persistent=true
+AccuracySec=1s
+Unit=mercado930-weekly-digest.service
+
+[Install]
+WantedBy=timers.target

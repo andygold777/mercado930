@@ -52,6 +52,7 @@ def click_db(tmp_path, monkeypatch):
     path = tmp_path / "clicks.sqlite"
     monkeypatch.setenv("CLICK_DB_PATH", str(path))
     monkeypatch.delenv("CLICK_TRACKER_PUBLIC_URL", raising=False)
+    monkeypatch.delenv("MERCADO930_TRACKER_URL", raising=False)
     monkeypatch.delenv("CLICK_STATS_TOKEN", raising=False)
     return path
 
@@ -272,9 +273,10 @@ class TestLotaje:
         assert "Solo educativo." in planned["text"]
         assert "en bio" not in planned["text"].lower()
         urls = [btn.get("url") for row in planned["reply_markup"]["inline_keyboard"] for btn in row if btn.get("url")]
-        assert any("calculadora" in url for url in urls)
-        assert any("whop.com" in url for url in urls)
-        assert any("crucialmarkets.com" in url for url in urls)
+        assert any("/go/calc_es" in url for url in urls)
+        assert any("/go/vg" in url for url in urls)
+        assert any("/go/cm" in url for url in urls)
+        assert all(url.startswith("https://207-246-95-46.sslip.io/") for url in urls)
 
     def test_interactive_flow_callbacks(self):
         start = funnel.route_update({"message": {"chat": {"id": 3}, "text": "/lotaje"}})
@@ -455,6 +457,7 @@ class TestDailyRecapSeo:
 class TestShortAmplifier:
     def test_telegram_payload_spanish_buttons(self, monkeypatch):
         monkeypatch.delenv("CLICK_TRACKER_PUBLIC_URL", raising=False)
+        monkeypatch.delenv("MERCADO930_TRACKER_URL", raising=False)
         payload = amp.telegram_payload("Cómo Filtrar Mejor Tus Entradas en SPX", "tD_6vPI1fDo", hook_id="spx_pairing")
         assert payload["chat_id"] == "@mercado930"
         assert "Solo educativo." in payload["text"]
@@ -465,7 +468,7 @@ class TestShortAmplifier:
         labels = [btn["text"] for row in payload["reply_markup"]["inline_keyboard"] for btn in row]
         assert labels == ["Calculadora 1%", "Vector Games", "Crucial Markets"]
         urls = [btn["url"] for row in payload["reply_markup"]["inline_keyboard"] for btn in row]
-        assert all("utm_" in url or "/go/" in url for url in urls)
+        assert all(url.startswith("https://207-246-95-46.sslip.io/go/") for url in urls)
 
     def test_tracked_links_when_public_url_set(self, monkeypatch):
         monkeypatch.setenv("CLICK_TRACKER_PUBLIC_URL", "https://clicks.example")
@@ -473,6 +476,14 @@ class TestShortAmplifier:
         urls = [btn["url"] for row in payload["reply_markup"]["inline_keyboard"] for btn in row]
         assert any(url.startswith("https://clicks.example/go/calc_es") for url in urls)
         assert any("/go/vg?" in url for url in urls)
+
+    def test_tracked_links_honor_mercado930_tracker_url(self, monkeypatch):
+        monkeypatch.setenv("MERCADO930_TRACKER_URL", "https://tracker.example")
+        monkeypatch.setenv("CLICK_TRACKER_PUBLIC_URL", "https://legacy.example")
+        payload = amp.telegram_payload("RECAP", "tD_6vPI1fDo", hook_id="spx_pairing")
+        urls = [btn["url"] for row in payload["reply_markup"]["inline_keyboard"] for btn in row]
+        assert any(url.startswith("https://tracker.example/go/calc_es") for url in urls)
+        assert all("legacy.example" not in url for url in urls)
 
     def test_x_draft_length_and_compliance(self, tmp_path):
         text = amp.build_x_post("Cómo Filtrar Mejor Tus Entradas en SPX", "tD_6vPI1fDo")
@@ -535,4 +546,12 @@ class TestPhase3Wiring:
         assert "/etc/mercado930.env" in install
         assert "daemon-reload" in install
         assert "Preserved existing" in install
+        digest_timer = (deploy / "mercado930-weekly-digest.timer").read_text(encoding="utf-8")
+        digest_unit = (deploy / "mercado930-weekly-digest.service").read_text(encoding="utf-8")
         assert "CLICK_TRACKER_PUBLIC_URL" in readme
+        assert "MERCADO930_TRACKER_URL" in readme
+        assert "https://207-246-95-46.sslip.io" in readme
+        assert "weekly_digest.py" in digest_unit
+        assert "OnCalendar=Sun *-*-* 11:15:00" in digest_timer
+        assert "Persistent=true" in digest_timer
+        assert "mercado930-weekly-digest.timer" in install

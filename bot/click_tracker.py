@@ -13,6 +13,8 @@ Env:
   CLICK_TRACKER_PORT   default 8787
   CLICK_DB_PATH        default bot/cache/clicks.sqlite
   CLICK_STATS_TOKEN    optional guard for GET /stats
+  MERCADO930_TRACKER_URL  public HTTPS base (default https://207-246-95-46.sslip.io)
+  CLICK_TRACKER_PUBLIC_URL  legacy alias for the same public base
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ HERE = Path(__file__).resolve().parent
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
 DEFAULT_DB = HERE / "cache" / "clicks.sqlite"
+DEFAULT_PUBLIC_TRACKER_URL = "https://207-246-95-46.sslip.io"
 
 WHOP_URL = "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera"
 CRUCIAL_URL = "https://dashboard.crucialmarkets.com/r/401491"
@@ -51,7 +54,12 @@ ALLOWED_SLUGS = frozenset(DESTINATIONS)
 
 
 def public_tracker_url() -> str:
-    return (os.environ.get("CLICK_TRACKER_PUBLIC_URL") or "").strip().rstrip("/")
+    """Public HTTPS tracker base. Env override wins; otherwise the sslip.io default."""
+    for key in ("MERCADO930_TRACKER_URL", "CLICK_TRACKER_PUBLIC_URL"):
+        value = (os.environ.get(key) or "").strip().rstrip("/")
+        if value:
+            return value
+    return DEFAULT_PUBLIC_TRACKER_URL
 
 
 def tracked_url(
@@ -61,12 +69,12 @@ def tracked_url(
     video_id: str = "",
     utm_medium: str = "",
 ) -> str:
-    """Public /go/<slug> URL when the tracker is exposed, else a UTM-tagged destination."""
+    """Public HTTPS /go/<slug> URL, or a UTM-tagged destination if tracking is disabled."""
     dest = resolve_destination(slug)
     if not dest:
         raise ValueError(f"slug is not whitelisted: {slug}")
     public = public_tracker_url()
-    if public:
+    if public and public.lower() not in {"0", "off", "direct", "none"}:
         query = {"src": src or ""}
         if hook_id:
             query["hook"] = hook_id
