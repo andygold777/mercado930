@@ -5125,9 +5125,19 @@ def parse_args(argv=None):
     )
     p.add_argument(
         "--engine",
-        default="v10",
-        choices=["v10", "legacy"],
-        help="v10 Studio (default) renders the real-class highlight Short and falls back to the v8 engine; legacy forces v8",
+        default="studio",
+        choices=["studio", "v10", "legacy"],
+        help="studio (default) renders the 30fps studio Short with Andres's real 5s clips; v10 renders the class-highlight Short; legacy forces v8",
+    )
+    p.add_argument(
+        "--clips-dir",
+        default="",
+        help="Optional directory containing Andres's 5s likeness clips (overrides MERCADO930_CLIPS_DIR)",
+    )
+    p.add_argument(
+        "--episode",
+        default="",
+        help="Optional studio episode override (1-4 or episode id)",
     )
     p.add_argument(
         "--v9-format",
@@ -5218,7 +5228,28 @@ def main(argv=None) -> int:
         log(f"daily video metadata unavailable: {e}")
 
     v10_result = None
-    if getattr(args, "engine", "v10") == "v10" and args.mode != "clip":
+    engine_choice = getattr(args, "engine", "studio")
+    if engine_choice == "studio" and args.mode != "clip":
+        try:
+            import studio_renderer
+
+            v10_result = studio_renderer.render_studio_short(
+                lang,
+                work,
+                out_mp4,
+                sources=sources,
+                video_meta=video_meta,
+                clips_dir=getattr(args, "clips_dir", "") or None,
+                episode_override=getattr(args, "episode", "") or None,
+                now=now,
+            )
+            meta.update(v10_result)
+            mode_used = "recap"
+            log(f"Studio render ok ({v10_result.get('format_used')}, clip {v10_result.get('andres_clip')}, topic {v10_result.get('topic')})")
+        except Exception as e:
+            v10_result = None
+            log(f"Studio renderer unavailable, falling back to v10 engine: {e}")
+    if v10_result is None and engine_choice in ("studio", "v10") and args.mode != "clip":
         try:
             import v9_renderer  # lazy: v9_renderer imports shorts_engine
 
