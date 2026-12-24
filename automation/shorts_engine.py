@@ -57,6 +57,7 @@ from brand import (  # noqa: E402
     SITE_EN,
     SITE_ES,
     TELEGRAM,
+    TELEGRAM_URL,
     WHOP,
     YOUTUBE,
 )
@@ -270,6 +271,15 @@ OUTRO_MAX_TEMPO = 1.0
 MUSIC_BELOW_VOICE_DB = 20.5
 YT_TOKEN_URL = "https://oauth2.googleapis.com/token"
 YT_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
+YT_COMMENT_URL = "https://www.googleapis.com/youtube/v3/commentThreads?part=snippet"
+CALC_ES_FIRST_COMMENT = (
+    "https://andygold777.github.io/mercado930/es/calculadora/"
+    "?utm_source=youtube&utm_medium=first_comment&utm_campaign=daily_short"
+)
+CALC_EN_FIRST_COMMENT = (
+    "https://andygold777.github.io/mercado930/calculator/"
+    "?utm_source=youtube&utm_medium=first_comment&utm_campaign=daily_short"
+)
 RSS_FEED = "https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
 OEMBED_URL = "https://www.youtube.com/oembed?url={url}&format=json"
 UA = "Mozilla/5.0 (compatible; mercado930-shorts/2.0)"
@@ -282,7 +292,7 @@ VOICE_EN_DEFAULT = "en-US-AndrewNeural"
 VOICE_EN_FALLBACKS = ("en-US-GuyNeural",)
 RATE_ES = "+12%"
 RATE_EN = "+8%"
-YTDLP_PLAYER_CLIENTS = "youtube:player_client=tv_embedded,android"
+YTDLP_PLAYER_CLIENTS = "youtube:player_client=android,ios,tv,tv_embedded"
 YELLOW_RGB = (255, 214, 0)
 GOLD_BAR = "0xFFC83D"
 THEMES = {
@@ -4626,6 +4636,102 @@ def upload_to_youtube(mp4: Path, lang: str, mode: str, video: dict | None = None
     return upload_youtube_short(mp4, lang, mode, video)
 
 
+def first_comment_text(lang: str) -> str:
+    """Top-level first comment posted immediately after a Short upload."""
+    if lang == "en":
+        text = (
+            "Do you wait for the 9:30 NY candle close before you size the next trade?\n\n"
+            f"Free 1% Risk Calculator:\n{CALC_EN_FIRST_COMMENT}\n\n"
+            f"Daily recap and live updates: {TELEGRAM_URL}\n\n"
+            "Educational only."
+        )
+        if re.search(r"\ben\s+bio\b", text, re.I):
+            raise ValueError("English first comment must say 'in the profile'")
+        return text
+    text = (
+        "¿Esperas el cierre de la vela de las 9:30 NY antes de calcular el tamaño?\n\n"
+        f"Calculadora gratis de riesgo al 1%:\n{CALC_ES_FIRST_COMMENT}\n\n"
+        f"Resumen diario y link del live en Telegram @mercado930:\n{TELEGRAM_URL}\n\n"
+        "Solo educativo."
+    )
+    prose = text.split("http")[0] + " Solo educativo."
+    if re.search(r"\ben\s+bio\b", text, re.I):
+        raise ValueError("Spanish first comment must use 'en el perfil'")
+    assert_no_english_leak(prose)
+    return text
+
+
+def post_youtube_first_comment(
+    video_id: str,
+    lang: str,
+    *,
+    dry_run: bool = False,
+    token: str | None = None,
+    opener=None,
+) -> dict | None:
+    """Post a top-level comment. Never raises: 401/403/disabled comments are warnings."""
+    if dry_run:
+        log("dry-run: skip YouTube first comment")
+        return None
+    video_id = (video_id or "").strip()
+    if not video_id:
+        log("YouTube first comment skipped: missing video id")
+        return None
+    try:
+        body_text = first_comment_text(lang)
+    except Exception as e:
+        log(f"YouTube first comment skipped: {e}")
+        return None
+    try:
+        access = token or refresh_youtube_token()
+    except Exception as e:
+        log(f"YouTube first comment skipped: token refresh failed ({e})")
+        return None
+    payload = {
+        "snippet": {
+            "videoId": video_id,
+            "topLevelComment": {"snippet": {"textOriginal": body_text}},
+        }
+    }
+    req = urllib.request.Request(
+        YT_COMMENT_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {access}",
+            "Content-Type": "application/json; charset=UTF-8",
+        },
+    )
+    open_fn = opener or urllib.request.urlopen
+    try:
+        with open_fn(req, timeout=30) as resp:
+            raw = resp.read().decode("utf-8")
+            data = json.loads(raw) if raw else {}
+        comment_id = (
+            ((data.get("snippet") or {}).get("topLevelComment") or {}).get("id")
+            or data.get("id")
+        )
+        log(f"YouTube first comment posted on {video_id}: {comment_id or 'ok'}")
+        return data
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8", "replace")[:300]
+        except Exception:
+            detail = str(e)
+        if e.code in (401, 403):
+            log(
+                "YouTube first comment skipped: OAuth token may lack youtube.force-ssl "
+                f"or comments are disabled ({e.code}). {detail}"
+            )
+            return None
+        log(f"YouTube first comment skipped: HTTP {e.code} {detail}")
+        return None
+    except Exception as e:
+        log(f"YouTube first comment skipped: {e}")
+        return None
+
+
 def telegram_ready() -> bool:
     return bool(os.environ.get("MERCADO930_BOT_TOKEN", "").strip() and os.environ.get("TIKTOK_DELIVERY_CHAT_ID", "").strip())
 
@@ -4877,24 +4983,20 @@ def fetch_video_details(video_id: str) -> dict:
 
 
 def video_captions_ready(video_id: str, details: dict | None = None) -> bool:
-    """Captions are ready when the same caption sources the renderer uses return cues."""
+    """Ready when captions, Whisper, or a cached transcript for this class return cues."""
     try:
-        import clip_sync
-        cues = clip_sync.fetch_transcript_api_cues(watch_url(video_id)) or []
-        if len(cues) >= 5:
-            return True
-    except Exception:
-        pass
-    if details is not None and details.get("has_caption_tracks") is False:
-        return False
-    try:
-        import clip_sync
+        import whisper_transcript as wt
         with tempfile.TemporaryDirectory(prefix="postlive_subs_") as tmp:
-            sub = clip_sync.fetch_subtitles(watch_url(video_id), Path(tmp), extra_args=ytdlp_common_args(Path(tmp)))
-            if sub and Path(sub).exists() and Path(sub).stat().st_size > 200:
+            cues, path = wt.load_class_cues(watch_url(video_id), Path(tmp))
+            if len(cues) >= 5:
+                log(f"post-live transcript ready via {path} for {video_id}")
                 return True
-    except Exception:
-        pass
+    except Exception as e:
+        log(f"post-live transcript check failed for {video_id}: {e}")
+    if details is not None and details.get("has_caption_tracks") is False:
+        # Captions blocked/missing: Whisper already ran above. Stay not-ready only
+        # when this class still has no usable transcript.
+        return False
     return False
 
 
@@ -5198,6 +5300,9 @@ def main(argv=None) -> int:
                 yt = upload_to_youtube(upload_mp4, lang, meta.get("mode") or "recap", video_for_copy)
             meta["youtube_id"] = yt.get("id")
             log(f"YouTube Short uploaded: {yt.get('id')}")
+            comment = post_youtube_first_comment(str(yt.get("id") or ""), lang, dry_run=False)
+            if comment:
+                meta["youtube_first_comment"] = True
         except Exception as e:
             log(f"YouTube upload failed: {e}")
             return 1

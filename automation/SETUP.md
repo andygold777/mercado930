@@ -42,7 +42,7 @@ La app necesita permiso de **lectura y escritura**. Si faltan estos secretos, el
 |---|---|
 | `YT_CLIENT_ID` | OAuth client ID de Google |
 | `YT_CLIENT_SECRET` | OAuth client secret |
-| `YT_REFRESH_TOKEN` | Refresh token con scope `youtube.upload` |
+| `YT_REFRESH_TOKEN` | Refresh token con scope `youtube.upload`. Para el primer comentario automático hace falta también `youtube.force-ssl`. Si falta ese permiso, el Short se publica igual y el comentario se omite con un aviso. |
 | `YT_COOKIES_TXT` | Cookies Netscape de YouTube (opcional). Ayuda a `yt-dlp` cuando YouTube pide login anti-bot. Si falta, el motor arma el Short con el RSS, el título y la miniatura reales del último video. |
 
 Si faltan, el Short igual se genera y queda en el artifact.

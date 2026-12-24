@@ -186,6 +186,20 @@ def test_english_page_disclaimer() -> None:
     assert RPG_WORDS.search(text) is None
 
 
+def test_telegram_bridge_card_on_calculator_pages() -> None:
+    es = _read(ES_PAGE)
+    en = _read(EN_PAGE)
+    assert 'class="tg-bridge"' in es
+    assert "Recibe gratis el resumen diario de las 9:30 NY y el link del live en Telegram" in es
+    assert "https://t.me/mercado930" in es
+    assert es.index('id="out-lots"') < es.index('class="tg-bridge"') < es.index('class="cta-grid"')
+    assert 'class="tg-bridge"' in en
+    assert "Get the free daily 9:30 NY recap and live updates on Telegram" in en
+    assert en.index('id="out-lots"') < en.index('class="tg-bridge"') < en.index('class="cta-grid"')
+    assert "Recibe gratis" not in en
+    assert "Get the free daily" not in es
+
+
 def test_legacy_calculator_urls_redirect() -> None:
     en = _read(SITE / "calculator.html")
     es = _read(SITE / "es" / "calculadora.html")
