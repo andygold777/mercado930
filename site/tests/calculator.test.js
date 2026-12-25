@@ -91,6 +91,15 @@ t("Buying power 5x keeps 1% risk on real equity", () => {
   assert.strictEqual(ctx.riskOnRealEquity, 10);
   assert.strictEqual(ctx.remainingEquityIfStopped, 990);
 });
+t("Risk bucket deep links stay URL-safe", () => {
+  assert.strictEqual(C.riskBucket(1), "1pct");
+  assert.strictEqual(C.riskBucket(0.5), "0_5pct");
+  assert.strictEqual(C.riskBucket(1.5), "1_5pct");
+  assert.strictEqual(C.riskBucket(2), "2pct");
+  assert.strictEqual(C.checklistDeepLink("es", 1), "https://t.me/mercado930_bot?start=calc_es_1pct");
+  assert.strictEqual(C.checklistDeepLink("en", 0.5), "https://t.me/mercado930_bot?start=calc_en_0_5pct");
+  assert.strictEqual(C.checklistDeepLink("es", 2), "https://t.me/mercado930_bot?start=calc_es_2pct");
+});
 t("Invalid inputs rejected", () => {
   assert.strictEqual(calc({ instrument: "NAS100", balance: 0, riskPct: 1, stop: 25 }).error, "balance");
   assert.strictEqual(calc({ instrument: "NAS100", balance: 500, riskPct: 0, stop: 25 }).error, "riskPct");

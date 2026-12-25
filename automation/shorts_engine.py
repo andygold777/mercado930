@@ -4349,8 +4349,41 @@ def _tag_own_links(text: str, *, source: str, medium: str, campaign: str, conten
     return text
 
 
-def _utm_content(lang: str, mode: str) -> str:
+def _utm_slug_safe(value: str) -> str:
+    txt = unicodedata.normalize("NFKD", str(value or ""))
+    txt = "".join(c for c in txt if not unicodedata.combining(c))
+    return re.sub(r"[^A-Za-z0-9_]+", "_", txt).strip("_")
+
+
+def viral_utm_content(format_name: str, clip_id: str, shirt_key: str) -> str:
+    """Deterministic URL-safe utm_content: format__clip__shirt."""
+    fmt = _utm_slug_safe(format_name) or "reaction"
+    clip = _utm_slug_safe(clip_id) or "clip"
+    shirt = _utm_slug_safe(shirt_key) or "shirt"
+    return f"{fmt}__{clip}__{shirt}"
+
+
+def _utm_content(lang: str, mode: str, content: str = "") -> str:
+    if content:
+        return _utm_slug_safe(content) or content
     return f"{'en' if lang == 'en' else 'es'}_{_utm_slug(mode) or 'recap'}"
+
+
+def tracked_short_url(slug: str, *, src: str, utm_content: str, video_id: str = "") -> str:
+    bot_dir = REPO / "bot"
+    if str(bot_dir) not in sys.path:
+        sys.path.insert(0, str(bot_dir))
+    import click_tracker as clicks  # local import keeps shorts_engine importable without the bot package on PYTHONPATH
+
+    return clicks.tracked_url(
+        slug,
+        src=src,
+        video_id=video_id,
+        utm_source="youtube_shorts",
+        utm_medium=src,
+        utm_campaign="daily_short",
+        utm_content=utm_content,
+    )
 
 
 # ------------------------------------------------------------------ captions + distribution
@@ -4371,6 +4404,7 @@ def pinned_comment(
     mode: str = "recap",
     topic: str = "spx_pairing",
     episode_number: int = 1,
+    utm_content: str = "",
 ) -> str:
     video = public_video_view(lang, video)
     url = (video.get("url") or YOUTUBE).strip()
@@ -4395,7 +4429,7 @@ def pinned_comment(
         source="youtube_shorts",
         medium="organic_short",
         campaign=utm_campaign_for(episode_number, topic),
-        content=_utm_content(lang, mode),
+        content=_utm_content(lang, mode, utm_content),
     )
 
 
@@ -4406,6 +4440,7 @@ def tiktok_caption(
     *,
     topic: str = "spx_pairing",
     episode_number: int = 1,
+    utm_content: str = "",
 ) -> str:
     video = public_video_view(lang, video)
     title = (video.get("display_title") or video.get("title") or "").strip()
@@ -4428,7 +4463,7 @@ def tiktok_caption(
             source="tiktok",
             medium="organic_short",
             campaign=utm_campaign_for(episode_number, topic),
-            content=_utm_content(lang, mode),
+            content=_utm_content(lang, mode, utm_content),
         )
     hook = f"Resumen de la clase en vivo: {title}" if title else "Guía de la apertura 9:30 con Coach Zuri."
     caption = (
@@ -4446,7 +4481,7 @@ def tiktok_caption(
         source="tiktok",
         medium="organic_short",
         campaign=utm_campaign_for(episode_number, topic),
-        content=_utm_content(lang, mode),
+        content=_utm_content(lang, mode, utm_content),
     )
 
 
@@ -4461,6 +4496,7 @@ def youtube_snippet(
     seed: str | None = None,
     ledger: dict | None = None,
     title_format_override: str | None = None,
+    utm_content: str = "",
 ) -> dict:
     import v9_highlights as _v9
 
@@ -4532,13 +4568,31 @@ def youtube_snippet(
         source="youtube_shorts",
         medium="organic_short",
         campaign=utm_campaign_for(episode_number, topic),
-        content=_utm_content(lang, mode),
+        content=_utm_content(lang, mode, utm_content),
     )
+    content_id = _utm_content(lang, mode, utm_content)
+    try:
+        tracked_vg = tracked_short_url("vg", src="organic_short", utm_content=content_id)
+        tracked_cm = tracked_short_url("cm", src="organic_short", utm_content=content_id)
+        if tracked_vg and tracked_vg not in desc:
+            desc = desc.rstrip() + f"\n\nTracked Vector Games:\n{tracked_vg}\nTracked Crucial Markets:\n{tracked_cm}"
+    except Exception:
+        pass
+    pinned = pinned_comment(
+        lang, video, mode=mode, topic=topic, episode_number=episode_number, utm_content=utm_content
+    )
+    try:
+        tracked_vg = tracked_short_url("vg", src="organic_short", utm_content=content_id)
+        tracked_cm = tracked_short_url("cm", src="organic_short", utm_content=content_id)
+        if tracked_vg not in pinned:
+            pinned = pinned.rstrip() + f"\n\nTracked Vector Games:\n{tracked_vg}\nTracked Crucial Markets:\n{tracked_cm}"
+    except Exception:
+        pass
     return {
         "title": title[:100],
         "title_format_id": title_format_id,
         "description": desc,
-        "pinned_comment": pinned_comment(lang, video, mode=mode, topic=topic, episode_number=episode_number),
+        "pinned_comment": pinned,
         "tags": ["Shorts", "Vector Games", "Mercado 930", "Coach Zuri", "NY Open"],
         "categoryId": "22",
     }
@@ -4629,12 +4683,29 @@ def upload_to_youtube(mp4: Path, lang: str, mode: str, video: dict | None = None
     return upload_youtube_short(mp4, lang, mode, video)
 
 
-def first_comment_text(lang: str) -> str:
+def first_comment_text(lang: str, utm_content: str = "") -> str:
     """Top-level first comment posted immediately after a Short upload."""
+    calc_en = CALC_EN_FIRST_COMMENT
+    calc_es = CALC_ES_FIRST_COMMENT
+    if utm_content:
+        safe = _utm_slug_safe(utm_content) or utm_content
+        calc_en = f"{CALC_EN_FIRST_COMMENT}&utm_content={safe}"
+        calc_es = f"{CALC_ES_FIRST_COMMENT}&utm_content={safe}"
+        try:
+            tracked_vg = tracked_short_url("vg", src="first_comment", utm_content=safe)
+            tracked_cm = tracked_short_url("cm", src="first_comment", utm_content=safe)
+        except Exception:
+            tracked_vg = WHOP
+            tracked_cm = CRUCIAL
+    else:
+        tracked_vg = WHOP
+        tracked_cm = CRUCIAL
     if lang == "en":
         text = (
             "Do you wait for the 9:30 NY candle close before you size the next trade?\n\n"
-            f"Free 1% Risk Calculator:\n{CALC_EN_FIRST_COMMENT}\n\n"
+            f"Free 1% Risk Calculator:\n{calc_en}\n\n"
+            f"Vector Games:\n{tracked_vg}\n"
+            f"Crucial Markets:\n{tracked_cm}\n\n"
             f"Daily recap and live updates: {TELEGRAM_URL}\n\n"
             "Educational only."
         )
@@ -4643,7 +4714,9 @@ def first_comment_text(lang: str) -> str:
         return text
     text = (
         "¿Esperas el cierre de la vela de las 9:30 NY antes de calcular el tamaño?\n\n"
-        f"Calculadora gratis de riesgo al 1%:\n{CALC_ES_FIRST_COMMENT}\n\n"
+        f"Calculadora gratis de riesgo al 1%:\n{calc_es}\n\n"
+        f"Vector Games:\n{tracked_vg}\n"
+        f"Crucial Markets:\n{tracked_cm}\n\n"
         f"Resumen diario y link del live en Telegram @mercado930:\n{TELEGRAM_URL}\n\n"
         "Solo educativo."
     )
@@ -4661,6 +4734,7 @@ def post_youtube_first_comment(
     dry_run: bool = False,
     token: str | None = None,
     opener=None,
+    utm_content: str = "",
 ) -> dict | None:
     """Post a top-level comment. Never raises: 401/403/disabled comments are warnings."""
     if dry_run:
@@ -4671,7 +4745,7 @@ def post_youtube_first_comment(
         log("YouTube first comment skipped: missing video id")
         return None
     try:
-        body_text = first_comment_text(lang)
+        body_text = first_comment_text(lang, utm_content=utm_content)
     except Exception as e:
         log(f"YouTube first comment skipped: {e}")
         return None
@@ -4847,23 +4921,61 @@ def _read_ledger_raw(path: Path | None = None) -> dict:
         return {}
 
 
-def posted_short_today(lang: str, now: dt.datetime, ledger_path: Path | None = None) -> bool:
+def _posted_key(lang: str, slot: str = "") -> str:
+    base = "en" if lang == "en" else "es"
+    slot_key = (slot or "").strip()
+    return f"{base}:{slot_key}" if slot_key else base
+
+
+def posted_short_today(lang: str, now: dt.datetime, ledger_path: Path | None = None, slot: str = "") -> bool:
     data = _read_ledger_raw(ledger_path)
     posted = data.get(POST_LIVE_STATE_KEY) or {}
-    entry = posted.get("en" if lang == "en" else "es") if isinstance(posted, dict) else None
-    return bool(entry) and str(entry) == ast_date_str(now)
+    if not isinstance(posted, dict):
+        return False
+    today = ast_date_str(now)
+    if slot:
+        entry = posted.get(_posted_key(lang, slot))
+        return bool(entry) and str(entry) == today
+    entry = posted.get("en" if lang == "en" else "es")
+    return bool(entry) and str(entry) == today
 
 
-def record_posted_short(lang: str, now: dt.datetime, ledger_path: Path | None = None) -> None:
+def record_posted_short(lang: str, now: dt.datetime, ledger_path: Path | None = None, slot: str = "") -> None:
     """Persist today's AST post date for lang inside the cached anti-repeat ledger."""
     import v9_highlights as v9
     target = Path(ledger_path or v9.DEFAULT_LEDGER_PATH)
     ledger = v9.load_ledger(target)
     raw = _read_ledger_raw(target)
     posted = dict(raw.get(POST_LIVE_STATE_KEY) or {})
-    posted["en" if lang == "en" else "es"] = ast_date_str(now)
+    today = ast_date_str(now)
+    if slot:
+        posted[_posted_key(lang, slot)] = today
+    else:
+        posted["en" if lang == "en" else "es"] = today
     ledger[POST_LIVE_STATE_KEY] = posted
     v9.save_ledger(ledger, target)
+
+
+def slot_window_ok(slot: str, now: dt.datetime) -> bool:
+    local = _to_ast(now)
+    minutes = local.hour * 60 + local.minute
+    windows = {
+        "morning_open": (8 * 60 + 15, 10 * 60 + 30),
+        "midday_recap": (11 * 60 + 30, 15 * 60 + 30),
+        "evening_zuri": (17 * 60 + 15, 21 * 60),
+    }
+    start, end = windows.get(slot, (0, 23 * 60 + 59))
+    return start <= minutes <= end
+
+
+def load_priority_weights(ledger_path: Path | None = None) -> dict[str, dict]:
+    data = _read_ledger_raw(ledger_path)
+    return {
+        "format_weights": dict(data.get("format_weights") or {}),
+        "clip_weights": dict(data.get("clip_weights") or {}),
+        "shirt_weights": dict(data.get("shirt_weights") or {}),
+        "hook_weights": dict(data.get("hook_weights") or {}),
+    }
 
 
 def _entry_session_datetime_ast(entry: dict) -> dt.datetime | None:
@@ -5157,6 +5269,12 @@ def parse_args(argv=None):
         choices=["", "studio", "office", "levels", "arrows"],
         help="Optional Spanish hook override; arrows pairs the Vector Games colors hook with the Night Office risk cut and tools outro",
     )
+    p.add_argument(
+        "--slot",
+        default="",
+        choices=["", "morning_open", "midday_recap", "evening_zuri"],
+        help="Peak-window slot: morning_open, midday_recap, or evening_zuri",
+    )
     return p.parse_args(argv)
 
 
@@ -5169,12 +5287,25 @@ def main(argv=None) -> int:
         now = dt.datetime.now(ET_TZ)
 
     post_live_decision: dict | None = None
-    if args.scheduled and args.lang == "es":
+    slot = (getattr(args, "slot", "") or "").strip()
+    if args.scheduled and slot and slot != "midday_recap":
+        if not slot_window_ok(slot, now):
+            log(f"scheduled skip: outside {slot} window {now.astimezone(AST_TZ):%Y-%m-%d %H:%M} AST")
+            return 0
+        if posted_short_today(args.lang or "es", now, slot=slot):
+            log(f"scheduled skip: {slot} already posted for {ast_date_str(now)}")
+            return 0
+        post_live_decision = {"action": "post_slot", "reason": f"{slot} peak window"}
+    elif args.scheduled and args.lang == "es":
         # Post-live trigger (Spanish daily Short): poll ticks 9:41 AM-2:41 PM AST.
-        if not post_live_window_ok(now):
+        if slot == "midday_recap":
+            if not slot_window_ok(slot, now):
+                log(f"scheduled skip: outside {slot} window {now.astimezone(AST_TZ):%Y-%m-%d %H:%M} AST")
+                return 0
+        elif not post_live_window_ok(now):
             log(f"scheduled skip: outside post-live window {now.astimezone(AST_TZ):%Y-%m-%d %H:%M} AST")
             return 0
-        already = posted_short_today("es", now)
+        already = posted_short_today("es", now, slot=slot)
         todays_stream = None
         if not already:
             local = now.astimezone(AST_TZ)
@@ -5239,12 +5370,17 @@ def main(argv=None) -> int:
         try:
             import viral_clipping
 
+            weights = load_priority_weights()
             v10_result = viral_clipping.render_viral_short(
                 lang,
                 work,
                 out_mp4,
                 format_override=getattr(args, "format", "auto") or "auto",
                 now=now,
+                slot=slot or None,
+                format_weights=weights.get("format_weights") or None,
+                clip_weights=weights.get("clip_weights") or None,
+                shirt_weights=weights.get("shirt_weights") or None,
             )
             meta.update(v10_result)
             mode_used = "recap"
@@ -5321,8 +5457,16 @@ def main(argv=None) -> int:
         snippet = dict(meta["youtube_snippet"])
         caption = str(meta.get("tiktok_caption") or tiktok_caption(lang, "recap", video_for_copy))
     else:
-        caption = tiktok_caption(lang, meta.get("mode") or mode_used, video_for_copy)
-        snippet = youtube_snippet(lang, meta.get("mode") or mode_used, video_for_copy)
+        utm_content = ""
+        if meta.get("format_used"):
+            utm_content = viral_utm_content(
+                str(meta.get("format_used") or ""),
+                str(meta.get("utm_clip_id") or meta.get("zuri_clip_id") or meta.get("breakdown_script_id") or "clip"),
+                str(meta.get("utm_shirt_key") or meta.get("andres_shirt") or "shirt"),
+            )
+            meta["utm_content"] = utm_content
+        caption = tiktok_caption(lang, meta.get("mode") or mode_used, video_for_copy, utm_content=utm_content)
+        snippet = youtube_snippet(lang, meta.get("mode") or mode_used, video_for_copy, utm_content=utm_content)
     meta["youtube_title"] = snippet["title"]
     meta["youtube_description"] = snippet["description"]
     meta["youtube_snippet"] = snippet
@@ -5350,7 +5494,12 @@ def main(argv=None) -> int:
                 yt = upload_to_youtube(upload_mp4, lang, meta.get("mode") or "recap", video_for_copy)
             meta["youtube_id"] = yt.get("id")
             log(f"YouTube Short uploaded: {yt.get('id')}")
-            comment = post_youtube_first_comment(str(yt.get("id") or ""), lang, dry_run=False)
+            comment = post_youtube_first_comment(
+                str(yt.get("id") or ""),
+                lang,
+                dry_run=False,
+                utm_content=str(meta.get("utm_content") or ""),
+            )
             if comment:
                 meta["youtube_first_comment"] = True
             try:
@@ -5406,7 +5555,7 @@ def main(argv=None) -> int:
     if lang == "es" and (yt_secrets_present() or telegram_ready()):
         # Record the AST post date so later post-live cron ticks today are no-ops.
         try:
-            record_posted_short("es", now)
+            record_posted_short("es", now, slot=slot)
         except Exception as e:
             log(f"could not record posted state: {e}")
     print(caption)

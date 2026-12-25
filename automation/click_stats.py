@@ -58,9 +58,18 @@ def load_recent_clicks(
     conn.row_factory = sqlite3.Row
     try:
         try:
-            rows = conn.execute(
-                "SELECT id, ts, slug, src, hook_id, video_id FROM clicks ORDER BY id ASC"
-            ).fetchall()
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT id, ts, slug, src, hook_id, video_id,
+                           utm_source, utm_medium, utm_campaign, utm_content
+                    FROM clicks ORDER BY id ASC
+                    """
+                ).fetchall()
+            except sqlite3.Error:
+                rows = conn.execute(
+                    "SELECT id, ts, slug, src, hook_id, video_id FROM clicks ORDER BY id ASC"
+                ).fetchall()
         except sqlite3.Error:
             return []
     finally:
@@ -97,15 +106,20 @@ def summarize_clicks(
         "by_slug": {},
         "by_src": {},
         "by_hook_id": {},
+        "by_utm_content": {},
         "top_hook_id": "",
+        "top_utm_content": "",
         "db_path": str(path) if path else "",
     }
     if path is None or not path.exists():
         return empty
     rows = load_recent_clicks(path, days=days, now=now)
     by_hook = _count(rows, "hook_id")
+    by_utm = _count(rows, "utm_content")
     ranked_hooks = [(hook, n) for hook, n in by_hook.items() if hook != "(none)"]
+    ranked_utm = [(key, n) for key, n in by_utm.items() if key != "(none)"]
     top_hook = ranked_hooks[0][0] if ranked_hooks else ""
+    top_utm = ranked_utm[0][0] if ranked_utm else ""
     return {
         "ok": True,
         "available": True,
@@ -114,7 +128,9 @@ def summarize_clicks(
         "by_slug": _count(rows, "slug"),
         "by_src": _count(rows, "src"),
         "by_hook_id": by_hook,
+        "by_utm_content": by_utm,
         "top_hook_id": top_hook,
+        "top_utm_content": top_utm,
         "db_path": str(path),
     }
 

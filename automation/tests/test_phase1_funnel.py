@@ -266,7 +266,7 @@ class FirstCommentTests(unittest.TestCase):
         src = (ROOT / "shorts_engine.py").read_text(encoding="utf-8")
         self.assertIn("post_youtube_first_comment", src)
         upload_at = src.index('log(f"YouTube Short uploaded:')
-        comment_at = src.index("post_youtube_first_comment(str(yt.get")
+        comment_at = src.index("comment = post_youtube_first_comment(")
         self.assertGreater(comment_at, upload_at)
 
 

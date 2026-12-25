@@ -50,6 +50,13 @@ ATOM_NS = {
 
 # Exact workflow_dispatch inputs for the Spanish daily Short.
 # GitHub's REST API requires every input value to be a string.
+SLOTS = ("morning_open", "midday_recap", "evening_zuri")
+SLOT_MINUTES = {
+    "morning_open": 8 * 60 + 45,
+    "midday_recap": 12 * 60,
+    "evening_zuri": 18 * 60,
+}
+
 DISPATCH_PAYLOAD = {
     "ref": "main",
     "inputs": {
@@ -58,6 +65,7 @@ DISPATCH_PAYLOAD = {
         "lang": "es",
         "dry_run": "false",
         "scheduled_mode": "true",
+        "slot": "midday_recap",
     },
 }
 
@@ -212,19 +220,42 @@ def save_state(path: Path, data: dict) -> None:
     tmp.replace(path)
 
 
-def already_dispatched(state: dict, date_str: str, video_id: str) -> bool:
+def slot_for_time(now: dt.datetime, override: str = "") -> str:
+    key = (override or "").strip()
+    if key in SLOTS:
+        return key
+    local = ast_now(now)
+    minutes = local.hour * 60 + local.minute
+    if minutes < 10 * 60 + 30:
+        return "morning_open"
+    if minutes < 16 * 60:
+        return "midday_recap"
+    return "evening_zuri"
+
+
+def already_dispatched(state: dict, date_str: str, video_id: str, slot: str = "") -> bool:
     day = (state.get("dates") or {}).get(date_str) or {}
+    slots = day.get("slots") or {}
+    if slot:
+        return bool(slots.get(slot))
     video_ids = day.get("video_ids") or []
     if video_id and video_id in video_ids:
         return True
     if video_id == FALLBACK_VIDEO_ID and day.get("fallback"):
         return True
-    if day.get("dispatched"):
+    if day.get("dispatched") and not slots:
         return True
     return False
 
 
-def record_dispatch(state: dict, date_str: str, video_id: str, kind: str, when: dt.datetime) -> dict:
+def record_dispatch(
+    state: dict,
+    date_str: str,
+    video_id: str,
+    kind: str,
+    when: dt.datetime,
+    slot: str = "",
+) -> dict:
     dates = dict(state.get("dates") or {})
     day = dict(dates.get(date_str) or {})
     video_ids = list(day.get("video_ids") or [])
@@ -234,6 +265,10 @@ def record_dispatch(state: dict, date_str: str, video_id: str, kind: str, when: 
     day["dispatched"] = True
     day["kind"] = kind
     day["at"] = when.isoformat()
+    if slot:
+        slots = dict(day.get("slots") or {})
+        slots[slot] = {"at": when.isoformat(), "video_id": video_id, "kind": kind}
+        day["slots"] = slots
     if kind == "fallback" or video_id == FALLBACK_VIDEO_ID:
         day["fallback"] = True
     dates[date_str] = day
@@ -396,6 +431,12 @@ def parse_args(argv=None):
     )
     parser.add_argument("--now", default="", help="Override current time (ISO-8601) for tests")
     parser.add_argument("--state-path", default="", help="Override DISPATCH_STATE_PATH")
+    parser.add_argument(
+        "--slot",
+        default="",
+        choices=["", "morning_open", "midday_recap", "evening_zuri"],
+        help="Peak window slot passed to shorts-autopost.yml",
+    )
     return parser.parse_args(argv)
 
 
@@ -408,9 +449,10 @@ def run(argv=None, *, getter=None, poster=None) -> int:
     channel_id, handle = load_channel()
     log(f"tick {now:%Y-%m-%d %H:%M} AST channel {handle} {channel_id}")
 
+    slot = slot_for_time(now, getattr(args, "slot", "") or "")
     state = load_state(path)
-    if not args.force and already_dispatched(state, date_str, ""):
-        log(f"skip: already dispatched for {date_str}")
+    if not args.force and already_dispatched(state, date_str, "", slot=slot):
+        log(f"skip: already dispatched {slot} for {date_str}")
         return 0
 
     try:
@@ -429,26 +471,38 @@ def run(argv=None, *, getter=None, poster=None) -> int:
     if not today_entries or any(statuses.get(e["video_id"]) in ("live", "upcoming", "unknown") for e in today_entries):
         live_id = channel_active_live_today(channel_id, now.date(), getter=getter)
 
-    decision = decide_action(
-        now,
-        today_entries=today_entries,
-        statuses=statuses,
-        channel_live_id=live_id,
-        allow_fallback=args.allow_fallback,
-        force=args.force,
-    )
-    log(f"decision {decision['action']}: {decision['reason']}")
+    # Peak-window cadence: morning and evening always dispatch. Midday still waits
+    # for today's live unless --force or the 13:30 fallback window has passed.
+    if slot == "midday_recap" and not args.force:
+        decision = decide_action(
+            now,
+            today_entries=today_entries,
+            statuses=statuses,
+            channel_live_id=live_id,
+            allow_fallback=args.allow_fallback,
+            force=args.force,
+        )
+    else:
+        video_guess = today_entries[0]["video_id"] if today_entries else FALLBACK_VIDEO_ID
+        decision = {
+            "action": "dispatch",
+            "kind": slot,
+            "video_id": video_guess,
+            "reason": f"{slot} peak window",
+        }
+    log(f"decision {decision['action']}: {decision['reason']} slot={slot}")
 
     if decision["action"] != "dispatch":
         return 0
 
     video_id = str(decision.get("video_id") or FALLBACK_VIDEO_ID)
-    if not args.force and already_dispatched(state, date_str, video_id):
-        log(f"skip: already dispatched {date_str} {video_id}")
+    if not args.force and already_dispatched(state, date_str, video_id, slot=slot):
+        log(f"skip: already dispatched {date_str} {slot} {video_id}")
         return 0
 
     payload = dict(DISPATCH_PAYLOAD)
     payload["inputs"] = dict(DISPATCH_PAYLOAD["inputs"])
+    payload["inputs"]["slot"] = slot
     log(f"payload {json.dumps(payload, separators=(',', ':'))}")
 
     if args.dry_run:
@@ -469,7 +523,7 @@ def run(argv=None, *, getter=None, poster=None) -> int:
         log(f"dispatch unexpected HTTP {status}")
         return 1
 
-    record_dispatch(state, date_str, video_id, str(decision.get("kind") or "live"), now)
+    record_dispatch(state, date_str, video_id, str(decision.get("kind") or "live"), now, slot=slot)
     try:
         save_state(path, state)
     except Exception as exc:

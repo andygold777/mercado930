@@ -29,6 +29,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import click_tracker as clicks  # noqa: E402
+import checklist_funnel as checklist  # noqa: E402
 
 TOKEN_ENV = "MERCADO930_BOT_TOKEN"
 API_ROOT = "https://api.telegram.org"
@@ -489,6 +490,9 @@ def route_update(update: dict[str, Any]) -> dict[str, Any] | None:
     if chat_id is None:
         return None
     text = message.get("text")
+    checklist_payload = checklist.route_checklist_update(update)
+    if checklist_payload:
+        return checklist_payload
     if extract_start_command(text):
         payload = build_step("step_1")
         payload["chat_id"] = chat_id
@@ -593,7 +597,15 @@ def get_updates(offset: int | None, token: str, timeout: int = 25) -> list[dict[
 
 def poll_forever(token: str, once: bool = False) -> int:
     offset = None
+    last_drip = 0.0
     while True:
+        now_mono = time.monotonic()
+        if now_mono - last_drip >= checklist.DRIP_INTERVAL_S or last_drip == 0.0:
+            try:
+                checklist.run_drip(sender=lambda chat_id, payload: send_payload(chat_id, payload, token=token))
+            except Exception as exc:
+                print(f"drip error: {exc}", file=sys.stderr)
+            last_drip = now_mono
         try:
             updates = get_updates(offset, token, timeout=1 if once else 25)
         except Exception as exc:

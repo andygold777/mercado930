@@ -34,6 +34,9 @@ MANIFEST_PATH = HERE / "zuri_clip_pool.json"
 
 W, H, FPS = 1080, 1920, 30
 FORMATS: tuple[str, ...] = ("reaction", "pure_zuri", "candle_breakdown")
+SLOTS: tuple[str, ...] = ("morning_open", "midday_recap", "evening_zuri")
+DEFAULT_SLOT = "midday_recap"
+EXPLORE_EVERY_N_DAYS = 5
 # Bias rotation toward Andres's favorite Format A (reaction) while rotating all 3 cleanly with zero consecutive repeats
 FORMAT_ROTATION: tuple[str, ...] = ("reaction", "pure_zuri", "reaction", "candle_breakdown")
 SHIRT_ORDER: tuple[str, ...] = ("charcoal", "olive", "cream", "navy", "burgundy", "heather", "slate")
@@ -568,15 +571,88 @@ def load_zuri_manifest(path: Path | None = None) -> dict[str, Any]:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def normalize_slot(slot: str | None) -> str:
+    key = (slot or "").strip().lower()
+    if key in SLOTS:
+        return key
+    return DEFAULT_SLOT
+
+
+def _as_date(when: dt.datetime | dt.date | None) -> dt.date:
+    if isinstance(when, dt.datetime):
+        return when.date()
+    return when or dt.date.today()
+
+
+def _weight_of(weights: dict[str, Any] | None, key: str) -> float:
+    if not isinstance(weights, dict):
+        return 0.0
+    try:
+        return float(weights.get(key) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _rank_unique(items: list[str] | tuple[str, ...], weights: dict[str, Any] | None, seed: int) -> list[str]:
+    pool = list(items)
+    if not pool:
+        return []
+    exploring = (seed % EXPLORE_EVERY_N_DAYS) == 0 or not weights
+    if exploring:
+        start = seed % len(pool)
+        return pool[start:] + pool[:start]
+    ranked = sorted(pool, key=lambda item: (-_weight_of(weights, item), (seed + pool.index(item)) % max(1, len(pool)), item))
+    return ranked
+
+
+def select_slot_package(
+    lang: str,
+    when: dt.datetime | dt.date | None = None,
+    slot: str = DEFAULT_SLOT,
+    *,
+    format_weights: dict[str, Any] | None = None,
+    clip_weights: dict[str, Any] | None = None,
+    shirt_weights: dict[str, Any] | None = None,
+    manifest: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Deterministic same-day package: 3 slots never share format, shirt, or Zuri clip."""
+    d = _as_date(when)
+    slot_key = normalize_slot(slot)
+    slot_idx = SLOTS.index(slot_key)
+    lang_off = 0 if lang == "es" else 1
+    seed = d.toordinal() + lang_off
+    formats = _rank_unique(FORMATS, format_weights, seed)
+    shirts = _rank_unique(SHIRT_ORDER, shirt_weights, seed + 3)
+    data = manifest or load_zuri_manifest()
+    clip_ids = [str(c.get("id") or "") for c in (data.get("clips") or []) if c.get("id")]
+    clips = _rank_unique(clip_ids, clip_weights, seed + 7)
+    # Guarantee uniqueness across the 3 daily slots even if ranking ties.
+    fmt = formats[slot_idx % len(formats)]
+    shirt = shirts[slot_idx % len(shirts)]
+    clip_id = clips[slot_idx % len(clips)] if clips else ""
+    return {
+        "slot": slot_key,
+        "format": fmt,
+        "shirt": shirt,
+        "clip_id": clip_id,
+        "date": d.isoformat(),
+        "lang": "en" if lang == "en" else "es",
+    }
+
+
 def select_format_for_date(
     lang: str,
     when: dt.datetime | dt.date | None = None,
     format_override: str = "auto",
+    slot: str | None = None,
+    format_weights: dict[str, Any] | None = None,
 ) -> str:
     if format_override and format_override != "auto":
         if format_override not in FORMATS:
             raise ValueError(f"Unknown format {format_override!r}; expected one of {FORMATS}")
         return format_override
+    if slot:
+        return select_slot_package(lang, when, slot, format_weights=format_weights)["format"]
     d = when.date() if isinstance(when, dt.datetime) else (when or dt.date.today())
     offset = 0 if lang == "es" else 1
     return FORMAT_ROTATION[(d.toordinal() + offset) % len(FORMAT_ROTATION)]
@@ -587,6 +663,8 @@ def select_zuri_clip_for_date(
     when: dt.datetime | dt.date | None = None,
     manifest: dict[str, Any] | None = None,
     clip_id: str | None = None,
+    slot: str | None = None,
+    clip_weights: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     data = manifest or load_zuri_manifest()
     clips = data["clips"]
@@ -595,6 +673,11 @@ def select_zuri_clip_for_date(
             if c["id"] == clip_id:
                 return c
         raise ValueError(f"Unknown Zuri clip_id: {clip_id!r}")
+    if slot:
+        chosen = select_slot_package(lang, when, slot, clip_weights=clip_weights, manifest=data)["clip_id"]
+        for c in clips:
+            if c["id"] == chosen:
+                return c
     d = when.date() if isinstance(when, dt.datetime) else (when or dt.date.today())
     offset = 0 if lang == "es" else 2
     return clips[(d.toordinal() + offset) % len(clips)]
@@ -613,6 +696,8 @@ def select_andres_hook(
     lang: str,
     when: dt.datetime | dt.date | None = None,
     shirt_override: str | None = None,
+    slot: str | None = None,
+    shirt_weights: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     pool = ANDRES_HOOKS["es" if lang == "es" else "en"]
     if shirt_override:
@@ -620,6 +705,11 @@ def select_andres_hook(
             if item["shirt"] == shirt_override:
                 return item
         raise ValueError(f"Unknown shirt_override {shirt_override!r}; expected one of {SHIRT_ORDER}")
+    if slot:
+        shirt_override = select_slot_package(lang, when, slot, shirt_weights=shirt_weights)["shirt"]
+        for item in pool:
+            if item["shirt"] == shirt_override:
+                return item
     d = when.date() if isinstance(when, dt.datetime) else (when or dt.date.today())
     # ES and EN use opposite offsets (0 vs 3) across all 7 shirts so they NEVER wear the same shirt on the same day,
     # and a full 7-day week cycles charcoal -> olive -> cream -> navy -> burgundy -> heather -> slate with zero repeats.
@@ -1231,12 +1321,31 @@ def render_viral_short(
     shirt_override: str | None = None,
     now: dt.datetime | None = None,
     manifest_path: Path | None = None,
+    slot: str | None = None,
+    format_weights: dict[str, Any] | None = None,
+    clip_weights: dict[str, Any] | None = None,
+    shirt_weights: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Render one viral Short in Format A (reaction), Format B (pure_zuri), or Format C (candle_breakdown)."""
     lang = "es" if lang == "es" else "en"
     when = now or dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))
     work.mkdir(parents=True, exist_ok=True)
 
+    package = None
+    if slot:
+        package = select_slot_package(
+            lang,
+            when,
+            slot,
+            format_weights=format_weights,
+            clip_weights=clip_weights,
+            shirt_weights=shirt_weights,
+            manifest=load_zuri_manifest(manifest_path),
+        )
+        if not format_override or format_override == "auto":
+            format_override = package["format"]
+        clip_id = clip_id or package["clip_id"]
+        shirt_override = shirt_override or package["shirt"]
     fmt = select_format_for_date(lang, when, format_override=format_override)
     manifest = load_zuri_manifest(manifest_path)
     zuri_src = Path(manifest["source_audio_video"])
@@ -1337,6 +1446,9 @@ def render_viral_short(
             "zuri_clip_id": zuri_clip["id"],
             "andres_hook_id": hook["id"],
             "andres_shirt": hook["shirt"],
+            "slot": (package or {}).get("slot") or "",
+            "utm_clip_id": zuri_clip["id"],
+            "utm_shirt_key": hook["shirt"],
             "broll_cues_used": [c[2] for c in broll_cues],
             "headline": headline,
             "topic": zuri_clip["topic"],
@@ -1407,6 +1519,10 @@ def render_viral_short(
             "date": when.strftime("%Y-%m-%d"),
             "zuri_clip_id": zuri_clip["id"],
             "andres_hook_id": None,
+            "andres_shirt": (package or {}).get("shirt") or select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)["shirt"],
+            "slot": (package or {}).get("slot") or "",
+            "utm_clip_id": zuri_clip["id"],
+            "utm_shirt_key": (package or {}).get("shirt") or shirt_override or "",
             "headline": headline,
             "topic": zuri_clip["topic"],
             "duration_s": round(ffprobe_duration(out_mp4), 2),
@@ -1472,8 +1588,12 @@ def render_viral_short(
         "format_used": fmt,
         "lang": lang,
         "date": when.strftime("%Y-%m-%d"),
-        "zuri_clip_id": None,
+        "zuri_clip_id": (package or {}).get("clip_id") or None,
         "andres_hook_id": None,
+        "andres_shirt": (package or {}).get("shirt") or select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)["shirt"],
+        "slot": (package or {}).get("slot") or "",
+        "utm_clip_id": (package or {}).get("clip_id") or script["id"],
+        "utm_shirt_key": (package or {}).get("shirt") or shirt_override or "",
         "breakdown_script_id": script["id"],
         "headline": headline,
         "topic": script["topic"],

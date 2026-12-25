@@ -321,8 +321,9 @@ def test_payload_matches_workflow_dispatch_inputs():
     assert inputs["scheduled_mode"] == "true"
     assert inputs["dry_run"] == "false"
     assert inputs["video_url"] == ""
-    for key in ("mode", "video_url", "lang", "dry_run", "scheduled_mode"):
+    for key in ("mode", "video_url", "lang", "dry_run", "scheduled_mode", "slot"):
         assert f"{key}:" in WORKFLOW
+    assert inputs["slot"] == "midday_recap"
     assert "workflow_dispatch:" in WORKFLOW
     assert ldt.GITHUB_DISPATCH_URL.endswith("/actions/workflows/shorts-autopost.yml/dispatches")
     assert "andygold777/mercado930" in ldt.GITHUB_DISPATCH_URL
@@ -389,9 +390,9 @@ def test_vultr_dispatch_units_and_readme():
     assert "TimeoutStartSec=45s" in service
     assert "/opt/mercado930/.venv/bin/python /opt/mercado930/bot/live_dispatch_trigger.py" in service
     assert "America/Puerto_Rico" in timer
-    assert "Mon..Fri" in timer
-    assert "09:35" in timer
-    assert "14:00,05,10,15,20,25,30,35" in timer
+    assert "08:45:00" in timer
+    assert "12:00:00" in timer
+    assert "18:00:00" in timer
     assert "mercado930-dispatch.timer" in readme
     assert "GITHUB_DISPATCH_TOKEN" in readme
     assert "mercado930-shorts.timer" in readme

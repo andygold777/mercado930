@@ -39,6 +39,11 @@ on:
         description: "Use the post-live --scheduled 1/day guard (exact-minute external cron)"
         type: boolean
         default: false
+      slot:
+        description: "Peak window slot for 3x daily cadence"
+        type: choice
+        options: [morning_open, midday_recap, evening_zuri]
+        default: midday_recap
 
 permissions:
   contents: write
@@ -124,6 +129,7 @@ jobs:
           LANG_CODE: ${{ inputs.lang }}
           DRY_RUN: ${{ inputs.dry_run }}
           SCHEDULED_MODE: ${{ inputs.scheduled_mode }}
+          SLOT: ${{ inputs.slot }}
         run: |
           args=(--mode "$MODE" --lang "$LANG_CODE")
           if [ -n "$VIDEO_URL" ]; then
@@ -134,6 +140,9 @@ jobs:
           fi
           if [ "$SCHEDULED_MODE" = "true" ]; then
             args+=(--scheduled)
+          fi
+          if [ -n "$SLOT" ]; then
+            args+=(--slot "$SLOT")
           fi
           python3 automation/shorts_engine.py "${args[@]}"
 

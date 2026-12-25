@@ -1,5 +1,5 @@
 [Unit]
-Description=Mercado 930 post-live GitHub workflow_dispatch trigger
+Description=Mercado 930 3x daily GitHub workflow_dispatch trigger
 After=network-online.target
 Wants=network-online.target
 
