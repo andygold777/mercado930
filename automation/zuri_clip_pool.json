@@ -1,0 +1,899 @@
+{
+  "version": 2,
+  "source_audio_video": "/workspace/vg-clips/src/uoEznOQXQfI.mp4",
+  "chart_sources": [
+    "/workspace/v9-assets/class_clips/Or3PKqruydQ_nas_atm.mp4",
+    "/workspace/v9-assets/class_clips/Or3PKqruydQ_spx_pair.mp4"
+  ],
+  "clips": [
+    {
+      "id": "ruthless_market",
+      "start_s": 810.8,
+      "end_s": 827.95,
+      "headline_en": "THE MARKET IS RUTHLESS",
+      "headline_es": "EL MERCADO NO PERDONA",
+      "topic": "ruthless_market",
+      "chart_crop": "nas_top",
+      "cues_en": [
+        [
+          0,
+          1.1,
+          "I know some of you",
+          2
+        ],
+        [
+          1.1,
+          1.95,
+          "don't like my teaching method.",
+          3
+        ],
+        [
+          1.95,
+          3,
+          "I DON'T CARE.",
+          1
+        ],
+        [
+          3,
+          4.3,
+          "But I know it WORKS",
+          4
+        ],
+        [
+          4.3,
+          5.9,
+          "If you think I'm RUTHLESS,",
+          4
+        ],
+        [
+          5.9,
+          7.85,
+          "the market is 10X MORE RUTHLESS.",
+          3
+        ],
+        [
+          7.85,
+          9.6,
+          "They'll take your account,",
+          3
+        ],
+        [
+          9.6,
+          10.85,
+          "tell you to FUND IT AGAIN",
+          3
+        ],
+        [
+          10.85,
+          11.75,
+          "and TAKE IT AGAIN.",
+          1
+        ],
+        [
+          11.75,
+          13.15,
+          "Go into your kids fund,",
+          3
+        ],
+        [
+          13.15,
+          14.35,
+          "they'll take that TOO.",
+          3
+        ],
+        [
+          14.35,
+          15.9,
+          "Go into your backup funds,",
+          3
+        ],
+        [
+          15.9,
+          17.15,
+          "they'll take that TOO.",
+          3
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          1.1,
+          "Sé que a algunos",
+          3
+        ],
+        [
+          1.1,
+          1.95,
+          "no les gusta cómo enseño.",
+          3
+        ],
+        [
+          1.95,
+          3,
+          "NO ME IMPORTA.",
+          2
+        ],
+        [
+          3,
+          4.3,
+          "Porque sé que FUNCIONA",
+          3
+        ],
+        [
+          4.3,
+          5.9,
+          "Si crees que soy DURO,",
+          4
+        ],
+        [
+          5.9,
+          7.85,
+          "el mercado es 10X MÁS DURO.",
+          3
+        ],
+        [
+          7.85,
+          9.6,
+          "Te quita tu cuenta,",
+          3
+        ],
+        [
+          9.6,
+          10.85,
+          "te dice VUELVE A FONDEAR",
+          2
+        ],
+        [
+          10.85,
+          11.75,
+          "y TE LA QUITA OTRA VEZ.",
+          3
+        ],
+        [
+          11.75,
+          13.15,
+          "Sacas del fondo de tus hijos,",
+          2
+        ],
+        [
+          13.15,
+          14.35,
+          "y TE LO QUITA TAMBIÉN.",
+          3
+        ],
+        [
+          14.35,
+          15.9,
+          "Sacas de tus ahorros,",
+          3
+        ],
+        [
+          15.9,
+          17.15,
+          "y TE LO QUITA TAMBIÉN.",
+          3
+        ]
+      ],
+      "broll_cues": [
+        [
+          4.3,
+          7.85,
+          "broll_ruthless_trading_desk",
+          "whoosh"
+        ],
+        [
+          11.75,
+          14.35,
+          "broll_ruthless_trading_desk",
+          "pop"
+        ]
+      ]
+    },
+    {
+      "id": "know_your_risk",
+      "start_s": 725.5,
+      "end_s": 744.65,
+      "headline_en": "KNOW YOUR RISK FIRST",
+      "headline_es": "CONOCE TU RIESGO ANTES",
+      "topic": "risk_before_click",
+      "chart_crop": "spx_mid",
+      "cues_en": [
+        [
+          0,
+          1.4,
+          "Every trade I take,",
+          1
+        ],
+        [
+          1.4,
+          3,
+          "I KNOW WHAT I'm risking,",
+          1
+        ],
+        [
+          3,
+          5.1,
+          "or just about what I'm risking,",
+          5
+        ],
+        [
+          5.1,
+          7.9,
+          "and I'm WILLING to take it when I click.",
+          2
+        ],
+        [
+          7.9,
+          9.5,
+          "I KNOW what the risk is.",
+          1
+        ],
+        [
+          9.5,
+          12.2,
+          "Soon as I click, I KNOW THE RISK.",
+          5
+        ],
+        [
+          12.2,
+          14.2,
+          "And if you don't and you're new,",
+          6
+        ],
+        [
+          14.2,
+          15.6,
+          "DON'T CLICK THE BUTTON.",
+          0
+        ],
+        [
+          15.6,
+          16.5,
+          "STAY ON DEMO.",
+          2
+        ],
+        [
+          16.5,
+          19.15,
+          "Only go LIVE when you know the risk.",
+          2
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          1.4,
+          "En cada trade que tomo,",
+          2
+        ],
+        [
+          1.4,
+          3,
+          "SÉ CUÁNTO arriesgo,",
+          1
+        ],
+        [
+          3,
+          5.1,
+          "o casi exacto cuánto arriesgo,",
+          4
+        ],
+        [
+          5.1,
+          7.9,
+          "y estoy DISPUESTO al hacer clic.",
+          2
+        ],
+        [
+          7.9,
+          9.5,
+          "SÉ cuál es el riesgo.",
+          0
+        ],
+        [
+          9.5,
+          12.2,
+          "Apenas hago clic, SÉ EL RIESGO.",
+          3
+        ],
+        [
+          12.2,
+          14.2,
+          "Y si no sabes y eres nuevo,",
+          5
+        ],
+        [
+          14.2,
+          15.6,
+          "NO TOQUES EL BOTÓN.",
+          0
+        ],
+        [
+          15.6,
+          16.5,
+          "QUÉDATE EN DEMO.",
+          2
+        ],
+        [
+          16.5,
+          19.15,
+          "Solo opera REAL cuando sabes tu riesgo.",
+          2
+        ]
+      ],
+      "broll_cues": [
+        [
+          1.4,
+          5.1,
+          "broll_focused_risk_plan",
+          "whoosh"
+        ],
+        [
+          9.5,
+          12.2,
+          "broll_ruthless_trading_desk",
+          "pop"
+        ],
+        [
+          15.6,
+          19.15,
+          "broll_focused_risk_plan",
+          "whoosh"
+        ]
+      ]
+    },
+    {
+      "id": "stop_crying_loss",
+      "start_s": 609,
+      "end_s": 620.75,
+      "headline_en": "STOP CRYING OVER ONE LOSS",
+      "headline_es": "DEJA DE LLORAR POR UN LOSS",
+      "topic": "one_loss_mindset",
+      "chart_crop": "nas_low",
+      "cues_en": [
+        [
+          0,
+          1.85,
+          "Stop crying over ONE LOSS.",
+          3
+        ],
+        [
+          1.85,
+          3.2,
+          "Stop crying over ONE DAY.",
+          3
+        ],
+        [
+          3.2,
+          5.1,
+          "Stop crying over ONE TRADE",
+          3
+        ],
+        [
+          5.1,
+          6.4,
+          "because we're BACK in the markets",
+          2
+        ],
+        [
+          6.4,
+          7.85,
+          "THE NEXT DAY ANYWAYS.",
+          1
+        ],
+        [
+          7.85,
+          8.95,
+          "SO GET OVER IT.",
+          1
+        ],
+        [
+          8.95,
+          10.85,
+          "What are we gonna do THIS YEAR?",
+          5
+        ],
+        [
+          10.85,
+          11.75,
+          "NEXT YEAR?",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          1.85,
+          "Deja de llorar por UNA PÉRDIDA.",
+          4
+        ],
+        [
+          1.85,
+          3.2,
+          "Deja de llorar por UN DÍA.",
+          4
+        ],
+        [
+          3.2,
+          5.1,
+          "Deja de llorar por UN TRADE",
+          4
+        ],
+        [
+          5.1,
+          6.4,
+          "porque VOLVEMOS al mercado",
+          1
+        ],
+        [
+          6.4,
+          7.85,
+          "AL DÍA SIGUIENTE IGUAL.",
+          1
+        ],
+        [
+          7.85,
+          8.95,
+          "ASÍ QUE SUPÉRALO.",
+          2
+        ],
+        [
+          8.95,
+          10.85,
+          "¿Qué vamos a hacer ESTE AÑO?",
+          4
+        ],
+        [
+          10.85,
+          11.75,
+          "¿EL PRÓXIMO AÑO?",
+          1
+        ]
+      ],
+      "broll_cues": [
+        [
+          1.85,
+          5.1,
+          "broll_ruthless_trading_desk",
+          "whoosh"
+        ],
+        [
+          6.4,
+          8.95,
+          "broll_930_bell_surge",
+          "pop"
+        ]
+      ]
+    },
+    {
+      "id": "same_exact_shot",
+      "start_s": 147.8,
+      "end_s": 160.55,
+      "headline_en": "THE SAME EXACT SHOT",
+      "headline_es": "EL MISMO TIRO EXACTO",
+      "topic": "same_shot_consistency",
+      "chart_crop": "spx_top",
+      "cues_en": [
+        [
+          0,
+          0.9,
+          "Are you gonna get it right",
+          4
+        ],
+        [
+          0.9,
+          1.55,
+          "the FIRST time?",
+          1
+        ],
+        [
+          1.55,
+          2.25,
+          "NO.",
+          0
+        ],
+        [
+          2.25,
+          3.45,
+          "Second time, NO.",
+          2
+        ],
+        [
+          3.45,
+          5.15,
+          "Third time, NO.",
+          2
+        ],
+        [
+          5.15,
+          7.65,
+          "But then when it HITS,",
+          4
+        ],
+        [
+          7.65,
+          9.25,
+          "IT HITS.",
+          1
+        ],
+        [
+          9.25,
+          10.75,
+          "And then you KEEP DOING",
+          3
+        ],
+        [
+          10.75,
+          12.75,
+          "THE EXACT SAME SHOT.",
+          3
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          0.9,
+          "¿Te va a salir bien",
+          4
+        ],
+        [
+          0.9,
+          1.55,
+          "la PRIMERA vez?",
+          1
+        ],
+        [
+          1.55,
+          2.25,
+          "NO.",
+          0
+        ],
+        [
+          2.25,
+          3.45,
+          "Segunda vez, NO.",
+          2
+        ],
+        [
+          3.45,
+          5.15,
+          "Tercera vez, NO.",
+          2
+        ],
+        [
+          5.15,
+          7.65,
+          "Pero cuando PEGA,",
+          2
+        ],
+        [
+          7.65,
+          9.25,
+          "PEGA DURO.",
+          0
+        ],
+        [
+          9.25,
+          10.75,
+          "Y sigues haciendo",
+          1
+        ],
+        [
+          10.75,
+          12.75,
+          "EL MISMO TIRO EXACTO.",
+          2
+        ]
+      ],
+      "broll_cues": [
+        [
+          2.25,
+          5.15,
+          "broll_free_throw_swish",
+          "whoosh"
+        ],
+        [
+          7.65,
+          10.75,
+          "broll_930_bell_surge",
+          "pop"
+        ],
+        [
+          10.75,
+          12.75,
+          "broll_free_throw_swish",
+          "whoosh"
+        ]
+      ]
+    },
+    {
+      "id": "half_percent_peace",
+      "start_s": 591.5,
+      "end_s": 607.75,
+      "headline_en": "0.5% RISK IS PEACE",
+      "headline_es": "0.5% DE RIESGO ES PAZ",
+      "topic": "half_percent_risk",
+      "chart_crop": "nas_mid",
+      "cues_en": [
+        [
+          0,
+          2.3,
+          "I get why somebody would QUIT.",
+          5
+        ],
+        [
+          2.3,
+          5.2,
+          "If I had to live like that every day,",
+          4
+        ],
+        [
+          5.2,
+          6.6,
+          "I could QUIT too.",
+          2
+        ],
+        [
+          6.6,
+          8,
+          "But I DON'T.",
+          2
+        ],
+        [
+          8,
+          9.8,
+          "Risking half a percent, 1%",
+          1
+        ],
+        [
+          9.8,
+          11.4,
+          "is a CAKEWALK.",
+          2
+        ],
+        [
+          11.4,
+          13.1,
+          "Win a day, lose a day, WHO CARES?",
+          6
+        ],
+        [
+          13.1,
+          14.5,
+          "All of a sudden you wake up",
+          5
+        ],
+        [
+          14.5,
+          16.25,
+          "and you got a BAMBOO TREE now.",
+          4
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          2.3,
+          "Entiendo por qué alguien RENUNCIARÍA.",
+          4
+        ],
+        [
+          2.3,
+          5.2,
+          "Si viviera así cada día en el mercado,",
+          2
+        ],
+        [
+          5.2,
+          6.6,
+          "yo también RENUNCIARÍA.",
+          2
+        ],
+        [
+          6.6,
+          8,
+          "Pero NO LO HAGO.",
+          1
+        ],
+        [
+          8,
+          9.8,
+          "Arriesgar 0.5%, 1%",
+          1
+        ],
+        [
+          9.8,
+          11.4,
+          "es PAN COMIDO.",
+          1
+        ],
+        [
+          11.4,
+          13.1,
+          "Gane o pierda el día, ¿QUÉ IMPORTA?",
+          5
+        ],
+        [
+          13.1,
+          14.5,
+          "De repente te despiertas",
+          3
+        ],
+        [
+          14.5,
+          16.25,
+          "y ya tienes un ÁRBOL DE BAMBÚ.",
+          4
+        ]
+      ],
+      "broll_cues": [
+        [
+          8,
+          11.4,
+          "broll_focused_risk_plan",
+          "whoosh"
+        ],
+        [
+          13.1,
+          16.25,
+          "broll_bamboo_sunlight",
+          "whoosh"
+        ]
+      ]
+    },
+    {
+      "id": "free_throw_mindset",
+      "start_s": 59.7,
+      "end_s": 77.8,
+      "headline_en": "STEP BACK TO THE LINE",
+      "headline_es": "VUELVE A LA LÍNEA",
+      "topic": "free_throw_reps",
+      "chart_crop": "spx_low",
+      "cues_en": [
+        [
+          0,
+          2.7,
+          "Does any basketball player talk about,",
+          2
+        ],
+        [
+          2.7,
+          4.5,
+          "I missed TWO free throws.",
+          2
+        ],
+        [
+          4.5,
+          5.7,
+          "I missed THREE free throws.",
+          2
+        ],
+        [
+          5.7,
+          7,
+          "I can't shoot the NEXT ONE.",
+          4
+        ],
+        [
+          7,
+          10.4,
+          "I missed THREE free throws,",
+          2
+        ],
+        [
+          10.4,
+          12.6,
+          "I'm not gonna shoot the NEXT ONE.",
+          5
+        ],
+        [
+          12.6,
+          14,
+          "NOPE. Shaq still hits it.",
+          0
+        ],
+        [
+          14,
+          15.1,
+          "He STILL SHOOTS IT.",
+          1
+        ],
+        [
+          15.1,
+          16.5,
+          "NOPE. Still goes to the line.",
+          0
+        ],
+        [
+          16.5,
+          18.1,
+          "Ben Simmons STILL goes to the line.",
+          2
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          2.7,
+          "¿Algún jugador de baloncesto dice:",
+          1
+        ],
+        [
+          2.7,
+          4.5,
+          "Fallé DOS tiros libres.",
+          1
+        ],
+        [
+          4.5,
+          5.7,
+          "Fallé TRES tiros libres.",
+          1
+        ],
+        [
+          5.7,
+          7,
+          "No puedo tirar EL SIGUIENTE.",
+          3
+        ],
+        [
+          7,
+          10.4,
+          "Fallé TRES tiros libres,",
+          1
+        ],
+        [
+          10.4,
+          12.6,
+          "no voy a tirar EL SIGUIENTE.",
+          4
+        ],
+        [
+          12.6,
+          14,
+          "NO. Shaq igual lo mete.",
+          0
+        ],
+        [
+          14,
+          15.1,
+          "Igual LO VUELVE A TIRAR.",
+          1
+        ],
+        [
+          15.1,
+          16.5,
+          "NO. Vuelve a la línea.",
+          0
+        ],
+        [
+          16.5,
+          18.1,
+          "Ben Simmons IGUAL vuelve a la línea.",
+          2
+        ]
+      ],
+      "broll_cues": [
+        [
+          0,
+          2.7,
+          "broll_free_throw_swish",
+          "whoosh"
+        ],
+        [
+          7,
+          10.4,
+          "broll_ruthless_trading_desk",
+          "pop"
+        ],
+        [
+          12.6,
+          15.1,
+          "broll_free_throw_swish",
+          "whoosh"
+        ]
+      ]
+    }
+  ],
+  "opus_broll_dir": "/workspace/v9-assets/opus_broll"
+}

@@ -5125,9 +5125,15 @@ def parse_args(argv=None):
     )
     p.add_argument(
         "--engine",
-        default="studio",
-        choices=["studio", "v10", "legacy"],
-        help="studio (default) renders the 30fps studio Short with Andres's real 5s clips; v10 renders the class-highlight Short; legacy forces v8",
+        default="viral",
+        choices=["viral", "v12", "v10", "studio", "legacy"],
+        help="viral (default) rotates 3 viral formats (reaction, pure_zuri, candle_breakdown); v12/v10/studio/legacy remain opt-in",
+    )
+    p.add_argument(
+        "--format",
+        default="auto",
+        choices=["auto", "reaction", "pure_zuri", "candle_breakdown"],
+        help="Viral engine format override: auto (rotates by date), reaction, pure_zuri, or candle_breakdown",
     )
     p.add_argument(
         "--clips-dir",
@@ -5228,8 +5234,25 @@ def main(argv=None) -> int:
         log(f"daily video metadata unavailable: {e}")
 
     v10_result = None
-    engine_choice = getattr(args, "engine", "studio")
-    if engine_choice == "studio" and args.mode != "clip":
+    engine_choice = getattr(args, "engine", "viral")
+    if engine_choice == "viral" and args.mode != "clip":
+        try:
+            import viral_clipping
+
+            v10_result = viral_clipping.render_viral_short(
+                lang,
+                work,
+                out_mp4,
+                format_override=getattr(args, "format", "auto") or "auto",
+                now=now,
+            )
+            meta.update(v10_result)
+            mode_used = "recap"
+            log(f"Viral clipping render ok (format={v10_result.get('format_used')}, clip={v10_result.get('zuri_clip_id') or v10_result.get('breakdown_script_id')})")
+        except Exception as e:
+            v10_result = None
+            log(f"Viral clipping unavailable, falling back to v12/studio engine: {e}")
+    if v10_result is None and engine_choice in ("studio", "viral") and args.mode != "clip":
         try:
             import studio_renderer
 
@@ -5249,7 +5272,7 @@ def main(argv=None) -> int:
         except Exception as e:
             v10_result = None
             log(f"Studio renderer unavailable, falling back to v10 engine: {e}")
-    if v10_result is None and engine_choice in ("studio", "v10") and args.mode != "clip":
+    if v10_result is None and engine_choice in ("viral", "studio", "v12", "v10") and args.mode != "clip":
         try:
             import v9_renderer  # lazy: v9_renderer imports shorts_engine
 

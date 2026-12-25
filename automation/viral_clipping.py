@@ -1,0 +1,1279 @@
+#!/usr/bin/env python3
+"""3-Format Rotating Viral Clipping Engine (ES & EN) for Mercado 9:30 / Andrew Trades Daily.
+
+Rotates 3 visually distinct high-retention formats deterministically by date so
+no two consecutive days repeat the same format or Coach Zuri clip:
+  - Format A ("reaction"): Andres natural casual lip-sync hook + Coach Zuri real voice & live charts
+  - Format B ("pure_zuri"): Instant cold open straight into Coach Zuri's real voice (OpusClip / Hormozi style)
+  - Format C ("candle_breakdown"): Fast MrBeast-paced 9:30 candle breakdown with 6 rotating scripts
+
+Zero giant static green CTA cards, zero calculator cards, zero opening disclaimers.
+Only a single small clean closing disclaimer ("Solo educativo." / "Educational only.").
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import json
+import math
+import os
+import random
+import re
+import struct
+import subprocess
+import tempfile
+import wave
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parent
+MANIFEST_PATH = HERE / "zuri_clip_pool.json"
+
+W, H, FPS = 1080, 1920, 30
+FORMATS: tuple[str, ...] = ("reaction", "pure_zuri", "candle_breakdown")
+# Bias rotation toward Andres's favorite Format A (reaction) while rotating all 3 cleanly with zero consecutive repeats
+FORMAT_ROTATION: tuple[str, ...] = ("reaction", "pure_zuri", "reaction", "candle_breakdown")
+SHIRT_ORDER: tuple[str, ...] = ("charcoal", "olive", "cream", "navy")
+OPUS_BROLL_IDS: tuple[str, ...] = (
+    "broll_free_throw_swish",
+    "broll_ruthless_trading_desk",
+    "broll_bamboo_sunlight",
+    "broll_focused_risk_plan",
+    "broll_930_bell_surge",
+)
+
+CLOSING_DISCLAIMER = {
+    "es": "Solo educativo.",
+    "en": "Educational only.",
+}
+
+CLOSING_TAG = {
+    "es": "@mercado930 · Enlace en el perfil",
+    "en": "@andrewtradesdaily · Link in profile",
+}
+
+LIVE_PILL = {
+    "es": "Coach Zuri · En vivo",
+    "en": "Coach Zuri · Live",
+}
+
+TTS_VOICE = {
+    "es": "es-MX-JorgeNeural",
+    "en": "en-US-AndrewNeural",
+}
+
+FORBIDDEN_COPY_PATTERNS = (
+    r"\ben\s+bio\b",
+    r"\bguerrero\b",
+    r"\bespada\b",
+    r"\bescudo\b",
+    r"\bmazmorra\b",
+    r"\bhechizo\b",
+    r"\bdragon\b",
+    r"\bdrag[oó]n\b",
+    r"\bguaranteed\s+profit",
+    r"\bganancias?\s+garantizadas?\b",
+    r"\bdinero\s+f[aá]cil\b",
+    r"\beasy\s+money\b",
+    r"\bcalculadora\s+de\s+lotes?\b",
+    r"\blot\s+calculator\b",
+)
+
+ANDRES_HOOKS: dict[str, list[dict[str, Any]]] = {
+    "es": [
+        {
+            "id": "talk_react_zuri_es",
+            "shirt": "charcoal",
+            "filename": "talk_react_zuri_es.mp4",
+            "text": "Mira lo que acaba de cazar Coach Zuri a las 9:30.",
+            "cues": [
+                (0.0, 1.15, "MIRA LO QUE", 0),
+                (1.15, 2.35, "CAZÓ COACH ZURI", 1),
+                (2.35, 3.45, "A LAS 9:30.", 2),
+            ],
+        },
+        {
+            "id": "talk_react_olive_es",
+            "shirt": "olive",
+            "filename": "talk_react_olive_es.mp4",
+            "text": "Escucha esto que dijo Coach Zuri sobre el mercado.",
+            "cues": [
+                (0.0, 1.35, "ESCUCHA ESTO QUE", 1),
+                (1.35, 2.70, "DIJO COACH ZURI", 1),
+                (2.70, 3.95, "SOBRE EL MERCADO.", 2),
+            ],
+        },
+        {
+            "id": "talk_react_cream_es",
+            "shirt": "cream",
+            "filename": "talk_react_cream_es.mp4",
+            "text": "Si operas las 9:30, necesitas escuchar esto hoy.",
+            "cues": [
+                (0.0, 1.30, "SI OPERAS LAS 9:30,", 3),
+                (1.30, 2.65, "NECESITAS ESCUCHAR", 0),
+                (2.65, 3.95, "ESTO HOY.", 1),
+            ],
+        },
+        {
+            "id": "talk_react_navy_es",
+            "shirt": "navy",
+            "filename": "talk_react_navy_es.mp4",
+            "text": "Mira la mentalidad que separa a los consistentes.",
+            "cues": [
+                (0.0, 1.30, "MIRA LA MENTALIDAD", 2),
+                (1.30, 2.65, "QUE SEPARA A", 1),
+                (2.65, 3.95, "LOS CONSISTENTES.", 1),
+            ],
+        },
+    ],
+    "en": [
+        {
+            "id": "talk_react_zuri_en",
+            "shirt": "charcoal",
+            "filename": "talk_react_zuri_en.mp4",
+            "text": "Watch what Coach Zuri just caught at the 9:30 open.",
+            "cues": [
+                (0.0, 1.1, "WATCH WHAT", 0),
+                (1.1, 2.2, "COACH ZURI CAUGHT", 2),
+                (2.2, 3.3, "AT 9:30 OPEN.", 1),
+            ],
+        },
+        {
+            "id": "talk_react_olive_en",
+            "shirt": "olive",
+            "filename": "talk_react_olive_en.mp4",
+            "text": "Listen to what Coach Zuri just said about the market.",
+            "cues": [
+                (0.0, 1.35, "LISTEN TO WHAT", 0),
+                (1.35, 2.70, "COACH ZURI SAID", 1),
+                (2.70, 3.95, "ABOUT THE MARKET.", 2),
+            ],
+        },
+        {
+            "id": "talk_react_cream_en",
+            "shirt": "cream",
+            "filename": "talk_react_cream_en.mp4",
+            "text": "If you trade the 9:30 open, you need to hear this.",
+            "cues": [
+                (0.0, 1.30, "IF YOU TRADE", 2),
+                (1.30, 2.65, "THE 9:30 OPEN,", 1),
+                (2.65, 3.95, "YOU NEED THIS.", 1),
+            ],
+        },
+        {
+            "id": "talk_react_navy_en",
+            "shirt": "navy",
+            "filename": "talk_react_navy_en.mp4",
+            "text": "Watch the mindset that separates consistent traders.",
+            "cues": [
+                (0.0, 1.30, "WATCH THE MINDSET", 2),
+                (1.30, 2.65, "THAT SEPARATES", 1),
+                (2.65, 3.95, "CONSISTENT TRADERS.", 0),
+            ],
+        },
+    ],
+}
+
+# 6 distinct punchy scripts per language for Format C (candle_breakdown) — zero infomercials!
+BREAKDOWN_SCRIPTS: dict[str, list[dict[str, Any]]] = {
+    "es": [
+        {
+            "id": "es_liquidity_sweep",
+            "headline": "BARRIDO DE LIQUIDEZ 9:30",
+            "topic": "liquidity_sweep",
+            "spoken": (
+                "A las nueve y media el precio barre el mínimo previo para sacar stops débiles. "
+                "El novato vende en pánico justo en el piso. "
+                "El trader disciplinado espera que la vela recupere el nivel con cuerpo limpio antes de actuar."
+            ),
+            "cues": [
+                (0.0, 1.5, "A LAS 9:30", 2),
+                (1.5, 3.1, "BARRE EL MÍNIMO", 2),
+                (3.1, 4.7, "PARA SACAR STOPS.", 2),
+                (4.7, 6.4, "EL NOVATO VENDE", 2),
+                (6.4, 8.0, "EN PÁNICO.", 1),
+                (8.0, 9.8, "EL DISCIPLINADO", 1),
+                (9.8, 11.5, "ESPERA QUE LA VELA", 3),
+                (11.5, 13.3, "RECUPERE EL NIVEL", 0),
+                (13.3, 15.2, "CON CUERPO LIMPIO.", 1),
+            ],
+        },
+        {
+            "id": "es_fakeout_930",
+            "headline": "LA TRAMPA DE LAS 9:30",
+            "topic": "fakeout_930",
+            "spoken": (
+                "La primera vela de Nueva York casi siempre amaga hacia un lado para atrapar impacientes. "
+                "Si persigues el primer impulso sin cierre confirmado, entras tarde y con stop caro. "
+                "Deja que el ruido pase y lee la estructura real."
+            ),
+            "cues": [
+                (0.0, 1.7, "LA PRIMERA VELA", 2),
+                (1.7, 3.4, "AMAGA A UN LADO", 0),
+                (3.4, 5.1, "PARA ATRAPAR.", 1),
+                (5.1, 6.9, "SI PERSIGUES", 1),
+                (6.9, 8.7, "SIN CONFIRMACIÓN,", 1),
+                (8.7, 10.5, "ENTRAS TARDE.", 1),
+                (10.5, 12.4, "DEJA PASAR", 1),
+                (12.4, 14.2, "EL RUIDO INICIAL.", 1),
+                (14.2, 16.0, "LEE LA ESTRUCTURA.", 2),
+            ],
+        },
+        {
+            "id": "es_confirmation_patience",
+            "headline": "ESPERA EL CIERRE",
+            "topic": "confirmation_patience",
+            "spoken": (
+                "Una mecha larga no es confirmación. "
+                "Muchos entran a mitad de vela porque temen quedarse fuera del movimiento. "
+                "Esperar diez segundos al cierre te ahorra las entradas impulsivas que destruyen la semana."
+            ),
+            "cues": [
+                (0.0, 1.7, "UNA MECHA LARGA", 1),
+                (1.7, 3.2, "NO ES SEÑAL.", 0),
+                (3.2, 5.0, "MUCHOS ENTRAN", 1),
+                (5.0, 6.8, "A MITAD DE VELA", 3),
+                (6.8, 8.5, "POR ANSIEDAD.", 1),
+                (8.5, 10.4, "ESPERA EL CIERRE", 2),
+                (10.4, 12.3, "Y EVITA ENTRADAS", 2),
+                (12.3, 14.5, "IMPULSIVAS.", 0),
+            ],
+        },
+        {
+            "id": "es_invalidation_first",
+            "headline": "INVALIDACIÓN PRIMERO",
+            "topic": "invalidation_first",
+            "spoken": (
+                "Antes de pensar cuánto puede subir una vela, marca exactamente dónde tu idea queda inválida. "
+                "Si no sabes dónde sales con pérdida pequeña, no tienes un plan, estás adivinando. "
+                "Protege el capital primero."
+            ),
+            "cues": [
+                (0.0, 1.8, "ANTES DE ENTRAR,", 2),
+                (1.8, 3.6, "MARCA TU PUNTO", 2),
+                (3.6, 5.3, "DE INVALIDACIÓN.", 1),
+                (5.3, 7.2, "SI NO SABES", 2),
+                (7.2, 9.0, "DÓNDE SALES,", 1),
+                (9.0, 10.8, "NO TIENES PLAN.", 2),
+                (10.8, 12.6, "ESTÁS ADIVINANDO.", 1),
+                (12.6, 14.8, "PROTEGE TU CAPITAL.", 2),
+            ],
+        },
+        {
+            "id": "es_premarket_levels",
+            "headline": "NIVELES ANTES DE 9:30",
+            "topic": "premarket_levels",
+            "spoken": (
+                "Los mejores trades de la apertura se preparan diez minutos antes de la campana. "
+                "Marca el alto y el bajo del premercado y deja de improvisar en vivo. "
+                "Cuando el precio llega a tu zona, solo ejecutas."
+            ),
+            "cues": [
+                (0.0, 1.8, "SE PREPARAN", 1),
+                (1.8, 3.6, "ANTES DE LA CAMPANA.", 3),
+                (3.6, 5.4, "MARCA ALTO Y BAJO", 1),
+                (5.4, 7.2, "DEL PREMERCADO.", 1),
+                (7.2, 9.1, "DEJA DE IMPROVISAR", 2),
+                (9.1, 10.9, "EN VIVO.", 1),
+                (10.9, 12.8, "LLEGA A TU ZONA,", 3),
+                (12.8, 14.8, "SOLO EJECUTAS.", 1),
+            ],
+        },
+        {
+            "id": "es_first_candle_trap",
+            "headline": "NO PERSIGAS VELAS",
+            "topic": "first_candle_trap",
+            "spoken": (
+                "Cuando ves una vela verde gigante a las nueve treinta y uno, el movimiento ya ocurrió. "
+                "Comprar en el pico te deja sin espacio para respirar en el retroceso. "
+                "La paciencia paga más que la prisa."
+            ),
+            "cues": [
+                (0.0, 1.8, "VELA GIGANTE", 1),
+                (1.8, 3.6, "A LAS 9:31:", 2),
+                (3.6, 5.3, "YA OCURRIÓ.", 1),
+                (5.3, 7.2, "COMPRAR EN EL PICO", 3),
+                (7.2, 9.1, "TE DEJA ATRAPADO", 2),
+                (9.1, 11.0, "EN EL RETROCESO.", 2),
+                (11.0, 13.0, "LA PACIENCIA PAGA", 1),
+                (13.0, 14.8, "MÁS QUE LA PRISA.", 3),
+            ],
+        },
+    ],
+    "en": [
+        {
+            "id": "en_liquidity_sweep",
+            "headline": "THE 9:30 LIQUIDITY SWEEP",
+            "topic": "liquidity_sweep",
+            "spoken": (
+                "At nine thirty sharp, price sweeps the prior low to clear weak stops. "
+                "Impatient traders panic sell right at the bottom. "
+                "Wait for the candle to reclaim the level with a clean body before you act."
+            ),
+            "cues": [
+                (0.0, 1.5, "AT 9:30 SHARP,", 1),
+                (1.5, 3.2, "PRICE SWEEPS", 1),
+                (3.2, 4.8, "THE PRIOR LOW.", 2),
+                (4.8, 6.5, "RETAIL PANIC SELLS", 1),
+                (6.5, 8.1, "AT THE BOTTOM.", 2),
+                (8.1, 9.9, "WAIT FOR RECLAIM", 2),
+                (9.9, 11.8, "WITH A CLEAN BODY", 2),
+                (11.8, 13.8, "BEFORE YOU ACT.", 2),
+            ],
+        },
+        {
+            "id": "en_fakeout_930",
+            "headline": "THE 9:30 FAKEOUT",
+            "topic": "fakeout_930",
+            "spoken": (
+                "The opening bell candle loves to fake one direction just to trap fast fingers. "
+                "Chasing the first spike without a closed candle gives you the worst entry and widest stop. "
+                "Let the noise settle and read real structure."
+            ),
+            "cues": [
+                (0.0, 1.7, "THE OPENING CANDLE", 2),
+                (1.7, 3.4, "FAKES ONE WAY", 0),
+                (3.4, 5.1, "TO TRAP YOU.", 1),
+                (5.1, 6.9, "CHASING THE SPIKE", 2),
+                (6.9, 8.7, "WITHOUT A CLOSE", 2),
+                (8.7, 10.5, "WIDENS YOUR STOP.", 2),
+                (10.5, 12.4, "LET NOISE SETTLE.", 1),
+                (12.4, 14.4, "READ REAL STRUCTURE.", 2),
+            ],
+        },
+        {
+            "id": "en_confirmation_patience",
+            "headline": "WAIT FOR THE CLOSE",
+            "topic": "confirmation_patience",
+            "spoken": (
+                "A fast wick is not confirmation. "
+                "Most traders jump mid-candle because they hate missing a move. "
+                "Waiting ten extra seconds for the close filters out the impulsive trades that wreck your week."
+            ),
+            "cues": [
+                (0.0, 1.6, "A FAST WICK", 2),
+                (1.6, 3.2, "IS NOT CONFIRMATION.", 2),
+                (3.2, 5.0, "MOST JUMP IN", 1),
+                (5.0, 6.8, "MID-CANDLE", 0),
+                (6.8, 8.6, "OUT OF FOMO.", 2),
+                (8.6, 10.5, "WAIT 10 SECONDS", 1),
+                (10.5, 12.4, "FOR THE CLOSE.", 2),
+                (12.4, 14.4, "PROTECT YOUR WEEK.", 2),
+            ],
+        },
+        {
+            "id": "en_invalidation_first",
+            "headline": "INVALIDATION FIRST",
+            "topic": "invalidation_first",
+            "spoken": (
+                "Before you imagine how far a candle can run, mark the exact price that proves you wrong. "
+                "If you don't know your exit before clicking, you're not trading a plan, you're guessing. "
+                "Define risk first."
+            ),
+            "cues": [
+                (0.0, 1.8, "BEFORE YOU CLICK,", 2),
+                (1.8, 3.6, "MARK WHERE YOU'RE", 2),
+                (3.6, 5.3, "PROVEN WRONG.", 1),
+                (5.3, 7.1, "NO DEFINED EXIT", 2),
+                (7.1, 8.9, "MEANS NO PLAN.", 2),
+                (8.9, 10.8, "YOU'RE GUESSING.", 1),
+                (10.8, 12.6, "DEFINE YOUR RISK", 2),
+                (12.6, 14.4, "FIRST.", 0),
+            ],
+        },
+        {
+            "id": "en_premarket_levels",
+            "headline": "MARK LEVELS PRE-OPEN",
+            "topic": "premarket_levels",
+            "spoken": (
+                "Your cleanest open setups are mapped ten minutes before the bell rings. "
+                "Mark the premarket high and low so you never improvise under pressure. "
+                "When price reaches your zone, you simply execute."
+            ),
+            "cues": [
+                (0.0, 1.8, "CLEANEST SETUPS", 1),
+                (1.8, 3.6, "ARE MAPPED EARLY.", 2),
+                (3.6, 5.4, "MARK PREMARKET", 1),
+                (5.4, 7.2, "HIGH AND LOW.", 0),
+                (7.2, 9.1, "STOP IMPROVISING", 1),
+                (9.1, 10.9, "UNDER PRESSURE.", 1),
+                (10.9, 12.7, "PRICE HITS ZONE,", 2),
+                (12.7, 14.5, "SIMPLY EXECUTE.", 1),
+            ],
+        },
+        {
+            "id": "en_first_candle_trap",
+            "headline": "STOP CHASING CANDLES",
+            "topic": "first_candle_trap",
+            "spoken": (
+                "When you see a giant green candle at nine thirty one, the easy part already happened. "
+                "Buying the top leaves zero breathing room on the normal pullback. "
+                "Patience beats speed at the open."
+            ),
+            "cues": [
+                (0.0, 1.8, "GIANT GREEN CANDLE", 2),
+                (1.8, 3.6, "AT 9:31 OPEN:", 1),
+                (3.6, 5.4, "IT ALREADY MOVED.", 2),
+                (5.4, 7.2, "BUYING THE TOP", 2),
+                (7.2, 9.1, "GETS SHAKEN OUT", 1),
+                (9.1, 11.0, "ON THE PULLBACK.", 2),
+                (11.0, 12.8, "PATIENCE BEATS", 0),
+                (12.8, 14.5, "SPEED EVERY TIME.", 0),
+            ],
+        },
+    ],
+}
+
+# Clean 9:16 crop regions inside 1920x1080 Coach Zuri TradingView multi-chart recordings
+# (avoids right-side Discord/QR clutter and shows crisp live candlestick action).
+CHART_CROPS: dict[str, tuple[int, int, int, int]] = {
+    "nas_top": (540, 960, 70, 90),
+    "nas_mid": (540, 960, 560, 90),
+    "nas_low": (540, 960, 840, 90),
+    "spx_top": (540, 960, 140, 110),
+    "spx_mid": (540, 960, 620, 110),
+    "spx_low": (540, 960, 820, 110),
+}
+
+OPUS_BROLL_SEARCH_DIRS = (
+    Path("/workspace/v9-assets/opus_broll"),
+    Path("/cursor/stores/store-32d1f503-8b4e-4b03-903b-7f6b6ecb214a/opus_broll"),
+    REPO_ROOT / "assets" / "opus_broll",
+)
+
+BRIGHT_BROLL_FILES = (
+    "/workspace/v9-assets/opus_broll/broll_focused_risk_plan.mp4",
+    "/workspace/v9-assets/opus_broll/broll_bamboo_sunlight.mp4",
+    "/workspace/v9-assets/opus_broll/broll_930_bell_surge.mp4",
+    "/workspace/v9-assets/opus_broll/broll_ruthless_trading_desk.mp4",
+    "/workspace/v9-assets/opus_broll/broll_free_throw_swish.mp4",
+    "/workspace/v9-assets/broll_higgsfield/hf_morning_desk_sunlight.mp4",
+    "/workspace/v9-assets/broll_higgsfield/hf_morning_coffee_journal.mp4",
+)
+
+
+def _run(cmd: list[str], *, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, check=check, capture_output=True, text=True)
+
+
+def ffprobe_duration(path: Path) -> float:
+    res = _run([
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(path),
+    ])
+    return float(res.stdout.strip())
+
+
+def load_zuri_manifest(path: Path | None = None) -> dict[str, Any]:
+    p = path or MANIFEST_PATH
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def select_format_for_date(
+    lang: str,
+    when: dt.datetime | dt.date | None = None,
+    format_override: str = "auto",
+) -> str:
+    if format_override and format_override != "auto":
+        if format_override not in FORMATS:
+            raise ValueError(f"Unknown format {format_override!r}; expected one of {FORMATS}")
+        return format_override
+    d = when.date() if isinstance(when, dt.datetime) else (when or dt.date.today())
+    offset = 0 if lang == "es" else 1
+    return FORMAT_ROTATION[(d.toordinal() + offset) % len(FORMAT_ROTATION)]
+
+
+def select_zuri_clip_for_date(
+    lang: str,
+    when: dt.datetime | dt.date | None = None,
+    manifest: dict[str, Any] | None = None,
+    clip_id: str | None = None,
+) -> dict[str, Any]:
+    data = manifest or load_zuri_manifest()
+    clips = data["clips"]
+    if clip_id:
+        for c in clips:
+            if c["id"] == clip_id:
+                return c
+        raise ValueError(f"Unknown Zuri clip_id: {clip_id!r}")
+    d = when.date() if isinstance(when, dt.datetime) else (when or dt.date.today())
+    offset = 0 if lang == "es" else 2
+    return clips[(d.toordinal() + offset) % len(clips)]
+
+
+def select_breakdown_script_for_date(
+    lang: str,
+    when: dt.datetime | dt.date | None = None,
+) -> dict[str, Any]:
+    pool = BREAKDOWN_SCRIPTS["es" if lang == "es" else "en"]
+    d = when.date() if isinstance(when, dt.datetime) else (when or dt.date.today())
+    return pool[d.toordinal() % len(pool)]
+
+
+def select_andres_hook(
+    lang: str,
+    when: dt.datetime | dt.date | None = None,
+    shirt_override: str | None = None,
+) -> dict[str, Any]:
+    pool = ANDRES_HOOKS["es" if lang == "es" else "en"]
+    if shirt_override:
+        for item in pool:
+            if item["shirt"] == shirt_override:
+                return item
+        raise ValueError(f"Unknown shirt_override {shirt_override!r}; expected one of {SHIRT_ORDER}")
+    d = when.date() if isinstance(when, dt.datetime) else (when or dt.date.today())
+    # ES and EN use opposite offsets (0 vs 2) so they NEVER wear the same shirt on the same day,
+    # and consecutive days cycle cleanly charcoal -> olive -> cream -> navy with zero repeats.
+    offset = 0 if lang == "es" else 2
+    return pool[(d.toordinal() + offset) % len(pool)]
+
+
+def resolve_opus_broll_path(broll_id: str) -> Path | None:
+    fname = broll_id if broll_id.endswith(".mp4") else f"{broll_id}.mp4"
+    for d in OPUS_BROLL_SEARCH_DIRS:
+        cand = d / fname
+        if cand.is_file() and cand.stat().st_size > 10_000:
+            return cand
+    return None
+
+
+def resolve_andres_hook_path(filename: str) -> Path:
+    candidates = [
+        REPO_ROOT / "assets" / "andres_talking" / filename,
+        Path("/workspace/andres-reference/talking_natural") / filename,
+        Path("/cursor/stores/store-32d1f503-8b4e-4b03-903b-7f6b6ecb214a/andres_talking_natural") / filename,
+    ]
+    for c in candidates:
+        if c.is_file() and c.stat().st_size > 10_000:
+            return c
+    raise FileNotFoundError(f"Natural Andres talking hook not found: {filename} (checked {candidates})")
+
+
+def validate_copy(text: str, lang: str) -> None:
+    low = text.lower()
+    for pat in FORBIDDEN_COPY_PATTERNS:
+        if re.search(pat, low):
+            raise ValueError(f"Forbidden copy pattern matched ({pat}) in: {text!r}")
+    if lang == "es" and re.search(r"\ben\s+bio\b", low):
+        raise ValueError("Spanish copy must use 'en el perfil', never 'en bio'")
+
+
+def _find_font(bold: bool = True) -> str:
+    candidates = (
+        [
+            "/usr/share/fonts/truetype/sand-box/google/Montserrat Alternates/MontserratAlternates-ExtraBold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/sand-box/google/Anton/Anton-Regular.ttf",
+        ]
+        if bold
+        else [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ]
+    )
+    for c in candidates:
+        if os.path.isfile(c):
+            return c
+    return ""
+
+
+def _load_pil_font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    fp = _find_font(bold=bold)
+    if fp:
+        return ImageFont.truetype(fp, size)
+    return ImageFont.load_default()
+
+
+def _format_ass_ts(sec: float) -> str:
+    sec = max(0.0, sec)
+    h = int(sec // 3600)
+    m = int((sec % 3600) // 60)
+    s = int(sec % 60)
+    cs = int(round((sec - int(sec)) * 100))
+    if cs >= 100:
+        s += 1
+        cs = 0
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def build_viral_ass(
+    cues: list[tuple[float, float, str, int]],
+    out_ass: Path,
+    *,
+    time_offset: float = 0.0,
+    accent_bgr: str = "&H0047E0FF&",  # bright yellow (#FFE047) in ASS BGR
+    margin_v: int = 500,
+) -> Path:
+    """Generate Hormozi / OpusClip style kinetic captions with balanced 2-line wrapping and active-word highlight.
+
+    Never emits any disclaimer text in the ASS track.
+    """
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Viral,DejaVu Sans,74,&H00FFFFFF&,&H0047E0FF&,&H00000000&,&H80000000&,-1,0,0,0,100,100,1,0,1,7,3,2,80,80,{margin_v},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    lines = [header]
+    for start, end, text, hl_idx in cues:
+        clean = text.strip().upper()
+        if not clean:
+            continue
+        # Guard against accidentally duplicating disclaimers in kinetic captions
+        if "SOLO EDUCATIVO" in clean or "EDUCATIONAL ONLY" in clean:
+            continue
+        words = clean.split()
+        styled_words = []
+        for idx, w in enumerate(words):
+            if idx == hl_idx:
+                styled_words.append(f"{{\\c{accent_bgr}\\fscx108\\fscy108}}{w}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
+            else:
+                styled_words.append(w)
+        # Balance long lines into 2 clean OpusClip lines (<=16 chars per line target) so text never clips edges
+        if len(clean) > 16 and len(styled_words) >= 2:
+            mid = len(clean) / 2.0
+            best_split = 1
+            best_diff = 1e9
+            acc = 0
+            for i in range(1, len(words)):
+                acc += len(words[i - 1]) + (1 if i > 1 else 0)
+                diff = abs(acc - mid)
+                if diff < best_diff:
+                    best_diff = diff
+                    best_split = i
+            body = " ".join(styled_words[:best_split]) + "\\N" + " ".join(styled_words[best_split:])
+        else:
+            body = " ".join(styled_words)
+        t0 = _format_ass_ts(start + time_offset)
+        t1 = _format_ass_ts(end + time_offset)
+        lines.append(f"Dialogue: 0,{t0},{t1},Viral,,0,0,0,,{{\\fad(45,45)}}{body}")
+    out_ass.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out_ass
+
+
+def render_top_headline_png(text: str, out_png: Path, *, accent_rgb: tuple[int, int, int] = (255, 224, 71)) -> Path:
+    """Render a sleek high-contrast cold-open headline pill (shown for 2.5s only)."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    font = _load_pil_font(54, bold=True)
+    label = text.strip().upper()
+    bbox = draw.textbbox((0, 0), label, font=font)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    pad_x, pad_y = 44, 24
+    bx0 = max(60, (W - tw) // 2 - pad_x)
+    bx1 = min(W - 60, (W + tw) // 2 + pad_x)
+    by0 = 230
+    by1 = by0 + th + pad_y * 2
+    draw.rounded_rectangle([bx0, by0, bx1, by1], radius=24, fill=(10, 14, 20, 215), outline=accent_rgb + (255,), width=4)
+    tx = (W - tw) // 2
+    ty = by0 + pad_y - bbox[1]
+    draw.text((tx, ty), label, font=font, fill=accent_rgb + (255,))
+    img.save(out_png)
+    return out_png
+
+
+def render_live_pill_png(text: str, out_png: Path) -> Path:
+    """Render a subtle, sleek top-left pill ('Coach Zuri · En vivo' / 'Coach Zuri · Live')."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    font = _load_pil_font(34, bold=True)
+    bbox = draw.textbbox((0, 0), text, font=font)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    x0, y0 = 56, 148
+    pad_x, pad_y = 28, 16
+    dot_r = 9
+    x1 = x0 + pad_x * 2 + dot_r * 2 + 16 + tw
+    y1 = y0 + th + pad_y * 2
+    draw.rounded_rectangle([x0, y0, x1, y1], radius=22, fill=(12, 16, 24, 195), outline=(255, 255, 255, 70), width=2)
+    cy = (y0 + y1) // 2
+    cx = x0 + pad_x + dot_r
+    draw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=(239, 68, 68, 255))
+    draw.text((cx + dot_r + 14, y0 + pad_y - bbox[1]), text, font=font, fill=(248, 250, 252, 245))
+    img.save(out_png)
+    return out_png
+
+
+def render_minimal_closing_png(lang: str, out_png: Path) -> Path:
+    """Render an ultra-clean minimal 2.5s closing overlay — NO giant green CTA card, NO calculator."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    # Soft dark gradient band only around center/bottom so bright B-roll stays visible
+    draw.rectangle([0, 0, W, H], fill=(8, 11, 16, 130))
+
+    tag = CLOSING_TAG["es" if lang == "es" else "en"]
+    disc = CLOSING_DISCLAIMER["es" if lang == "es" else "en"]
+    validate_copy(tag, lang)
+
+    f_tag = _load_pil_font(46, bold=True)
+    bbox = draw.textbbox((0, 0), tag, font=f_tag)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    pad_x, pad_y = 44, 24
+    cy = H // 2 - 40
+    bx0 = (W - tw) // 2 - pad_x
+    bx1 = (W + tw) // 2 + pad_x
+    by0 = cy - th // 2 - pad_y
+    by1 = cy + th // 2 + pad_y
+    draw.rounded_rectangle([bx0, by0, bx1, by1], radius=28, fill=(14, 18, 26, 210), outline=(255, 255, 255, 110), width=3)
+    draw.text(((W - tw) // 2, by0 + pad_y - bbox[1]), tag, font=f_tag, fill=(255, 255, 255, 255))
+
+    # Single small clean closing disclaimer at bottom safe zone
+    f_disc = _load_pil_font(28, bold=False)
+    db = draw.textbbox((0, 0), disc, font=f_disc)
+    dw = db[2] - db[0]
+    draw.text(((W - dw) // 2, H - 250), disc, font=f_disc, fill=(220, 226, 236, 210))
+
+    img.save(out_png)
+    return out_png
+
+
+def generate_sfx_wav(kind: str, out_wav: Path, duration: float = 0.45, sr: int = 48000) -> Path:
+    """Synthesize crisp subtle transition SFX (whoosh / riser / bass_hit) without external files."""
+    n = int(duration * sr)
+    rng = random.Random(42 if kind == "whoosh" else 99)
+    samples = []
+    lp = 0.0
+    for i in range(n):
+        t = i / sr
+        p = i / max(1, n - 1)
+        if kind == "whoosh":
+            env = math.sin(math.pi * p) ** 1.6
+            alpha = 0.05 + 0.35 * math.sin(math.pi * p)
+            lp = lp + alpha * (rng.uniform(-1.0, 1.0) - lp)
+            val = lp * env * 0.45
+        elif kind == "riser":
+            env = (p ** 1.8) * (1.0 - max(0.0, (p - 0.9) * 10.0))
+            freq = 120.0 + 620.0 * (p ** 2.0)
+            val = math.sin(2.0 * math.pi * freq * t) * env * 0.30
+        elif kind == "pop":
+            env = math.exp(-t * 28.0) * math.sin(min(1.0, t / 0.008) * math.pi * 0.5)
+            freq = 190.0 + 520.0 * math.exp(-t * 32.0)
+            val = math.sin(2.0 * math.pi * freq * t) * env * 0.48
+        else:  # bass_hit
+            env = math.exp(-t * 9.5)
+            freq = 95.0 * math.exp(-t * 3.5) + 38.0
+            val = math.sin(2.0 * math.pi * freq * t) * env * 0.55
+        samples.append(max(-32767, min(32767, int(val * 32767))))
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+    return out_wav
+
+
+def _available_brolls() -> list[Path]:
+    return [Path(p) for p in BRIGHT_BROLL_FILES if Path(p).is_file()]
+
+
+def _available_chart_sources(manifest: dict[str, Any]) -> list[Path]:
+    return [Path(p) for p in manifest.get("chart_sources", []) if Path(p).is_file()]
+
+
+def build_opus_timeline(
+    duration: float,
+    broll_cues: list[tuple[float, float, str, str]] | None = None,
+    *,
+    cut_len: float = 2.2,
+) -> list[dict[str, Any]]:
+    """Build an exact non-overlapping visual timeline mixing semantic B-roll cutaways and 1.8-2.5s chart cuts."""
+    clean_cues: list[tuple[float, float, str, str]] = []
+    for raw in broll_cues or []:
+        s = max(0.0, min(duration, float(raw[0])))
+        e = max(0.0, min(duration, float(raw[1])))
+        if e - s < 0.35:
+            continue
+        broll_id = str(raw[2])
+        sfx = str(raw[3]) if len(raw) > 3 else "whoosh"
+        if clean_cues and s < clean_cues[-1][1]:
+            s = clean_cues[-1][1]
+            if e - s < 0.35:
+                continue
+        clean_cues.append((s, e, broll_id, sfx))
+
+    segments: list[dict[str, Any]] = []
+    cursor = 0.0
+
+    def _fill_charts(start_t: float, end_t: float) -> None:
+        cur = start_t
+        while end_t - cur > 0.08:
+            rem = end_t - cur
+            # Avoid tiny <0.9s sliver at the end of a gap by absorbing it into the last cut
+            seg_d = rem if rem <= cut_len + 0.7 else cut_len
+            segments.append({"kind": "chart", "start": cur, "end": cur + seg_d, "broll_id": None, "sfx": None})
+            cur += seg_d
+
+    for s, e, bid, sfx in clean_cues:
+        if s - cursor > 0.08:
+            _fill_charts(cursor, s)
+        segments.append({"kind": "broll", "start": s, "end": e, "broll_id": bid, "sfx": sfx})
+        cursor = e
+
+    if duration - cursor > 0.08:
+        _fill_charts(cursor, duration)
+
+    return segments
+
+
+def _render_chart_montage(
+    duration: float,
+    work: Path,
+    out_mp4: Path,
+    *,
+    manifest: dict[str, Any],
+    primary_crop_key: str = "nas_top",
+    cut_len: float = 2.2,
+    mix_broll: bool = False,
+    broll_cues: list[tuple[float, float, str, str]] | None = None,
+) -> Path:
+    """Build a crisp 1080x1920@30fps OpusClip-paced montage: semantic B-roll cutaways + zoomed live charts."""
+    charts = _available_chart_sources(manifest)
+    brolls = _available_brolls()
+    if not charts and not brolls:
+        raise FileNotFoundError("No Coach Zuri chart clips or B-roll assets found on disk")
+
+    crop_keys = list(CHART_CROPS.keys())
+    start_idx = crop_keys.index(primary_crop_key) if primary_crop_key in crop_keys else 0
+    timeline = build_opus_timeline(duration, broll_cues=broll_cues, cut_len=cut_len)
+
+    seg_files: list[Path] = []
+    broll_use_counts: dict[str, int] = {}
+    for seg_i, seg in enumerate(timeline):
+        seg_dur = max(0.1, float(seg["end"]) - float(seg["start"]))
+        seg_out = work / f"chart_seg_{seg_i:02d}.mp4"
+        frames = max(2, int(round(seg_dur * FPS)))
+
+        semantic_src: Path | None = None
+        if seg["kind"] == "broll" and seg["broll_id"]:
+            semantic_src = resolve_opus_broll_path(seg["broll_id"])
+
+        use_generic_broll = (
+            semantic_src is None
+            and mix_broll
+            and bool(brolls)
+            and (seg_i % 3 == 2)
+        )
+
+        if semantic_src is not None or use_generic_broll:
+            src = semantic_src if semantic_src is not None else brolls[seg_i % len(brolls)]
+            key = src.name
+            use_n = broll_use_counts.get(key, 0)
+            broll_use_counts[key] = use_n + 1
+            src_dur = max(1.0, ffprobe_duration(src))
+            # Vary offset cleanly if the same semantic B-roll appears twice in one clip
+            ss = ((use_n * 1.35) % max(0.3, src_dur - seg_dur - 0.1)) if src_dur > seg_dur + 0.25 else 0.0
+            vf = (
+                f"scale=1160:2062:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop=1160:2062,"
+                f"zoompan=z='1.0+0.06*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
+                f"eq=brightness=0.02:contrast=1.08:saturation=1.14,format=yuv420p"
+            )
+            _run([
+                "ffmpeg", "-y", "-ss", f"{ss:.2f}", "-i", str(src), "-t", f"{seg_dur:.3f}",
+                "-an", "-vf", vf, "-r", str(FPS),
+                "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
+                str(seg_out),
+            ])
+        else:
+            src = charts[seg_i % len(charts)] if charts else brolls[seg_i % len(brolls)]
+            src_dur = max(1.0, ffprobe_duration(src))
+            ss = (seg_i * 4.5 + 2.0) % max(1.0, src_dur - seg_dur - 0.2) if src_dur > seg_dur + 0.4 else 0.0
+            ck = crop_keys[(start_idx + seg_i) % len(crop_keys)]
+            cw, ch, cx, cy = CHART_CROPS[ck]
+            vf = (
+                f"crop={cw}:{ch}:{cx}:{cy},"
+                f"scale=1160:2062:flags=lanczos,"
+                f"zoompan=z='1.0+0.07*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
+                f"eq=contrast=1.12:saturation=1.18:brightness=0.03,"
+                f"vignette=PI/4.5,format=yuv420p"
+            )
+            _run([
+                "ffmpeg", "-y", "-ss", f"{ss:.2f}", "-i", str(src), "-t", f"{seg_dur:.3f}",
+                "-an", "-vf", vf, "-r", str(FPS),
+                "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
+                str(seg_out),
+            ])
+
+        seg_files.append(seg_out)
+
+    concat_txt = work / "chart_concat.txt"
+    concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in seg_files) + "\n", encoding="utf-8")
+    _run([
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+        "-t", f"{duration:.3f}", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+        "-r", str(FPS), "-pix_fmt", "yuv420p", "-an", str(out_mp4),
+    ])
+    return out_mp4
+
+
+def _mix_audio_with_cue_sfx(
+    voice_wav: Path,
+    duration: float,
+    out_wav: Path,
+    *,
+    intro_sfx: tuple[Path, float] | None = None,
+    cue_sfx: list[tuple[float, Path, float]] | None = None,
+) -> Path:
+    """Mix Coach Zuri voice with subtle transition SFX at intro and every OpusClip semantic B-roll cut-in."""
+    inputs: list[str] = ["-i", str(voice_wav)]
+    filters: list[str] = ["[0:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[v0]"]
+    mix_labels: list[str] = ["[v0]"]
+    idx = 1
+
+    events: list[tuple[float, Path, float]] = []
+    if intro_sfx is not None:
+        events.append((0.0, intro_sfx[0], intro_sfx[1]))
+    for t_s, wav_p, vol in cue_sfx or []:
+        if 0.0 <= t_s < duration - 0.15:
+            events.append((t_s, wav_p, vol))
+
+    for t_s, wav_p, vol in events:
+        inputs.extend(["-i", str(wav_p)])
+        delay_ms = max(0, int(round(t_s * 1000)))
+        lbl = f"s{idx}"
+        delay_part = f"adelay={delay_ms}|{delay_ms}," if delay_ms > 0 else ""
+        filters.append(
+            f"[{idx}:a]volume={vol:.2f},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,{delay_part}apad=whole_dur={duration:.3f}[{lbl}]"
+        )
+        mix_labels.append(f"[{lbl}]")
+        idx += 1
+
+    if len(mix_labels) == 1:
+        _run(["ffmpeg", "-y", "-i", str(voice_wav), "-t", f"{duration:.3f}", "-ar", "48000", "-ac", "2", str(out_wav)])
+        return out_wav
+
+    fc = ";".join(filters) + f";{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:normalize=0:dropout_transition=0[a]"
+    _run([
+        "ffmpeg", "-y", *inputs, "-t", f"{duration:.3f}",
+        "-filter_complex", fc, "-map", "[a]", "-ar", "48000", "-ac", "2", str(out_wav),
+    ])
+    return out_wav
+
+
+def _render_closing_clip(lang: str, duration: float, work: Path, out_mp4: Path) -> Path:
+    """Render the ultra-clean 2.5s minimal closing clip over bright morning B-roll."""
+    overlay_png = render_minimal_closing_png(lang, work / "closing_overlay.png")
+    brolls = _available_brolls()
+    if brolls:
+        src = brolls[0]
+        _run([
+            "ffmpeg", "-y",
+            "-stream_loop", "-1", "-i", str(src),
+            "-loop", "1", "-i", str(overlay_png),
+            "-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo",
+            "-t", f"{duration:.3f}",
+            "-filter_complex",
+            f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},boxblur=8:2,fps={FPS}[bg];"
+            f"[bg][1:v]overlay=0:0,format=yuv420p[v]",
+            "-map", "[v]", "-map", "2:a",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(out_mp4),
+        ])
+    else:
+        _run([
+            "ffmpeg", "-y", "-f", "lavfi", "-t", f"{duration:.3f}", "-i", f"color=c=#0f172a:s={W}x{H}:r={FPS}",
+            "-i", str(overlay_png),
+            "-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo",
+            "-filter_complex", "[0:v][1:v]overlay=0:0,format=yuv420p[v]",
+            "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(out_mp4),
+        ])
+    return out_mp4
+
+
+def _synthesize_tts(text: str, lang: str, out_mp3: Path, rate: str = "+8%") -> Path:
+    import edge_tts
+
+    voice = TTS_VOICE["es" if lang == "es" else "en"]
+
+    async def _go():
+        comm = edge_tts.Communicate(text, voice=voice, rate=rate)
+        await comm.save(str(out_mp3))
+
+    asyncio.run(_go())
+    return out_mp3
+
+
+def _escape_ass_path(p: Path) -> str:
+    return str(p).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+
+
+def _finalize_video_audio(raw_mp4: Path, out_mp4: Path) -> Path:
+    """Normalize final Short to 1080x1920@30fps H.264 + AAC 48kHz stereo at -14 LUFS (-1.5 dBTP)."""
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    _run([
+        "ffmpeg", "-y", "-i", str(raw_mp4),
+        "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},fps={FPS},format=yuv420p",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
+        "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-movflags", "+faststart", str(out_mp4),
+    ])
+    return out_mp4
+
+
+def render_viral_short(
+    lang: str,
+    work: Path,
+    out_mp4: Path,
+    *,
+    format_override: str = "auto",
+    clip_id: str | None = None,
+    shirt_override: str | None = None,
+    now: dt.datetime | None = None,
+    manifest_path: Path | None = None,
+) -> dict[str, Any]:
+    """Render one viral Short in Format A (reaction), Format B (pure_zuri), or Format C (candle_breakdown)."""
+    lang = "es" if lang == "es" else "en"
+    when = now or dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))
+    work.mkdir(parents=True, exist_ok=True)
+
+    fmt = select_format_for_date(lang, when, format_override=format_override)
+    manifest = load_zuri_manifest(manifest_path)
+    zuri_src = Path(manifest["source_audio_video"])
+
+    whoosh_wav = generate_sfx_wav("whoosh", work / "whoosh.wav", 0.42)
+    riser_wav = generate_sfx_wav("riser", work / "riser.wav", 0.65)
+    bass_wav = generate_sfx_wav("bass_hit", work / "bass_hit.wav", 0.35)
+    pop_wav = generate_sfx_wav("pop", work / "pop.wav", 0.20)
+    sfx_map = {"whoosh": whoosh_wav, "pop": pop_wav, "riser": riser_wav, "bass_hit": bass_wav}
+
+    closing_dur = 2.5
+    closing_mp4 = _render_closing_clip(lang, closing_dur, work, work / "closing.mp4")
+
+    if fmt == "reaction":
+        # Format A: Andres natural casual lip-sync hook + Coach Zuri real voice & live charts + minimal closing
+        hook = select_andres_hook(lang, when, shirt_override=shirt_override)
+        hook_src = resolve_andres_hook_path(hook["filename"])
+        hook_dur = min(4.10, ffprobe_duration(hook_src))
+
+        zuri_clip = select_zuri_clip_for_date(lang, when, manifest=manifest, clip_id=clip_id)
+        z_start = float(zuri_clip["start_s"])
+        z_dur = min(20.0, float(zuri_clip["end_s"]) - z_start)
+
+        # 1) Hook clip with subtle dynamic zoom + captions
+        hook_ass = build_viral_ass(hook["cues"], work / "hook.ass", margin_v=430)
+        hook_frames = max(2, int(round(hook_dur * FPS)))
+        hook_out = work / "part_hook.mp4"
+        _run([
+            "ffmpeg", "-y", "-i", str(hook_src), "-t", f"{hook_dur:.3f}",
+            "-vf",
+            f"scale=1134:2016:flags=lanczos,"
+            f"zoompan=z='1.0+0.05*(on/{hook_frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
+            f"ass='{_escape_ass_path(hook_ass)}',format=yuv420p",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(hook_out),
+        ])
+
+        # 2) Coach Zuri real voice + live zoomed trading charts + live pill + viral captions
+        zuri_audio = work / "zuri_voice.wav"
+        z_fade_st = max(0.0, z_dur - 0.15)
+        _run([
+            "ffmpeg", "-y", "-ss", f"{z_start:.3f}", "-i", str(zuri_src), "-t", f"{z_dur:.3f}",
+            "-vn", "-af", f"highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=out:st={z_fade_st:.3f}:d=0.15",
+            "-ar", "48000", "-ac", "2", str(zuri_audio),
+        ])
+        broll_cues = zuri_clip.get("broll_cues") or []
+        chart_bg = _render_chart_montage(
+            z_dur, work, work / "zuri_chart_bg.mp4",
+            manifest=manifest, primary_crop_key=zuri_clip.get("chart_crop", "nas_top"),
+            cut_len=2.2, mix_broll=False, broll_cues=broll_cues,
+        )
+        cue_sfx_events = [
+            (float(c[0]), sfx_map.get(str(c[3]) if len(c) > 3 else "whoosh", whoosh_wav), 0.26)
+            for c in broll_cues if float(c[0]) > 0.25
+        ]
+        zuri_mixed_audio = _mix_audio_with_cue_sfx(
+            zuri_audio, z_dur, work / "zuri_voice_sfx.wav",
+            intro_sfx=(whoosh_wav, 0.34), cue_sfx=cue_sfx_events,
+        )
+        cues_raw = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
+        zuri_cues = [(float(s), min(z_dur, float(e)), str(t), int(hl)) for s, e, t, hl in cues_raw if float(s) < z_dur]
+        zuri_ass = build_viral_ass(zuri_cues, work / "zuri.ass", margin_v=510)
+        pill_png = render_live_pill_png(LIVE_PILL[lang], work / "live_pill.png")
+
+        zuri_out = work / "part_zuri.mp4"
+        _run([
+            "ffmpeg", "-y",
+            "-i", str(chart_bg), "-i", str(pill_png),
+            "-i", str(zuri_mixed_audio),
+            "-t", f"{z_dur:.3f}",
+            "-filter_complex",
+            f"[0:v][1:v]overlay=0:0,ass='{_escape_ass_path(zuri_ass)}',format=yuv420p[v]",
+            "-map", "[v]", "-map", "2:a",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(zuri_out),
+        ])
+
+        concat_list = work / "final_concat.txt"
+        concat_list.write_text(
+            f"file '{hook_out.as_posix()}'\nfile '{zuri_out.as_posix()}'\nfile '{closing_mp4.as_posix()}'\n",
+            encoding="utf-8",
+        )
+        raw_out = work / "raw_final.mp4"
+        _run([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(raw_out),
+        ])
+        _finalize_video_audio(raw_out, out_mp4)
+
+        headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
+        validate_copy(headline, lang)
+        return {
+            "engine_version": "viral_v1",
+            "format_used": fmt,
+            "lang": lang,
+            "date": when.strftime("%Y-%m-%d"),
+            "zuri_clip_id": zuri_clip["id"],
+            "andres_hook_id": hook["id"],
+            "andres_shirt": hook["shirt"],
+            "broll_cues_used": [c[2] for c in broll_cues],
+            "headline": headline,
+            "topic": zuri_clip["topic"],
+            "duration_s": round(ffprobe_duration(out_mp4), 2),
+            "closing_disclaimer": CLOSING_DISCLAIMER[lang],
+        }
+
+    if fmt == "pure_zuri":
+        # Format B: Instant cold open straight into Coach Zuri's real voice (OpusClip / Hormozi)
+        zuri_clip = select_zuri_clip_for_date(lang, when, manifest=manifest, clip_id=clip_id)
+        z_start = float(zuri_clip["start_s"])
+        z_dur = min(20.0, float(zuri_clip["end_s"]) - z_start)
+
+        zuri_audio = work / "zuri_voice.wav"
+        z_fade_st = max(0.0, z_dur - 0.15)
+        _run([
+            "ffmpeg", "-y", "-ss", f"{z_start:.3f}", "-i", str(zuri_src), "-t", f"{z_dur:.3f}",
+            "-vn", "-af", f"highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=out:st={z_fade_st:.3f}:d=0.15",
+            "-ar", "48000", "-ac", "2", str(zuri_audio),
+        ])
+        broll_cues = zuri_clip.get("broll_cues") or []
+        chart_bg = _render_chart_montage(
+            z_dur, work, work / "zuri_chart_bg.mp4",
+            manifest=manifest, primary_crop_key=zuri_clip.get("chart_crop", "spx_mid"),
+            cut_len=2.2, mix_broll=False, broll_cues=broll_cues,
+        )
+        headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
+        validate_copy(headline, lang)
+        head_png = render_top_headline_png(headline, work / "cold_open_head.png")
+        cues_raw = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
+        zuri_cues = [(float(s), min(z_dur, float(e)), str(t), int(hl)) for s, e, t, hl in cues_raw if float(s) < z_dur]
+        zuri_ass = build_viral_ass(zuri_cues, work / "zuri_pure.ass", accent_bgr="&H0099D334&", margin_v=520)
+
+        zuri_out = work / "part_pure_zuri.mp4"
+        _run([
+            "ffmpeg", "-y",
+            "-i", str(chart_bg), "-i", str(head_png),
+            "-i", str(zuri_audio), "-i", str(bass_wav),
+            "-t", f"{z_dur:.3f}",
+            "-filter_complex",
+            f"[0:v][1:v]overlay=0:0:enable='between(t,0,2.5)',ass='{_escape_ass_path(zuri_ass)}',format=yuv420p[v];"
+            f"[3:a]volume=0.38,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
+            f"[2:a][sfx]amix=inputs=2:duration=first:dropout_transition=0[a]",
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(zuri_out),
+        ])
+
+        concat_list = work / "final_concat.txt"
+        concat_list.write_text(
+            f"file '{zuri_out.as_posix()}'\nfile '{closing_mp4.as_posix()}'\n",
+            encoding="utf-8",
+        )
+        raw_out = work / "raw_final.mp4"
+        _run([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(raw_out),
+        ])
+        _finalize_video_audio(raw_out, out_mp4)
+
+        return {
+            "engine_version": "viral_v1",
+            "format_used": fmt,
+            "lang": lang,
+            "date": when.strftime("%Y-%m-%d"),
+            "zuri_clip_id": zuri_clip["id"],
+            "andres_hook_id": None,
+            "headline": headline,
+            "topic": zuri_clip["topic"],
+            "duration_s": round(ffprobe_duration(out_mp4), 2),
+            "closing_disclaimer": CLOSING_DISCLAIMER[lang],
+        }
+
+    # Format C: candle_breakdown (Fast MrBeast-paced 9:30 breakdown, 6 rotating scripts)
+    script = select_breakdown_script_for_date(lang, when)
+    headline = script["headline"]
+    validate_copy(headline, lang)
+    validate_copy(script["spoken"], lang)
+
+    tts_mp3 = _synthesize_tts(script["spoken"], lang, work / "breakdown_tts.mp3", rate="+8%")
+    tts_dur = ffprobe_duration(tts_mp3)
+    body_dur = max(16.0, min(19.5, tts_dur + 0.6))
+
+    # Scale cue timings proportionally to actual TTS duration
+    orig_end = max(e for _, e, _, _ in script["cues"])
+    scale_t = tts_dur / max(1.0, orig_end)
+    scaled_cues = [(s * scale_t, e * scale_t, txt, hl) for s, e, txt, hl in script["cues"]]
+
+    chart_bg = _render_chart_montage(
+        body_dur, work, work / "breakdown_bg.mp4",
+        manifest=manifest, primary_crop_key="nas_low",
+        cut_len=2.1, mix_broll=True,
+    )
+    head_png = render_top_headline_png(headline, work / "breakdown_head.png", accent_rgb=(52, 211, 153))
+    bd_ass = build_viral_ass(scaled_cues, work / "breakdown.ass", accent_bgr="&H0047E0FF&", margin_v=510)
+
+    body_out = work / "part_breakdown.mp4"
+    _run([
+        "ffmpeg", "-y",
+        "-i", str(chart_bg), "-i", str(head_png),
+        "-i", str(tts_mp3), "-i", str(riser_wav),
+        "-t", f"{body_dur:.3f}",
+        "-filter_complex",
+        f"[0:v][1:v]overlay=0:0:enable='between(t,0,2.2)',ass='{_escape_ass_path(bd_ass)}',format=yuv420p[v];"
+        f"[2:a]apad=whole_dur={body_dur:.3f},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[vo];"
+        f"[3:a]volume=0.32,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
+        f"[vo][sfx]amix=inputs=2:duration=first:dropout_transition=0[a]",
+        "-map", "[v]", "-map", "[a]",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(body_out),
+    ])
+
+    concat_list = work / "final_concat.txt"
+    concat_list.write_text(
+        f"file '{body_out.as_posix()}'\nfile '{closing_mp4.as_posix()}'\n",
+        encoding="utf-8",
+    )
+    raw_out = work / "raw_final.mp4"
+    _run([
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(raw_out),
+    ])
+    _finalize_video_audio(raw_out, out_mp4)
+
+    return {
+        "engine_version": "viral_v1",
+        "format_used": fmt,
+        "lang": lang,
+        "date": when.strftime("%Y-%m-%d"),
+        "zuri_clip_id": None,
+        "andres_hook_id": None,
+        "breakdown_script_id": script["id"],
+        "headline": headline,
+        "topic": script["topic"],
+        "duration_s": round(ffprobe_duration(out_mp4), 2),
+        "closing_disclaimer": CLOSING_DISCLAIMER[lang],
+    }
