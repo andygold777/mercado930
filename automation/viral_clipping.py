@@ -68,10 +68,17 @@ CLOSING_DISCLAIMER = {
     "en": "Educational only.",
 }
 
-CLOSING_TAG = {
-    "es": "@mercado930 · Enlace en el perfil",
-    "en": "@andrewtradesdaily · Link in profile",
+CLOSING_CTA_HEADLINE = {
+    "es": "VECTOR GAMES + CALCULADORA 1% GRATIS",
+    "en": "VECTOR GAMES + FREE 1% CALCULATOR",
 }
+
+CLOSING_CTA_PILL = {
+    "es": "LINK EN EL PERFIL • @mercado930",
+    "en": "LINK IN BIO • @andrewtradesdaily",
+}
+
+CLOSING_TAG = CLOSING_CTA_PILL
 
 LIVE_PILL = {
     "es": "Coach Zuri · En vivo",
@@ -794,33 +801,89 @@ def render_live_pill_png(text: str, out_png: Path) -> Path:
 
 
 def render_minimal_closing_png(lang: str, out_png: Path) -> Path:
-    """Render an ultra-clean minimal 2.5s closing overlay — NO giant green CTA card, NO calculator."""
+    """Render a sleek modern ~2.6s frosted dark-glass closing CTA overlay over blurred moving B-roll."""
+    lang_key = "es" if lang == "es" else "en"
+    headline = CLOSING_CTA_HEADLINE[lang_key]
+    pill = CLOSING_CTA_PILL[lang_key]
+    disc = CLOSING_DISCLAIMER[lang_key]
+    validate_copy(headline, lang_key)
+    validate_copy(pill, lang_key)
+
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    # Soft dark gradient band only around center/bottom so bright B-roll stays visible
-    draw.rectangle([0, 0, W, H], fill=(8, 11, 16, 130))
+    # Translucent dark tint so blurred moving B-roll stays rich behind the glass card
+    draw.rectangle([0, 0, W, H], fill=(8, 12, 20, 122))
 
-    tag = CLOSING_TAG["es" if lang == "es" else "en"]
-    disc = CLOSING_DISCLAIMER["es" if lang == "es" else "en"]
-    validate_copy(tag, lang)
+    # Centered frosted dark-glass card with subtle warm gold accent border
+    cx0, cy0, cx1, cy1 = 76, 715, W - 76, 1110
+    # Soft outer shadow
+    draw.rounded_rectangle([cx0 - 6, cy0 + 10, cx1 + 6, cy1 + 18], radius=44, fill=(0, 0, 0, 115))
+    # Frosted dark-glass surface
+    draw.rounded_rectangle(
+        [cx0, cy0, cx1, cy1],
+        radius=40,
+        fill=(14, 18, 28, 226),
+        outline=(245, 197, 66, 205),
+        width=3,
+    )
+    # Subtle inner glass top rim highlight
+    draw.rounded_rectangle(
+        [cx0 + 6, cy0 + 6, cx1 - 6, cy1 - 6],
+        radius=35,
+        outline=(255, 255, 255, 34),
+        width=1,
+    )
 
-    f_tag = _load_pil_font(46, bold=True)
-    bbox = draw.textbbox((0, 0), tag, font=f_tag)
-    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    pad_x, pad_y = 44, 24
-    cy = H // 2 - 40
-    bx0 = (W - tw) // 2 - pad_x
-    bx1 = (W + tw) // 2 + pad_x
-    by0 = cy - th // 2 - pad_y
-    by1 = cy + th // 2 + pad_y
-    draw.rounded_rectangle([bx0, by0, bx1, by1], radius=28, fill=(14, 18, 26, 210), outline=(255, 255, 255, 110), width=3)
-    draw.text(((W - tw) // 2, by0 + pad_y - bbox[1]), tag, font=f_tag, fill=(255, 255, 255, 255))
+    # Subtle warm gold top accent bar
+    bar_w, bar_h = 112, 6
+    draw.rounded_rectangle(
+        [(W - bar_w) // 2, cy0 + 44, (W + bar_w) // 2, cy0 + 44 + bar_h],
+        radius=3,
+        fill=(245, 197, 66, 240),
+    )
+
+    # Clean bold 2-line centered headline
+    if lang_key == "es":
+        line1, line2 = "VECTOR GAMES +", "CALCULADORA 1% GRATIS"
+    else:
+        line1, line2 = "VECTOR GAMES +", "FREE 1% CALCULATOR"
+
+    f_head1 = _load_pil_font(54, bold=True)
+    f_head2 = _load_pil_font(50, bold=True)
+
+    b1 = draw.textbbox((0, 0), line1, font=f_head1)
+    w1, h1 = b1[2] - b1[0], b1[3] - b1[1]
+    y1 = cy0 + 96
+    draw.text(((W - w1) // 2, y1 - b1[1]), line1, font=f_head1, fill=(255, 255, 255, 255))
+
+    b2 = draw.textbbox((0, 0), line2, font=f_head2)
+    w2, h2 = b2[2] - b2[0], b2[3] - b2[1]
+    y2 = y1 + h1 + 22
+    draw.text(((W - w2) // 2, y2 - b2[1]), line2, font=f_head2, fill=(248, 224, 140, 255))
+
+    # Bright warm-gold action pill button
+    f_pill = _load_pil_font(38, bold=True)
+    pb = draw.textbbox((0, 0), pill, font=f_pill)
+    pw, ph = pb[2] - pb[0], pb[3] - pb[1]
+    pill_pad_x, pill_pad_y = 44, 24
+    px0 = max(cx0 + 36, (W - pw) // 2 - pill_pad_x)
+    px1 = min(cx1 - 36, (W + pw) // 2 + pill_pad_x)
+    py0 = y2 + h2 + 64
+    py1 = py0 + ph + pill_pad_y * 2
+    draw.rounded_rectangle(
+        [px0, py0, px1, py1],
+        radius=44,
+        fill=(245, 197, 66, 255),
+        outline=(255, 238, 175, 220),
+        width=2,
+    )
+    draw.text(((W - pw) // 2, py0 + pill_pad_y - pb[1]), pill, font=f_pill, fill=(14, 18, 28, 255))
 
     # Single small clean closing disclaimer at bottom safe zone
     f_disc = _load_pil_font(28, bold=False)
     db = draw.textbbox((0, 0), disc, font=f_disc)
     dw = db[2] - db[0]
-    draw.text(((W - dw) // 2, H - 250), disc, font=f_disc, fill=(220, 226, 236, 210))
+    draw.text(((W - dw) // 2, H - 250), disc, font=f_disc, fill=(220, 226, 236, 215))
 
     img.save(out_png)
     return out_png
@@ -1069,32 +1132,59 @@ def _mix_audio_with_cue_sfx(
     return out_wav
 
 
-def _render_closing_clip(lang: str, duration: float, work: Path, out_mp4: Path) -> Path:
-    """Render the ultra-clean 2.5s minimal closing clip over bright morning B-roll."""
+def _render_closing_clip(
+    lang: str,
+    duration: float,
+    work: Path,
+    out_mp4: Path,
+    *,
+    sfx_pop: Path | None = None,
+) -> Path:
+    """Render the sleek ~2.6s closing CTA clip with smooth fade/pop entrance over blurred moving B-roll."""
     overlay_png = render_minimal_closing_png(lang, work / "closing_overlay.png")
     brolls = _available_brolls()
+    ov_chain = (
+        f"[1:v]format=rgba,fade=t=in:st=0:d=0.28:alpha=1[ov];"
+        f"[bg][ov]overlay=x=0:y='max(0,(1-t/0.28)*26)':shortest=1,format=yuv420p[v]"
+    )
+    if sfx_pop is not None and sfx_pop.is_file():
+        audio_inputs = ["-i", str(sfx_pop)]
+        audio_filter = (
+            f";[2:a]volume=0.30,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+            f"adelay=60|60,apad=whole_dur={duration:.3f}[a]"
+        )
+        audio_map = "[a]"
+    else:
+        audio_inputs = ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
+        audio_filter = ""
+        audio_map = "2:a"
+
     if brolls:
         src = brolls[0]
+        frames = max(2, int(round(duration * FPS)))
         _run([
             "ffmpeg", "-y",
             "-stream_loop", "-1", "-i", str(src),
-            "-loop", "1", "-i", str(overlay_png),
-            "-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo",
+            "-loop", "1", "-t", f"{duration:.3f}", "-i", str(overlay_png),
+            *audio_inputs,
             "-t", f"{duration:.3f}",
             "-filter_complex",
-            f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},boxblur=8:2,fps={FPS}[bg];"
-            f"[bg][1:v]overlay=0:0,format=yuv420p[v]",
-            "-map", "[v]", "-map", "2:a",
+            f"[0:v]scale=1140:2026:force_original_aspect_ratio=increase:flags=lanczos,crop=1140:2026,"
+            f"zoompan=z='1.0+0.04*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
+            f"boxblur=10:2[bg];"
+            f"{ov_chain}{audio_filter}",
+            "-map", "[v]", "-map", audio_map,
             "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(out_mp4),
         ])
     else:
         _run([
             "ffmpeg", "-y", "-f", "lavfi", "-t", f"{duration:.3f}", "-i", f"color=c=#0f172a:s={W}x{H}:r={FPS}",
-            "-i", str(overlay_png),
-            "-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo",
-            "-filter_complex", "[0:v][1:v]overlay=0:0,format=yuv420p[v]",
-            "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+            "-loop", "1", "-t", f"{duration:.3f}", "-i", str(overlay_png),
+            *audio_inputs,
+            "-t", f"{duration:.3f}",
+            "-filter_complex", f"[0:v]format=yuv420p[bg];{ov_chain}{audio_filter}",
+            "-map", "[v]", "-map", audio_map, "-c:v", "libx264", "-preset", "fast", "-crf", "18",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(out_mp4),
         ])
     return out_mp4
@@ -1157,8 +1247,8 @@ def render_viral_short(
     pop_wav = generate_sfx_wav("pop", work / "pop.wav", 0.20)
     sfx_map = {"whoosh": whoosh_wav, "pop": pop_wav, "riser": riser_wav, "bass_hit": bass_wav}
 
-    closing_dur = 2.5
-    closing_mp4 = _render_closing_clip(lang, closing_dur, work, work / "closing.mp4")
+    closing_dur = 2.6
+    closing_mp4 = _render_closing_clip(lang, closing_dur, work, work / "closing.mp4", sfx_pop=pop_wav)
 
     if fmt == "reaction":
         # Format A: Andres natural casual lip-sync hook + Coach Zuri real voice & live charts + minimal closing
@@ -1171,7 +1261,7 @@ def render_viral_short(
         z_dur = min(20.0, float(zuri_clip["end_s"]) - z_start)
 
         # 1) Hook clip with subtle dynamic zoom + captions
-        hook_ass = build_viral_ass(hook["cues"], work / "hook.ass", margin_v=430)
+        hook_ass = build_viral_ass(hook["cues"], work / "hook.ass", margin_v=260)
         hook_frames = max(2, int(round(hook_dur * FPS)))
         hook_out = work / "part_hook.mp4"
         _run([
@@ -1251,6 +1341,8 @@ def render_viral_short(
             "headline": headline,
             "topic": zuri_clip["topic"],
             "duration_s": round(ffprobe_duration(out_mp4), 2),
+            "closing_cta_headline": CLOSING_CTA_HEADLINE[lang],
+            "closing_cta_pill": CLOSING_CTA_PILL[lang],
             "closing_disclaimer": CLOSING_DISCLAIMER[lang],
         }
 
@@ -1318,6 +1410,8 @@ def render_viral_short(
             "headline": headline,
             "topic": zuri_clip["topic"],
             "duration_s": round(ffprobe_duration(out_mp4), 2),
+            "closing_cta_headline": CLOSING_CTA_HEADLINE[lang],
+            "closing_cta_pill": CLOSING_CTA_PILL[lang],
             "closing_disclaimer": CLOSING_DISCLAIMER[lang],
         }
 
@@ -1384,5 +1478,7 @@ def render_viral_short(
         "headline": headline,
         "topic": script["topic"],
         "duration_s": round(ffprobe_duration(out_mp4), 2),
-        "closing_disclaimer": CLOSING_DISCLAIMER[lang],
+        "closing_cta_headline": CLOSING_CTA_HEADLINE[lang],
+            "closing_cta_pill": CLOSING_CTA_PILL[lang],
+            "closing_disclaimer": CLOSING_DISCLAIMER[lang],
     }
