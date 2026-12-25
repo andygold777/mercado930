@@ -28,6 +28,8 @@ jobs:
       YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
       MERCADO930_BOT_TOKEN: ${{ secrets.MERCADO930_BOT_TOKEN }}
       TIKTOK_DELIVERY_CHAT_ID: ${{ secrets.TIKTOK_DELIVERY_CHAT_ID }}
+      MERCADO930_TRACKER_URL: ${{ vars.MERCADO930_TRACKER_URL || secrets.MERCADO930_TRACKER_URL }}
+      CLICK_STATS_TOKEN: ${{ secrets.CLICK_STATS_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

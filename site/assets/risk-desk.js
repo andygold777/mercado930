@@ -159,6 +159,15 @@
     }
 
     fillBuyingPower($("balance").value, r.riskAmount);
+    syncChecklistLink(riskPct);
+  }
+
+  function syncChecklistLink(pct) {
+    var link = $("calc-funnel-link");
+    if (!link || !window.LotCalc || !LotCalc.checklistDeepLink) return;
+    var lang = es ? "es" : "en";
+    link.setAttribute("href", LotCalc.checklistDeepLink(lang, pct));
+    link.setAttribute("data-risk-bucket", LotCalc.riskBucket(pct));
   }
 
   function tickClock() {

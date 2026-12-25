@@ -140,6 +140,23 @@
     return US100_CONTRACTS[key] != null ? US100_CONTRACTS[key] : US100_CONTRACTS.standard;
   }
 
+  /**
+   * Telegram /start payload bucket from the selected risk %.
+   * 1 -> 1pct, 0.5 -> 0_5pct, 1.5 -> 1_5pct, 2 -> 2pct.
+   */
+  function riskBucket(pct) {
+    var n = Number(pct);
+    if (!isFinite(n) || n <= 0) n = 1;
+    var raw = String(Math.round(n * 100) / 100);
+    if (raw.indexOf(".") >= 0) raw = raw.replace(".", "_");
+    return raw + "pct";
+  }
+
+  function checklistDeepLink(lang, pct) {
+    var code = String(lang || "es").toLowerCase() === "en" ? "en" : "es";
+    return "https://t.me/mercado930_bot?start=calc_" + code + "_" + riskBucket(pct);
+  }
+
   return {
     INSTRUMENTS: INSTRUMENTS,
     US100_CONTRACTS: US100_CONTRACTS,
@@ -147,6 +164,8 @@
     floorToStep: floorToStep,
     usdjpyPipValuePerLot: usdjpyPipValuePerLot,
     buyingPowerContext: buyingPowerContext,
-    us100ValuePerUnit: us100ValuePerUnit
+    us100ValuePerUnit: us100ValuePerUnit,
+    riskBucket: riskBucket,
+    checklistDeepLink: checklistDeepLink
   };
 });

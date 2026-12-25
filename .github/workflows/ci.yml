@@ -21,6 +21,11 @@ jobs:
           cache: pip
           cache-dependency-path: automation/requirements.txt
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: Install FFmpeg
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
@@ -33,4 +38,4 @@ jobs:
         run: pip install -r automation/requirements.txt pytest
 
       - name: Unit tests
-        run: python3 -m pytest automation/tests -q
+        run: python3 -m pytest -q

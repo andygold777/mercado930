@@ -24,7 +24,7 @@ import os
 import sqlite3
 import sys
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -68,6 +68,9 @@ def tracked_url(
     hook_id: str = "",
     video_id: str = "",
     utm_medium: str = "",
+    utm_content: str = "",
+    utm_source: str = "",
+    utm_campaign: str = "",
 ) -> str:
     """Public HTTPS /go/<slug> URL, or a UTM-tagged destination if tracking is disabled."""
     dest = resolve_destination(slug)
@@ -80,14 +83,25 @@ def tracked_url(
             query["hook"] = hook_id
         if video_id:
             query["vid"] = video_id
+        if utm_source:
+            query["utm_source"] = utm_source
+        if utm_medium:
+            query["utm_medium"] = utm_medium
+        if utm_campaign:
+            query["utm_campaign"] = utm_campaign
+        if utm_content:
+            query["utm_content"] = utm_content
         encoded = urllib.parse.urlencode({k: v for k, v in query.items() if v})
         return f"{public}/go/{slug}" + (f"?{encoded}" if encoded else "")
     medium = utm_medium or src or "direct"
-    extra = urllib.parse.urlencode({
-        "utm_source": "mercado930",
+    extra_map = {
+        "utm_source": utm_source or "mercado930",
         "utm_medium": medium,
-        "utm_campaign": slug,
-    })
+        "utm_campaign": utm_campaign or slug,
+    }
+    if utm_content:
+        extra_map["utm_content"] = utm_content
+    extra = urllib.parse.urlencode(extra_map)
     sep = "&" if "?" in dest else "?"
     return f"{dest}{sep}{extra}"
 
@@ -133,15 +147,29 @@ def _connect(path: Path) -> sqlite3.Connection:
             slug TEXT NOT NULL,
             src TEXT NOT NULL DEFAULT '',
             hook_id TEXT NOT NULL DEFAULT '',
-            video_id TEXT NOT NULL DEFAULT ''
+            video_id TEXT NOT NULL DEFAULT '',
+            utm_source TEXT NOT NULL DEFAULT '',
+            utm_medium TEXT NOT NULL DEFAULT '',
+            utm_campaign TEXT NOT NULL DEFAULT '',
+            utm_content TEXT NOT NULL DEFAULT ''
         )
         """
     )
+    _migrate_click_columns(conn)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_clicks_ts ON clicks(ts)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_clicks_slug ON clicks(slug)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_clicks_hook ON clicks(hook_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_clicks_utm_content ON clicks(utm_content)")
     conn.commit()
     return conn
+
+
+def _migrate_click_columns(conn: sqlite3.Connection) -> None:
+    """Idempotent ALTER TABLE for production DBs created before UTM columns."""
+    existing = {str(row[1]) for row in conn.execute("PRAGMA table_info(clicks)").fetchall()}
+    for column in ("utm_source", "utm_medium", "utm_campaign", "utm_content"):
+        if column not in existing:
+            conn.execute(f"ALTER TABLE clicks ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
 
 
 def resolve_destination(slug: str) -> str | None:
@@ -157,6 +185,10 @@ def record_click(
     hook_id: str = "",
     video_id: str = "",
     db_path: str | Path | None = None,
+    utm_source: str = "",
+    utm_medium: str = "",
+    utm_campaign: str = "",
+    utm_content: str = "",
 ) -> dict[str, Any]:
     """Insert one click row. Safe to call from the Telegram bot without HTTP."""
     dest = resolve_destination(slug)
@@ -167,13 +199,22 @@ def record_click(
     conn = _connect(path)
     try:
         cur = conn.execute(
-            "INSERT INTO clicks (ts, slug, src, hook_id, video_id) VALUES (?, ?, ?, ?, ?)",
+            """
+            INSERT INTO clicks (
+                ts, slug, src, hook_id, video_id,
+                utm_source, utm_medium, utm_campaign, utm_content
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
             (
                 stamp,
                 slug.strip().lower(),
                 str(src or "")[:120],
                 str(hook_id or "")[:120],
                 str(video_id or "")[:64],
+                str(utm_source or "")[:120],
+                str(utm_medium or "")[:120],
+                str(utm_campaign or "")[:120],
+                str(utm_content or "")[:180],
             ),
         )
         conn.commit()
@@ -187,6 +228,10 @@ def record_click(
         "src": str(src or ""),
         "hook_id": str(hook_id or ""),
         "video_id": str(video_id or ""),
+        "utm_source": str(utm_source or ""),
+        "utm_medium": str(utm_medium or ""),
+        "utm_campaign": str(utm_campaign or ""),
+        "utm_content": str(utm_content or ""),
         "destination": dest,
         "db_path": str(path),
     }
@@ -199,33 +244,82 @@ def load_clicks(path: str | Path | None = None) -> list[dict[str, Any]]:
     conn = _connect(target)
     try:
         rows = conn.execute(
-            "SELECT id, ts, slug, src, hook_id, video_id FROM clicks ORDER BY id ASC"
+            """
+            SELECT id, ts, slug, src, hook_id, video_id,
+                   utm_source, utm_medium, utm_campaign, utm_content
+            FROM clicks ORDER BY id ASC
+            """
         ).fetchall()
     finally:
         conn.close()
     return [dict(row) for row in rows]
 
 
-def stats_summary(path: str | Path | None = None) -> dict[str, Any]:
+def _parse_click_ts(value: str) -> datetime | None:
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    try:
+        stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(timezone.utc)
+
+
+def stats_summary(path: str | Path | None = None, days: int | None = None) -> dict[str, Any]:
     rows = load_clicks(path)
+    if days is not None:
+        try:
+            window = max(1, int(days))
+        except (TypeError, ValueError):
+            window = 7
+        cutoff = datetime.now(timezone.utc) - timedelta(days=window)
+        filtered = []
+        for row in rows:
+            stamp = _parse_click_ts(str(row.get("ts") or ""))
+            if stamp is None or stamp < cutoff:
+                continue
+            filtered.append(row)
+        rows = filtered
     by_slug: dict[str, int] = {}
     by_src: dict[str, int] = {}
     by_hook: dict[str, int] = {}
+    by_utm_content: dict[str, int] = {}
+    by_utm_source: dict[str, int] = {}
+    by_utm_medium: dict[str, int] = {}
+    by_utm_campaign: dict[str, int] = {}
     for row in rows:
         slug = str(row.get("slug") or "")
         src = str(row.get("src") or "") or "(none)"
         hook = str(row.get("hook_id") or "") or "(none)"
+        content = str(row.get("utm_content") or "") or "(none)"
+        source = str(row.get("utm_source") or "") or "(none)"
+        medium = str(row.get("utm_medium") or "") or "(none)"
+        campaign = str(row.get("utm_campaign") or "") or "(none)"
         by_slug[slug] = by_slug.get(slug, 0) + 1
         by_src[src] = by_src.get(src, 0) + 1
         by_hook[hook] = by_hook.get(hook, 0) + 1
-    return {
+        by_utm_content[content] = by_utm_content.get(content, 0) + 1
+        by_utm_source[source] = by_utm_source.get(source, 0) + 1
+        by_utm_medium[medium] = by_utm_medium.get(medium, 0) + 1
+        by_utm_campaign[campaign] = by_utm_campaign.get(campaign, 0) + 1
+    payload = {
         "ok": True,
         "total": len(rows),
         "by_slug": dict(sorted(by_slug.items(), key=lambda kv: (-kv[1], kv[0]))),
         "by_src": dict(sorted(by_src.items(), key=lambda kv: (-kv[1], kv[0]))),
         "by_hook_id": dict(sorted(by_hook.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "by_utm_content": dict(sorted(by_utm_content.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "by_utm_source": dict(sorted(by_utm_source.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "by_utm_medium": dict(sorted(by_utm_medium.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "by_utm_campaign": dict(sorted(by_utm_campaign.items(), key=lambda kv: (-kv[1], kv[0]))),
         "whitelist": sorted(ALLOWED_SLUGS),
     }
+    if days is not None:
+        payload["days"] = int(days) if str(days).isdigit() else days
+    return payload
 
 
 def _query_map(query: str) -> dict[str, str]:
@@ -293,7 +387,14 @@ class ClickTrackerHandler(BaseHTTPRequestHandler):
             if not _authorized_stats(self, query):
                 self._json(401, {"ok": False, "error": "unauthorized"})
                 return
-            self._json(200, stats_summary(self.db_file))
+            days_raw = (query.get("days") or "").strip()
+            days = None
+            if days_raw:
+                try:
+                    days = int(days_raw)
+                except ValueError:
+                    days = 7
+            self._json(200, stats_summary(self.db_file, days=days))
             return
 
         if path.startswith("/go/"):
@@ -309,10 +410,14 @@ class ClickTrackerHandler(BaseHTTPRequestHandler):
             try:
                 record_click(
                     slug,
-                    src=query.get("src") or "",
+                    src=query.get("src") or query.get("utm_medium") or "",
                     hook_id=query.get("hook") or query.get("hook_id") or "",
                     video_id=query.get("vid") or query.get("video_id") or "",
                     db_path=self.db_file,
+                    utm_source=query.get("utm_source") or "",
+                    utm_medium=query.get("utm_medium") or "",
+                    utm_campaign=query.get("utm_campaign") or "",
+                    utm_content=query.get("utm_content") or "",
                 )
             except Exception as exc:
                 self._json(500, {"ok": False, "error": str(exc)})

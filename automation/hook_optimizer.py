@@ -33,6 +33,7 @@ VIEW_BLEND = 0.40
 CLICK_BLEND = 0.60
 UPLOADED_CAP = 80
 CLICK_LOOKBACK_DAYS = 7
+TRACKER_TIMEOUT_S = 4
 
 
 def _env(name: str) -> str:
@@ -100,6 +101,11 @@ def extract_uploaded_shorts(ledger: dict[str, Any]) -> list[dict[str, Any]]:
             "views": rec.get("views") or rec.get("viewCount"),
             "likes": rec.get("likes") or rec.get("likeCount"),
             "comments": rec.get("comments") or rec.get("commentCount"),
+            "format_used": rec.get("format_used") or rec.get("format") or "",
+            "zuri_clip_id": rec.get("zuri_clip_id") or rec.get("clip_id") or rec.get("utm_clip_id") or "",
+            "andres_shirt": rec.get("andres_shirt") or rec.get("shirt") or rec.get("utm_shirt_key") or "",
+            "utm_content": rec.get("utm_content") or "",
+            "slot": rec.get("slot") or "",
         })
     return cleaned
 
@@ -231,6 +237,72 @@ def load_click_report(click_db: str | Path | None = None, days: int = CLICK_LOOK
     return cs.summarize_clicks(db_path=path, days=days)
 
 
+def fetch_tracker_stats(days: int = CLICK_LOOKBACK_DAYS, timeout: int = TRACKER_TIMEOUT_S) -> dict[str, Any]:
+    """GET /stats from MERCADO930_TRACKER_URL. Offline trackers return an empty fallback."""
+    base = _env("MERCADO930_TRACKER_URL") or _env("CLICK_TRACKER_PUBLIC_URL")
+    empty = {
+        "ok": False,
+        "available": False,
+        "total": 0,
+        "by_utm_content": {},
+        "by_hook_id": {},
+        "source": "fallback",
+    }
+    if not base:
+        return empty
+    url = base.rstrip("/") + "/stats?" + urllib.parse.urlencode({"days": str(int(days))})
+    token = _env("CLICK_STATS_TOKEN")
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+        url += "&" + urllib.parse.urlencode({"token": token})
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return empty
+    if not isinstance(payload, dict) or not payload.get("ok"):
+        return empty
+    payload["available"] = True
+    payload["source"] = "tracker"
+    return payload
+
+
+def parse_utm_content(value: str) -> dict[str, str]:
+    raw = str(value or "").strip()
+    parts = raw.split("__")
+    if len(parts) >= 3:
+        return {"format": parts[0], "clip_id": parts[1], "shirt": parts[2], "utm_content": raw}
+    return {"format": "", "clip_id": "", "shirt": "", "utm_content": raw}
+
+
+def attribution_counts(by_utm_content: dict[str, Any] | None) -> dict[str, dict[str, int]]:
+    formats: dict[str, int] = {}
+    clips: dict[str, int] = {}
+    shirts: dict[str, int] = {}
+    for key, n in (by_utm_content or {}).items():
+        if not key or key == "(none)":
+            continue
+        parsed = parse_utm_content(str(key))
+        count = _as_int(n)
+        if parsed["format"]:
+            formats[parsed["format"]] = formats.get(parsed["format"], 0) + count
+        if parsed["clip_id"]:
+            clips[parsed["clip_id"]] = clips.get(parsed["clip_id"], 0) + count
+        if parsed["shirt"]:
+            shirts[parsed["shirt"]] = shirts.get(parsed["shirt"], 0) + count
+    return {"format": formats, "clip": clips, "shirt": shirts}
+
+
+def compute_priority_weights(
+    records: list[dict[str, Any]],
+    click_counts: dict[str, int] | None = None,
+) -> dict[str, float]:
+    """Blend YouTube engagement with attributed clicks. Empty input stays empty."""
+    return compute_hook_weights(records, click_counts=click_counts)
+
+
 def apply_statistics(records: list[dict[str, Any]], stats: dict[str, dict[str, int]]) -> list[dict[str, Any]]:
     out = []
     for rec in records:
@@ -330,6 +402,11 @@ def record_uploaded_short(
         "hook_id": hook_id or "unknown",
         "youtube_id": str(meta.get("youtube_id") or meta.get("id") or ""),
         "channel": "@andrewtradesdaily" if lang == "en" else "@mercado930",
+        "format_used": str(meta.get("format_used") or ""),
+        "zuri_clip_id": str(meta.get("zuri_clip_id") or meta.get("utm_clip_id") or ""),
+        "andres_shirt": str(meta.get("andres_shirt") or meta.get("utm_shirt_key") or ""),
+        "utm_content": str(meta.get("utm_content") or ""),
+        "slot": str(meta.get("slot") or ""),
     })
     ledger["uploaded_shorts"] = records[-UPLOADED_CAP:]
     save_history(ledger, target)
@@ -360,6 +437,19 @@ def run_optimizer(
                 ledger["hook_optimizer_errors"] = (ledger["hook_optimizer_errors"] + [str(exc)])[-5:]
     records = apply_statistics(records, stats)
     click_report = load_click_report(click_db)
+    tracker_report = fetch_tracker_stats()
+    if tracker_report.get("available") and int(tracker_report.get("total") or 0) > 0:
+        click_report = dict(click_report)
+        click_report["available"] = True
+        click_report["total"] = int(tracker_report.get("total") or click_report.get("total") or 0)
+        if tracker_report.get("by_hook_id"):
+            click_report["by_hook_id"] = dict(tracker_report.get("by_hook_id") or {})
+        click_report["by_utm_content"] = dict(tracker_report.get("by_utm_content") or {})
+        click_report["tracker_source"] = "tracker"
+    elif not click_report.get("available"):
+        click_report = dict(click_report)
+        click_report["tracker_source"] = tracker_report.get("source") or "fallback"
+        click_report.setdefault("by_utm_content", {})
     click_counts = {}
     if click_report.get("available") and int(click_report.get("total") or 0) > 0:
         click_counts = {
@@ -368,11 +458,48 @@ def run_optimizer(
             if hook and hook != "(none)"
         }
     weights = compute_hook_weights(records, click_counts=click_counts or None)
+    attributed = attribution_counts(click_report.get("by_utm_content") or {})
+    format_records = []
+    clip_records = []
+    shirt_records = []
+    for rec in records:
+        fmt = str(rec.get("format_used") or rec.get("format") or "").strip()
+        clip = str(rec.get("zuri_clip_id") or rec.get("clip_id") or rec.get("utm_clip_id") or "").strip()
+        shirt = str(rec.get("andres_shirt") or rec.get("shirt") or rec.get("utm_shirt_key") or "").strip()
+        if fmt:
+            format_records.append({**rec, "hook_id": fmt})
+        if clip:
+            clip_records.append({**rec, "hook_id": clip})
+        if shirt:
+            shirt_records.append({**rec, "hook_id": shirt})
+    format_weights = compute_priority_weights(format_records, click_counts=attributed.get("format") or None)
+    clip_weights = compute_priority_weights(clip_records, click_counts=attributed.get("clip") or None)
+    shirt_weights = compute_priority_weights(shirt_records, click_counts=attributed.get("shirt") or None)
+    if not format_weights and attributed.get("format"):
+        format_weights = compute_priority_weights(
+            [{"hook_id": k, "views": 0, "likes": 0, "comments": 0} for k in attributed["format"]],
+            click_counts=attributed["format"],
+        )
+    if not clip_weights and attributed.get("clip"):
+        clip_weights = compute_priority_weights(
+            [{"hook_id": k, "views": 0, "likes": 0, "comments": 0} for k in attributed["clip"]],
+            click_counts=attributed["clip"],
+        )
+    if not shirt_weights and attributed.get("shirt"):
+        shirt_weights = compute_priority_weights(
+            [{"hook_id": k, "views": 0, "likes": 0, "comments": 0} for k in attributed["shirt"]],
+            click_counts=attributed["shirt"],
+        )
     summary = build_sunday_summary(weights, records, click_report=click_report)
     report = {
         "records": len(records),
         "stats_fetched": len(stats),
         "hook_weights": weights,
+        "format_weights": format_weights,
+        "clip_weights": clip_weights,
+        "shirt_weights": shirt_weights,
+        "by_utm_content": dict(click_report.get("by_utm_content") or {}),
+        "tracker_source": click_report.get("tracker_source") or ("local_db" if click_report.get("available") else "fallback"),
         "summary": summary,
         "dry_run": bool(dry_run),
         "youtube_oauth": youtube_oauth_ready(),
@@ -385,6 +512,9 @@ def run_optimizer(
         report["status"] = "dry_run"
         return report
     ledger["hook_weights"] = weights
+    ledger["format_weights"] = format_weights
+    ledger["clip_weights"] = clip_weights
+    ledger["shirt_weights"] = shirt_weights
     ledger["hook_optimizer_updated_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
     if records:
         ledger["uploaded_shorts"] = records[-UPLOADED_CAP:]

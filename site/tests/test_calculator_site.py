@@ -186,6 +186,32 @@ def test_english_page_disclaimer() -> None:
     assert RPG_WORDS.search(text) is None
 
 
+def test_checklist_funnel_cta_inside_calculator_readout() -> None:
+    es = _read(ES_PAGE)
+    en = _read(EN_PAGE)
+    js = _read(SITE / "assets" / "risk-desk.js")
+    calc = _read(SITE / "assets" / "calculator.js")
+    css = _read(SITE / "assets" / "styles.css")
+    assert 'class="calc-funnel-cta"' in es
+    assert "Recibe gratis el Checklist 9:30 NY en Telegram" in es
+    assert 'href="https://t.me/mercado930_bot?start=calc_es_1pct"' in es
+    assert 'id="calc-funnel-link"' in es
+    assert es.index('id="out-risk"') < es.index('class="calc-funnel-cta"') < es.index('class="tg-bridge"')
+    assert "Solo educativo." in es
+    assert "Get the free 9:30 NY Checklist" not in es
+    assert 'class="calc-funnel-cta"' in en
+    assert "Get the free 9:30 NY Checklist on Telegram" in en
+    assert 'href="https://t.me/mercado930_bot?start=calc_en_1pct"' in en
+    assert en.index('id="out-risk"') < en.index('class="calc-funnel-cta"') < en.index('class="tg-bridge"')
+    assert "Educational only." in en
+    assert "Recibe gratis el Checklist" not in en
+    assert "checklistDeepLink" in js
+    assert "riskBucket" in calc
+    block = css.split(".calc-funnel-cta", 1)[1][:700]
+    assert "border-radius: var(--radius-lg)" in block
+    assert "border-radius: 0" not in block
+
+
 def test_telegram_bridge_card_on_calculator_pages() -> None:
     es = _read(ES_PAGE)
     en = _read(EN_PAGE)

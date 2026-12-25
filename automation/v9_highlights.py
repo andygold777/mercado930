@@ -554,6 +554,9 @@ def save_ledger(ledger: dict[str, Any], path: Path | None = None) -> Path:
         trimmed["uploaded_shorts"] = list(ledger["uploaded_shorts"])[-80:]
     if isinstance(ledger.get("hook_weights"), dict) and ledger.get("hook_weights"):
         trimmed["hook_weights"] = dict(ledger["hook_weights"])
+    for weight_key in ("format_weights", "clip_weights", "shirt_weights"):
+        if isinstance(ledger.get(weight_key), dict) and ledger.get(weight_key):
+            trimmed[weight_key] = dict(ledger[weight_key])
     if ledger.get("hook_optimizer_updated_at"):
         trimmed["hook_optimizer_updated_at"] = ledger.get("hook_optimizer_updated_at")
     target.write_text(json.dumps(trimmed, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -919,6 +922,9 @@ def record_run_in_ledger(
         out["uploaded_shorts"] = list(ledger["uploaded_shorts"])
     if isinstance(ledger.get("hook_weights"), dict) and ledger.get("hook_weights"):
         out["hook_weights"] = dict(ledger["hook_weights"])
+    for weight_key in ("format_weights", "clip_weights", "shirt_weights"):
+        if isinstance(ledger.get(weight_key), dict) and ledger.get(weight_key):
+            out[weight_key] = dict(ledger[weight_key])
     for s, e, topic in segments:
         out["used_segments"].append({
             "video_id": video_id,
