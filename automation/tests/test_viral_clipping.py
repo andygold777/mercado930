@@ -116,37 +116,41 @@ class ViralClippingTests(unittest.TestCase):
 
 
 
-    def test_4shirt_outfit_rotation_no_consecutive_and_es_en_differ(self):
+    def test_7shirt_outfit_rotation_full_week_zero_repeats_and_es_en_differ(self):
+        self.assertEqual(len(vc.SHIRT_ORDER), 7)
         start = dt.date(2026, 12, 1)
         for lang in ("es", "en"):
-            shirts = [vc.select_andres_hook(lang, start + dt.timedelta(days=i))["shirt"] for i in range(12)]
-            self.assertEqual(set(shirts), set(vc.SHIRT_ORDER))
+            shirts = [vc.select_andres_hook(lang, start + dt.timedelta(days=i))["shirt"] for i in range(14)]
+            self.assertEqual(set(shirts[:7]), set(vc.SHIRT_ORDER), f"Full 7-day week must hit all 7 shirts for {lang}")
             for a, b in zip(shirts, shirts[1:]):
                 self.assertNotEqual(a, b, f"Consecutive days repeated shirt {a} for {lang}")
         # ES and EN must never wear the same shirt on the same day
-        for i in range(12):
+        for i in range(14):
             day = start + dt.timedelta(days=i)
             self.assertNotEqual(
                 vc.select_andres_hook("es", day)["shirt"],
                 vc.select_andres_hook("en", day)["shirt"],
                 f"ES and EN wore the same shirt on {day}",
             )
-        # Explicit shirt override works and invalid shirt raises ValueError
-        self.assertEqual(vc.select_andres_hook("es", start, shirt_override="olive")["shirt"], "olive")
-        self.assertEqual(vc.select_andres_hook("en", start, shirt_override="cream")["shirt"], "cream")
+        # Explicit shirt override works for all 7 shirts and invalid shirt raises ValueError
+        for shirt in vc.SHIRT_ORDER:
+            self.assertEqual(vc.select_andres_hook("es", start, shirt_override=shirt)["shirt"], shirt)
+            self.assertEqual(vc.select_andres_hook("en", start, shirt_override=shirt)["shirt"], shirt)
         with self.assertRaises(ValueError):
             vc.select_andres_hook("es", start, shirt_override="neon_pink")
 
-    def test_semantic_broll_cues_valid_for_all_6_zuri_clips(self):
+    def test_semantic_broll_cues_valid_for_all_12_zuri_clips(self):
         manifest = vc.load_zuri_manifest()
         clips = manifest["clips"]
-        self.assertEqual(len(clips), 6)
+        self.assertEqual(len(clips), 12)
+        used_brolls = set()
         for c in clips:
             dur = float(c["end_s"]) - float(c["start_s"])
             cues = c.get("broll_cues") or []
             self.assertGreaterEqual(len(cues), 2, f"Clip {c['id']} needs at least 2 semantic B-roll cues")
             for s, e, bid, sfx in cues:
                 self.assertIn(bid, vc.OPUS_BROLL_IDS)
+                used_brolls.add(bid)
                 self.assertIn(sfx, ("whoosh", "pop", "riser", "bass_hit"))
                 self.assertGreaterEqual(float(s), 0.0)
                 self.assertLessEqual(float(e), dur + 0.05)
@@ -159,6 +163,36 @@ class ViralClippingTests(unittest.TestCase):
             self.assertAlmostEqual(tl[-1]["end"], dur, places=2)
             for prev, nxt in zip(tl, tl[1:]):
                 self.assertAlmostEqual(prev["end"], nxt["start"], places=2)
+        self.assertEqual(used_brolls, set(vc.OPUS_BROLL_IDS))
+
+    def test_opus_broll_keyword_mapping_and_timeline_resolution(self):
+        self.assertEqual(len(vc.OPUS_BROLL_IDS), 10)
+        self.assertEqual(vc.match_opus_broll_for_text("patience and five years"), "broll_chess_patience")
+        self.assertEqual(vc.match_opus_broll_for_text("unshakable in the storm"), "broll_storm_lighthouse")
+        self.assertEqual(vc.match_opus_broll_for_text("wrong exit detour on the road"), "broll_highway_sunrise")
+        self.assertEqual(vc.match_opus_broll_for_text("train to surpass the teacher"), "broll_athlete_training")
+        self.assertEqual(vc.match_opus_broll_for_text("calm trading journal and stopwatch"), "broll_trading_journal")
+        tl = vc.build_opus_timeline(10.0, broll_cues=[(2.0, 5.0, "wrong exit detour", "whoosh")])
+        broll_segs = [s for s in tl if s["kind"] == "broll"]
+        self.assertEqual(len(broll_segs), 1)
+        self.assertEqual(broll_segs[0]["broll_id"], "broll_highway_sunrise")
+
+    def test_new_shirt_hook_captions_match_spoken_text_verbatim(self):
+        new_shirts = {"burgundy", "heather", "slate"}
+        for lang in ("es", "en"):
+            matched = [h for h in vc.ANDRES_HOOKS[lang] if h["shirt"] in new_shirts]
+            self.assertEqual(len(matched), 3)
+            for h in matched:
+                joined = " ".join(c[2].strip() for c in h["cues"])
+                self.assertEqual(
+                    joined,
+                    h["text"].strip().upper(),
+                    f"Hook {h['id']} cues do not match spoken text verbatim",
+                )
+                for _s, _e, cue_text, hl_idx in h["cues"]:
+                    words = cue_text.strip().split()
+                    self.assertGreaterEqual(hl_idx, 0)
+                    self.assertLess(hl_idx, len(words))
 
     def test_pop_sfx_synthesis_creates_valid_wav(self):
         with tempfile.TemporaryDirectory() as td:

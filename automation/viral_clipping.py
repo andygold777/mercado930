@@ -36,14 +36,32 @@ W, H, FPS = 1080, 1920, 30
 FORMATS: tuple[str, ...] = ("reaction", "pure_zuri", "candle_breakdown")
 # Bias rotation toward Andres's favorite Format A (reaction) while rotating all 3 cleanly with zero consecutive repeats
 FORMAT_ROTATION: tuple[str, ...] = ("reaction", "pure_zuri", "reaction", "candle_breakdown")
-SHIRT_ORDER: tuple[str, ...] = ("charcoal", "olive", "cream", "navy")
+SHIRT_ORDER: tuple[str, ...] = ("charcoal", "olive", "cream", "navy", "burgundy", "heather", "slate")
 OPUS_BROLL_IDS: tuple[str, ...] = (
     "broll_free_throw_swish",
     "broll_ruthless_trading_desk",
     "broll_bamboo_sunlight",
     "broll_focused_risk_plan",
     "broll_930_bell_surge",
+    "broll_chess_patience",
+    "broll_storm_lighthouse",
+    "broll_highway_sunrise",
+    "broll_athlete_training",
+    "broll_trading_journal",
 )
+
+OPUS_BROLL_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "broll_free_throw_swish": ("free throw", "tiro libre", "shot", "tiro", "swish", "basket", "reps"),
+    "broll_ruthless_trading_desk": ("ruthless", "duro", "loss", "pérdida", "cuenta", "account", "desk"),
+    "broll_bamboo_sunlight": ("bamboo", "bambú", "roots", "raíces", "grow", "crecer", "fifth year", "quinto año"),
+    "broll_focused_risk_plan": ("risk", "riesgo", "0.5%", "1%", "plan", "demo", "stop"),
+    "broll_930_bell_surge": ("9:30", "bell", "campana", "open", "apertura", "ny", "surge", "momentum"),
+    "broll_chess_patience": ("chess", "ajedrez", "patience", "paciencia", "wait", "espera", "five years", "cinco años", "strategy", "disciplina"),
+    "broll_storm_lighthouse": ("storm", "tormenta", "adversity", "adversidad", "calm", "calma", "lighthouse", "faro", "unshakable", "firme"),
+    "broll_highway_sunrise": ("detour", "desvío", "exit", "salida", "road", "camino", "miles", "millas", "destination", "destino", "highway"),
+    "broll_athlete_training": ("train", "entrenar", "athlete", "atleta", "surpass", "superar", "independent", "independiente", "gym", "practice"),
+    "broll_trading_journal": ("journal", "diario", "stopwatch", "reloj", "emotion", "emoción", "sizing", "lote", "notes", "notas", "peace", "paz"),
+}
 
 CLOSING_DISCLAIMER = {
     "es": "Solo educativo.",
@@ -128,6 +146,39 @@ ANDRES_HOOKS: dict[str, list[dict[str, Any]]] = {
                 (2.65, 3.95, "LOS CONSISTENTES.", 1),
             ],
         },
+        {
+            "id": "talk_react_burgundy_es",
+            "shirt": "burgundy",
+            "filename": "talk_react_burgundy_es.mp4",
+            "text": "Pon atención a lo que Coach Zuri explica sobre la paciencia.",
+            "cues": [
+                (0.0, 1.15, "PON ATENCIÓN A", 1),
+                (1.15, 2.25, "LO QUE COACH ZURI", 2),
+                (2.25, 4.00, "EXPLICA SOBRE LA PACIENCIA.", 3),
+            ],
+        },
+        {
+            "id": "talk_react_heather_es",
+            "shirt": "heather",
+            "filename": "talk_react_heather_es.mp4",
+            "text": "Esto es lo que te salva la cuenta en días difíciles.",
+            "cues": [
+                (0.0, 1.25, "ESTO ES LO QUE", 0),
+                (1.25, 2.35, "TE SALVA LA CUENTA", 3),
+                (2.35, 4.00, "EN DÍAS DIFÍCILES.", 2),
+            ],
+        },
+        {
+            "id": "talk_react_slate_es",
+            "shirt": "slate",
+            "filename": "talk_react_slate_es.mp4",
+            "text": "Escucha esta regla de Coach Zuri antes de abrir tu gráfico.",
+            "cues": [
+                (0.0, 1.05, "ESCUCHA ESTA REGLA", 2),
+                (1.05, 2.05, "DE COACH ZURI", 1),
+                (2.05, 4.00, "ANTES DE ABRIR TU GRÁFICO.", 4),
+            ],
+        },
     ],
     "en": [
         {
@@ -172,6 +223,39 @@ ANDRES_HOOKS: dict[str, list[dict[str, Any]]] = {
                 (0.0, 1.30, "WATCH THE MINDSET", 2),
                 (1.30, 2.65, "THAT SEPARATES", 1),
                 (2.65, 3.95, "CONSISTENT TRADERS.", 0),
+            ],
+        },
+        {
+            "id": "talk_react_burgundy_en",
+            "shirt": "burgundy",
+            "filename": "talk_react_burgundy_en.mp4",
+            "text": "Pay close attention to what Coach Zuri says about patience.",
+            "cues": [
+                (0.0, 1.20, "PAY CLOSE ATTENTION", 2),
+                (1.20, 2.35, "TO WHAT COACH ZURI", 2),
+                (2.35, 4.00, "SAYS ABOUT PATIENCE.", 2),
+            ],
+        },
+        {
+            "id": "talk_react_heather_en",
+            "shirt": "heather",
+            "filename": "talk_react_heather_en.mp4",
+            "text": "This is what protects your account on tough trading days.",
+            "cues": [
+                (0.0, 1.25, "THIS IS WHAT PROTECTS", 3),
+                (1.25, 2.25, "YOUR ACCOUNT", 1),
+                (2.25, 4.00, "ON TOUGH TRADING DAYS.", 2),
+            ],
+        },
+        {
+            "id": "talk_react_slate_en",
+            "shirt": "slate",
+            "filename": "talk_react_slate_en.mp4",
+            "text": "Hear this rule from Coach Zuri before you open your charts.",
+            "cues": [
+                (0.0, 1.10, "HEAR THIS RULE", 2),
+                (1.10, 2.15, "FROM COACH ZURI", 1),
+                (2.15, 4.00, "BEFORE YOU OPEN YOUR CHARTS.", 4),
             ],
         },
     ],
@@ -450,6 +534,11 @@ BRIGHT_BROLL_FILES = (
     "/workspace/v9-assets/opus_broll/broll_930_bell_surge.mp4",
     "/workspace/v9-assets/opus_broll/broll_ruthless_trading_desk.mp4",
     "/workspace/v9-assets/opus_broll/broll_free_throw_swish.mp4",
+    "/workspace/v9-assets/opus_broll/broll_chess_patience.mp4",
+    "/workspace/v9-assets/opus_broll/broll_storm_lighthouse.mp4",
+    "/workspace/v9-assets/opus_broll/broll_highway_sunrise.mp4",
+    "/workspace/v9-assets/opus_broll/broll_athlete_training.mp4",
+    "/workspace/v9-assets/opus_broll/broll_trading_journal.mp4",
     "/workspace/v9-assets/broll_higgsfield/hf_morning_desk_sunlight.mp4",
     "/workspace/v9-assets/broll_higgsfield/hf_morning_coffee_journal.mp4",
 )
@@ -525,9 +614,9 @@ def select_andres_hook(
                 return item
         raise ValueError(f"Unknown shirt_override {shirt_override!r}; expected one of {SHIRT_ORDER}")
     d = when.date() if isinstance(when, dt.datetime) else (when or dt.date.today())
-    # ES and EN use opposite offsets (0 vs 2) so they NEVER wear the same shirt on the same day,
-    # and consecutive days cycle cleanly charcoal -> olive -> cream -> navy with zero repeats.
-    offset = 0 if lang == "es" else 2
+    # ES and EN use opposite offsets (0 vs 3) across all 7 shirts so they NEVER wear the same shirt on the same day,
+    # and a full 7-day week cycles charcoal -> olive -> cream -> navy -> burgundy -> heather -> slate with zero repeats.
+    offset = 0 if lang == "es" else 3
     return pool[(d.toordinal() + offset) % len(pool)]
 
 
@@ -780,6 +869,26 @@ def _available_chart_sources(manifest: dict[str, Any]) -> list[Path]:
     return [Path(p) for p in manifest.get("chart_sources", []) if Path(p).is_file()]
 
 
+def match_opus_broll_for_text(text: str, default: str = "broll_focused_risk_plan") -> str:
+    """Resolve a semantic keyword or caption phrase to one of OPUS_BROLL_IDS using word-boundary scoring."""
+    raw = (text or "").strip()
+    if raw in OPUS_BROLL_IDS:
+        return raw
+    low = raw.lower()
+    best_bid = default
+    best_score = 0
+    for bid, keywords in OPUS_BROLL_KEYWORDS.items():
+        score = sum(
+            len(kw)
+            for kw in keywords
+            if re.search(rf"(?<!w){re.escape(kw)}(?!w)", low)
+        )
+        if score > best_score:
+            best_score = score
+            best_bid = bid
+    return best_bid
+
+
 def build_opus_timeline(
     duration: float,
     broll_cues: list[tuple[float, float, str, str]] | None = None,
@@ -793,7 +902,7 @@ def build_opus_timeline(
         e = max(0.0, min(duration, float(raw[1])))
         if e - s < 0.35:
             continue
-        broll_id = str(raw[2])
+        broll_id = match_opus_broll_for_text(str(raw[2]))
         sfx = str(raw[3]) if len(raw) > 3 else "whoosh"
         if clean_cues and s < clean_cues[-1][1]:
             s = clean_cues[-1][1]

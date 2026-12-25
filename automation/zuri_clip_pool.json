@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "source_audio_video": "/workspace/vg-clips/src/uoEznOQXQfI.mp4",
   "chart_sources": [
     "/workspace/v9-assets/class_clips/Or3PKqruydQ_nas_atm.mp4",
@@ -891,6 +891,648 @@
           15.1,
           "broll_free_throw_swish",
           "whoosh"
+        ]
+      ]
+    },
+    {
+      "id": "bamboo_roots",
+      "start_s": 522,
+      "end_s": 535.65,
+      "headline_en": "THE BAMBOO RULE IN TRADING",
+      "headline_es": "LA REGLA DEL BAMBÚ EN TRADING",
+      "topic": "bamboo_patience_roots",
+      "chart_crop": "nas_top",
+      "cues_en": [
+        [
+          0,
+          1.9,
+          "It didn't show ANY greenery, nothing.",
+          3
+        ],
+        [
+          1.9,
+          4,
+          "The ROOTS started growing really long.",
+          1
+        ],
+        [
+          4,
+          6.2,
+          "You waited for SO MANY days,",
+          3
+        ],
+        [
+          6.2,
+          8.2,
+          "so many months, SO MANY years.",
+          3
+        ],
+        [
+          8.2,
+          11.2,
+          "Then that FIFTH YEAR, it blows up.",
+          2
+        ],
+        [
+          11.2,
+          12.4,
+          "100 FEET IN THE SKY.",
+          1
+        ],
+        [
+          12.4,
+          13.65,
+          "We know that as a BAMBOO.",
+          4
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          1.9,
+          "No mostraba NADA verde, nada.",
+          2
+        ],
+        [
+          1.9,
+          4,
+          "Las RAÍCES crecían muy profundas.",
+          1
+        ],
+        [
+          4,
+          6.2,
+          "Esperaste tantos días,",
+          1
+        ],
+        [
+          6.2,
+          8.2,
+          "tantos meses, TANTOS años.",
+          2
+        ],
+        [
+          8.2,
+          11.2,
+          "Y en el QUINTO AÑO, despega.",
+          3
+        ],
+        [
+          11.2,
+          12.4,
+          "100 PIES HACIA EL CIELO.",
+          1
+        ],
+        [
+          12.4,
+          13.65,
+          "Eso se llama BAMBÚ.",
+          3
+        ]
+      ],
+      "broll_cues": [
+        [
+          1.9,
+          5.2,
+          "broll_trading_journal",
+          "whoosh"
+        ],
+        [
+          8.2,
+          12.4,
+          "broll_bamboo_sunlight",
+          "pop"
+        ]
+      ]
+    },
+    {
+      "id": "wrong_exit_detour",
+      "start_s": 876,
+      "end_s": 891.05,
+      "headline_en": "WRONG EXIT? KEEP DRIVING",
+      "headline_es": "¿SALIDA EQUIVOCADA? SIGUE",
+      "topic": "detour_persistence",
+      "chart_crop": "spx_mid",
+      "cues_en": [
+        [
+          0,
+          2.7,
+          "You can literally get DETOURED on the road.",
+          4
+        ],
+        [
+          2.7,
+          5,
+          "How many of you drove LONG DISTANCE",
+          5
+        ],
+        [
+          5,
+          6.5,
+          "and took the WRONG EXIT?",
+          3
+        ],
+        [
+          6.5,
+          8.2,
+          "You STILL got to your destination.",
+          1
+        ],
+        [
+          8.2,
+          10.6,
+          "Even if you went back 40 MILES,",
+          5
+        ],
+        [
+          10.6,
+          12.7,
+          "you got there cuz you KEPT GOING.",
+          5
+        ],
+        [
+          12.7,
+          15.05,
+          "Think about that. That's TRADING.",
+          4
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          2.7,
+          "Te puedes DESVIAR en el camino.",
+          2
+        ],
+        [
+          2.7,
+          5,
+          "¿Cuántos manejaron LARGA DISTANCIA",
+          2
+        ],
+        [
+          5,
+          6.5,
+          "y tomaron la SALIDA EQUIVOCADA?",
+          3
+        ],
+        [
+          6.5,
+          8.2,
+          "IGUAL llegaste a tu destino.",
+          0
+        ],
+        [
+          8.2,
+          10.6,
+          "Aunque regresaras 40 MILLAS,",
+          2
+        ],
+        [
+          10.6,
+          12.7,
+          "llegaste porque SEGUISTE AVANZANDO.",
+          2
+        ],
+        [
+          12.7,
+          15.05,
+          "Piénsalo. Así es el TRADING.",
+          4
+        ]
+      ],
+      "broll_cues": [
+        [
+          0,
+          4.2,
+          "broll_highway_sunrise",
+          "whoosh"
+        ],
+        [
+          8.2,
+          12.7,
+          "broll_highway_sunrise",
+          "pop"
+        ]
+      ]
+    },
+    {
+      "id": "no_emotion_sizing",
+      "start_s": 641.85,
+      "end_s": 652.25,
+      "headline_en": "FEEL PAIN? SIZE IS TOO BIG",
+      "headline_es": "¿SIENTES DOLOR? BAJA EL LOTE",
+      "topic": "position_sizing_calm",
+      "chart_crop": "nas_low",
+      "cues_en": [
+        [
+          0,
+          2.3,
+          "If you are trading and feel ANY PAIN",
+          7
+        ],
+        [
+          2.3,
+          4.8,
+          "when price pulls back on you,",
+          2
+        ],
+        [
+          4.8,
+          6.8,
+          "or TOO MUCH EXCITEMENT in profit",
+          2
+        ],
+        [
+          6.8,
+          8.6,
+          "where you want to PULL OUT EARLY,",
+          4
+        ],
+        [
+          8.6,
+          10.4,
+          "YOU ARE PLAYING TOO MUCH.",
+          3
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          2.3,
+          "Si operas y sientes DOLOR",
+          4
+        ],
+        [
+          2.3,
+          4.8,
+          "cuando el precio retrocede,",
+          3
+        ],
+        [
+          4.8,
+          6.8,
+          "o DEMASIADA EMOCIÓN en ganancia",
+          1
+        ],
+        [
+          6.8,
+          8.6,
+          "que quieres SALIR ANTES DE TIEMPO,",
+          2
+        ],
+        [
+          8.6,
+          10.4,
+          "ESTÁS ARRIESGANDO DE MÁS.",
+          1
+        ]
+      ],
+      "broll_cues": [
+        [
+          2.3,
+          5.4,
+          "broll_chess_patience",
+          "whoosh"
+        ],
+        [
+          6.8,
+          10.4,
+          "broll_trading_journal",
+          "pop"
+        ]
+      ]
+    },
+    {
+      "id": "head_down_five_years",
+      "start_s": 571,
+      "end_s": 587.35,
+      "headline_en": "HEAD DOWN FOR FIVE YEARS",
+      "headline_es": "CABEZA ABAJO CINCO AÑOS",
+      "topic": "long_term_horizon",
+      "chart_crop": "spx_top",
+      "cues_en": [
+        [
+          0,
+          1.8,
+          "I get it. You feel you WASTED time,",
+          5
+        ],
+        [
+          1.8,
+          3.5,
+          "so I need to SPEED IT UP.",
+          4
+        ],
+        [
+          3.5,
+          5.3,
+          "NO. That time is GONE.",
+          4
+        ],
+        [
+          5.3,
+          8.2,
+          "Set that goal for 3, 4, 5 YEARS.",
+          5
+        ],
+        [
+          8.2,
+          11.4,
+          "Put in the work with your HEAD DOWN.",
+          6
+        ],
+        [
+          11.4,
+          13,
+          "It's going to be SWEET because",
+          4
+        ],
+        [
+          13,
+          15.1,
+          "risking 0.5% or 1% per trade,",
+          1
+        ],
+        [
+          15.1,
+          16.35,
+          "YOU DON'T FEEL PAIN ANYWAY.",
+          3
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          1.8,
+          "Entiendo. Sientes que PERDISTE tiempo,",
+          3
+        ],
+        [
+          1.8,
+          3.5,
+          "y quieres ACELERARLO TODO.",
+          2
+        ],
+        [
+          3.5,
+          5.3,
+          "NO. Ese tiempo YA PASÓ.",
+          3
+        ],
+        [
+          5.3,
+          8.2,
+          "Pon tu meta a 3, 4, 5 AÑOS.",
+          6
+        ],
+        [
+          8.2,
+          11.4,
+          "Trabaja cinco años con CABEZA ABAJO.",
+          4
+        ],
+        [
+          11.4,
+          13,
+          "Va a valer la pena porque",
+          2
+        ],
+        [
+          13,
+          15.1,
+          "arriesgando 0.5% o 1% por trade,",
+          1
+        ],
+        [
+          15.1,
+          16.35,
+          "NI SIQUIERA SIENTES DOLOR.",
+          3
+        ]
+      ],
+      "broll_cues": [
+        [
+          3.5,
+          7.2,
+          "broll_chess_patience",
+          "whoosh"
+        ],
+        [
+          11.4,
+          15.1,
+          "broll_focused_risk_plan",
+          "pop"
+        ]
+      ]
+    },
+    {
+      "id": "built_different_pushing",
+      "start_s": 120.15,
+      "end_s": 134.4,
+      "headline_en": "UNSHAKABLE IN THE STORM",
+      "headline_es": "FIRME EN LA TORMENTA",
+      "topic": "adversity_resilience",
+      "chart_crop": "nas_mid",
+      "cues_en": [
+        [
+          0,
+          3.1,
+          "Not ONE person can get me OFF MY GAME.",
+          6
+        ],
+        [
+          3.1,
+          5.3,
+          "I've been doing this 13+ YEARS.",
+          4
+        ],
+        [
+          5.3,
+          7.5,
+          "I've been through SO MUCH ADVERSITY,",
+          5
+        ],
+        [
+          7.5,
+          9.8,
+          "and you got to know that FOR YOURSELF.",
+          6
+        ],
+        [
+          9.8,
+          12.6,
+          "Some of you: 3 years, 4 years, 5 YEARS,",
+          8
+        ],
+        [
+          12.6,
+          14.25,
+          "AND STILL PUSHING.",
+          2
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          3.1,
+          "NADIE me saca de mi enfoque.",
+          0
+        ],
+        [
+          3.1,
+          5.3,
+          "Llevo más de 13 AÑOS en esto.",
+          3
+        ],
+        [
+          5.3,
+          7.5,
+          "He pasado por TANTA ADVERSIDAD,",
+          4
+        ],
+        [
+          7.5,
+          9.8,
+          "y debes conocerte en ESTE JUEGO.",
+          5
+        ],
+        [
+          9.8,
+          12.6,
+          "Algunos llevan 3, 4, 5 AÑOS,",
+          5
+        ],
+        [
+          12.6,
+          14.25,
+          "Y SIGUEN EMPUJANDO.",
+          2
+        ]
+      ],
+      "broll_cues": [
+        [
+          0,
+          4.2,
+          "broll_storm_lighthouse",
+          "whoosh"
+        ],
+        [
+          9.8,
+          13.5,
+          "broll_storm_lighthouse",
+          "pop"
+        ]
+      ]
+    },
+    {
+      "id": "surpass_the_teacher",
+      "start_s": 787.55,
+      "end_s": 801.7,
+      "headline_en": "TRAIN TO BE INDEPENDENT",
+      "headline_es": "ENTRENA PARA SER INDEPENDIENTE",
+      "topic": "independent_trader",
+      "chart_crop": "spx_low",
+      "cues_en": [
+        [
+          0,
+          2.2,
+          "I'm not trying to make you TRAIN with me",
+          6
+        ],
+        [
+          2.2,
+          4.2,
+          "for the REST OF YOUR LIFE.",
+          2
+        ],
+        [
+          4.2,
+          5.6,
+          "I want you to SURPASS ME.",
+          4
+        ],
+        [
+          5.6,
+          7.8,
+          "I want you to LIVE YOUR LIFE.",
+          4
+        ],
+        [
+          7.8,
+          10.6,
+          "One day you won't even NEED these calls",
+          5
+        ],
+        [
+          10.6,
+          12.6,
+          "because you've MOVED ON.",
+          2
+        ],
+        [
+          12.6,
+          14.15,
+          "THAT'S PART OF THE GAME.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          2.2,
+          "No quiero que ENTRENES conmigo",
+          3
+        ],
+        [
+          2.2,
+          4.2,
+          "el RESTO DE TU VIDA.",
+          1
+        ],
+        [
+          4.2,
+          5.6,
+          "Quiero que ME SUPERES.",
+          3
+        ],
+        [
+          5.6,
+          7.8,
+          "Quiero que VIVAS TU VIDA.",
+          3
+        ],
+        [
+          7.8,
+          10.6,
+          "Un día ya ni NECESITARÁS las llamadas",
+          4
+        ],
+        [
+          10.6,
+          12.6,
+          "porque YA AVANZASTE.",
+          2
+        ],
+        [
+          12.6,
+          14.15,
+          "ESO ES PARTE DEL JUEGO.",
+          0
+        ]
+      ],
+      "broll_cues": [
+        [
+          0,
+          4.2,
+          "broll_athlete_training",
+          "whoosh"
+        ],
+        [
+          7.8,
+          12.6,
+          "broll_athlete_training",
+          "pop"
         ]
       ]
     }
