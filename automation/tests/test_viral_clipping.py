@@ -201,5 +201,32 @@ class ViralClippingTests(unittest.TestCase):
             self.assertGreater(w.stat().st_size, 5_000)
 
 
+
+    def test_closing_cta_copy_and_overlay_es_en(self):
+        self.assertEqual(vc.CLOSING_CTA_HEADLINE["es"], "VECTOR GAMES + CALCULADORA 1% GRATIS")
+        self.assertEqual(vc.CLOSING_CTA_PILL["es"], "LINK EN EL PERFIL • @mercado930")
+        self.assertEqual(vc.CLOSING_DISCLAIMER["es"], "Solo educativo.")
+        self.assertNotIn("en bio", vc.CLOSING_CTA_PILL["es"].lower())
+
+        self.assertEqual(vc.CLOSING_CTA_HEADLINE["en"], "VECTOR GAMES + FREE 1% CALCULATOR")
+        self.assertEqual(vc.CLOSING_CTA_PILL["en"], "LINK IN BIO • @andrewtradesdaily")
+        self.assertEqual(vc.CLOSING_DISCLAIMER["en"], "Educational only.")
+
+        for lang in ("es", "en"):
+            vc.validate_copy(vc.CLOSING_CTA_HEADLINE[lang], lang)
+            vc.validate_copy(vc.CLOSING_CTA_PILL[lang], lang)
+            with tempfile.TemporaryDirectory() as td:
+                out = vc.render_minimal_closing_png(lang, Path(td) / f"cta_{lang}.png")
+                self.assertTrue(out.is_file())
+                from PIL import Image
+
+                with Image.open(out) as im:
+                    self.assertEqual(im.size, (1080, 1920))
+                    # Verify non-transparent frosted card center (not flat solid green)
+                    r, g, b, a = im.getpixel((140, 760))
+                    self.assertGreater(a, 180)
+                    self.assertLess(g, 80)
+
+
 if __name__ == "__main__":
     unittest.main()
