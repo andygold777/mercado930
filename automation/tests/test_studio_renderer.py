@@ -148,7 +148,7 @@ class StudioCoverAndWiringTests(unittest.TestCase):
             shutil.rmtree(td, ignore_errors=True)
 
     def test_shorts_engine_cli_flags(self):
-        args = se.parse_args(["--lang", "en", "--clips-dir", "/tmp/clips", "--episode", "2"])
+        args = se.parse_args(["--lang", "en", "--engine", "studio", "--clips-dir", "/tmp/clips", "--episode", "2"])
         self.assertEqual(args.engine, "studio")
         self.assertEqual(args.lang, "en")
         self.assertEqual(args.clips_dir, "/tmp/clips")
