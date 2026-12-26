@@ -319,5 +319,18 @@ class ViralClippingTests(unittest.TestCase):
         self.assertNotIn("git pull --rebase origin main", workflow)
 
 
+    def test_shorts_workflow_downloads_zuri_release_assets_and_gitignores_them(self):
+        workflow = (HERE.parents[1] / ".github" / "workflows" / "shorts-autopost.yml").read_text(encoding="utf-8")
+        self.assertIn("viral-assets-v1", workflow)
+        self.assertIn("uoEznOQXQfI.mp4", workflow)
+        self.assertIn("Or3PKqruydQ_nas_atm.mp4", workflow)
+        self.assertIn("Or3PKqruydQ_spx_pair.mp4", workflow)
+        self.assertIn("assets/zuri", workflow)
+        self.assertIn("assets/class_clips", workflow)
+        gitignore_text = (HERE.parents[1] / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("assets/zuri/*.mp4", gitignore_text)
+        self.assertIn("assets/class_clips/*.mp4", gitignore_text)
+
+
 if __name__ == "__main__":
     unittest.main()
