@@ -32,6 +32,7 @@ FALLBACK_DBS = (
     REPO / "bot" / "cache" / "clicks.sqlite",
 )
 DEFAULT_WEIGHTS = REPO / "automation" / "state" / "v9_history.json"
+DEFAULT_PERFORMANCE_HISTORY = REPO / "automation" / "state" / "performance_history.json"
 TOKEN_ENV = "MERCADO930_BOT_TOKEN"
 CHAT_ENV = "TG_DIGEST_CHAT_ID"
 API_ROOT = "https://api.telegram.org"
@@ -76,6 +77,33 @@ def resolve_weights_path(override: str | Path | None = None) -> Path:
     if env:
         return Path(env)
     return DEFAULT_WEIGHTS
+
+
+def resolve_performance_history_path(override: str | Path | None = None) -> Path:
+    if override:
+        return Path(override)
+    env = _env("PERFORMANCE_HISTORY_PATH")
+    if env:
+        return Path(env)
+    return DEFAULT_PERFORMANCE_HISTORY
+
+
+def load_outlier_summary(path: str | Path | None = None) -> dict[str, Any]:
+    """Read performance_history.json outlier summary if >=3 scored Shorts exist."""
+    target = resolve_performance_history_path(path)
+    empty: dict[str, Any] = {"available": False, "path": str(target)}
+    if not target.exists():
+        return empty
+    try:
+        auto_dir = str(REPO / "automation")
+        if auto_dir not in sys.path:
+            sys.path.insert(0, auto_dir)
+        import outlier_feedback as _of
+        summary = _of.summarize_outliers(target)
+        summary["path"] = str(target)
+        return summary
+    except Exception:
+        return empty
 
 
 def _parse_ts(value: str) -> datetime | None:
@@ -242,6 +270,7 @@ def _assert_clean(text: str) -> None:
 def format_digest(
     click_report: dict[str, Any],
     hook_report: dict[str, Any] | None = None,
+    outlier_report: dict[str, Any] | None = None,
 ) -> str:
     days = int(click_report.get("days") or LOOKBACK_DAYS)
     status = str(click_report.get("status") or "")
@@ -277,6 +306,18 @@ def format_digest(
             lines.append(f"Hook con más peso ahora: {hooks['top_hook']} ({float(weight):.2f}).")
         else:
             lines.append(f"Hook con más peso ahora: {hooks['top_hook']}.")
+    outliers = outlier_report or {}
+    if outliers.get("available"):
+        try:
+            auto_dir = str(REPO / "automation")
+            if auto_dir not in sys.path:
+                sys.path.insert(0, auto_dir)
+            import outlier_feedback as _of
+            outlier_line = _of.format_outlier_digest_line(outliers)
+            if outlier_line:
+                lines.append(outlier_line)
+        except Exception:
+            pass
     lines.append(DISCLAIMER)
     # Keep the report inside 5–8 lines even if optional clauses pile up.
     if len(lines) > MAX_LINES:
@@ -311,6 +352,7 @@ def run_digest(
     *,
     db_path: str | Path | None = None,
     weights_path: str | Path | None = None,
+    performance_path: str | Path | None = None,
     days: int = LOOKBACK_DAYS,
     dry_run: bool = False,
     now: datetime | None = None,
@@ -318,7 +360,8 @@ def run_digest(
 ) -> dict[str, Any]:
     clicks = summarize_clicks(db_path=db_path, days=days, now=now)
     hooks = load_hook_weights(weights_path)
-    text = format_digest(clicks, hooks)
+    outliers = load_outlier_summary(performance_path)
+    text = format_digest(clicks, hooks, outliers)
     report: dict[str, Any] = {
         "ok": True,
         "dry_run": bool(dry_run),
@@ -329,6 +372,7 @@ def run_digest(
             "top_hook": hooks.get("top_hook") or "",
             "path": hooks.get("path") or "",
         },
+        "outliers": outliers,
         "chat_id_configured": bool(digest_chat_id()),
         "telegram": "skipped",
     }
@@ -368,6 +412,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--dry-run", action="store_true", help="Print the Spanish digest and send nothing")
     parser.add_argument("--db", default=None, help="SQLite click DB (or CLICK_DB_PATH)")
     parser.add_argument("--weights", default=None, help="Hook optimizer state/weights JSON")
+    parser.add_argument("--performance-history", default=None, help="Shorts performance_history.json path")
     parser.add_argument("--days", type=int, default=LOOKBACK_DAYS)
     return parser.parse_args(argv)
 
@@ -378,6 +423,7 @@ def main(argv: list[str] | None = None) -> int:
         report = run_digest(
             db_path=args.db,
             weights_path=args.weights,
+            performance_path=args.performance_history,
             days=args.days,
             dry_run=args.dry_run,
         )

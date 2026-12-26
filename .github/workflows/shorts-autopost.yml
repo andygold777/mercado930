@@ -73,10 +73,12 @@ jobs:
           fetch-depth: 0
           lfs: true
 
-      - name: Restore anti-repeat history (v9_history.json)
+      - name: Restore anti-repeat & outlier history (v9_history.json + performance_history.json)
         uses: actions/cache/restore@v4
         with:
-          path: automation/state/v9_history.json
+          path: |
+            automation/state/v9_history.json
+            automation/state/performance_history.json
           key: v10-shorts-history-${{ github.run_id }}
           restore-keys: |
             v10-shorts-history-
@@ -273,9 +275,11 @@ jobs:
             output/shorts/script.txt
           if-no-files-found: ignore
 
-      - name: Save anti-repeat history (v9_history.json)
+      - name: Save anti-repeat & outlier history (v9_history.json + performance_history.json)
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: automation/state/v9_history.json
+          path: |
+            automation/state/v9_history.json
+            automation/state/performance_history.json
           key: v10-shorts-history-${{ github.run_id }}

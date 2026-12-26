@@ -4498,6 +4498,7 @@ def youtube_snippet(
     ledger: dict | None = None,
     title_format_override: str | None = None,
     utm_content: str = "",
+    story_angle: str = "",
 ) -> dict:
     import v9_highlights as _v9
 
@@ -4508,15 +4509,22 @@ def youtube_snippet(
     highlight = (video.get("highlight_summary") or "").strip()
     url = (video.get("url") or YOUTUBE).strip()
     seed_str = seed or f"{dt.date.today().isoformat()}|{lang}|{mode}|{topic}|{title_src[:40]}"
-    title, title_format_id = _v9.render_youtube_title(
-        lang,
-        asset=asset,
-        topic=topic,
-        episode_number=episode_number,
-        seed=seed_str,
-        ledger=ledger,
-        format_override=title_format_override,
-    )
+    story_hook = ""
+    if story_angle and not title_format_override:
+        import outlier_feedback as _of
+        title = _of.render_story_title(story_angle, lang, asset=asset, seed=seed_str)
+        story_hook = _of.render_story_hook(story_angle, lang, asset=asset)
+        title_format_id = f"story:{story_angle}"
+    else:
+        title, title_format_id = _v9.render_youtube_title(
+            lang,
+            asset=asset,
+            topic=topic,
+            episode_number=episode_number,
+            seed=seed_str,
+            ledger=ledger,
+            format_override=title_format_override,
+        )
     if lang == "en":
         lead = highlight or (
             f"Real live-class breakdown from today's Coach Zuri session ({title_src}): "
@@ -4524,6 +4532,8 @@ def youtube_snippet(
             if title_src else
             "Real live-class breakdown: pair SPX with US30/NAS100 for higher accuracy, wait for the ATM pullback, and cap risk at 1%."
         )
+        if story_hook and story_hook not in lead:
+            lead = f"{story_hook} {lead}"
         desc = (
             f"Free 1% risk calculator: {CALC_EN}\n"
             f"Telegram @mercado930: {TELEGRAM_URL}\n"
@@ -4545,6 +4555,8 @@ def youtube_snippet(
             if title_src else
             "Resumen real de la clase en vivo: empareja SPX con US30 o NAS100 para subir tu precisión, espera el retroceso en ATM y limita el riesgo al 1%."
         )
+        if story_hook and story_hook not in lead:
+            lead = f"{story_hook} {lead}"
         desc = (
             f"Calculadora de riesgo al 1%: {CALC_ES}\n"
             f"Telegram @mercado930: {TELEGRAM_URL}\n"
@@ -5414,6 +5426,32 @@ def main(argv=None) -> int:
     except Exception as e:
         log(f"daily video metadata unavailable: {e}")
 
+    perf_history: dict = {}
+    story_angle = ""
+    today_iso = now.date().isoformat() if hasattr(now, "date") else dt.date.today().isoformat()
+    try:
+        import outlier_feedback as _of
+
+        if not args.dry_run and yt_secrets_present():
+            try:
+                _stats_res = _of.refresh_youtube_stats(access_token=refresh_youtube_token())
+                if _stats_res.get("updated"):
+                    log(f"outlier stats refreshed: updated={_stats_res['updated']} median={_stats_res.get('median_views')}")
+            except Exception as _st_err:
+                log(f"outlier stats refresh skipped: {_st_err}")
+        perf_history = _of.load_performance_history()
+        story_angle = _of.choose_adaptive_variant(
+            _of.STORY_ANGLES,
+            perf_history,
+            "story_angle",
+            seed=f"{today_iso}|{lang}|{slot or 'default'}",
+            lang=lang,
+        )
+        meta["story_angle"] = story_angle
+        meta["story_hook"] = _of.render_story_hook(story_angle, lang)
+    except Exception as _of_err:
+        log(f"outlier feedback init skipped: {_of_err}")
+
     v10_result = None
     engine_choice = getattr(args, "engine", "viral")
     if engine_choice == "viral" and args.mode != "clip":
@@ -5431,6 +5469,8 @@ def main(argv=None) -> int:
                 format_weights=weights.get("format_weights") or None,
                 clip_weights=weights.get("clip_weights") or None,
                 shirt_weights=weights.get("shirt_weights") or None,
+                story_angle=story_angle or None,
+                performance_history=perf_history or None,
             )
             meta.update(v10_result)
             mode_used = "recap"
@@ -5516,7 +5556,13 @@ def main(argv=None) -> int:
             )
             meta["utm_content"] = utm_content
         caption = tiktok_caption(lang, meta.get("mode") or mode_used, video_for_copy, utm_content=utm_content)
-        snippet = youtube_snippet(lang, meta.get("mode") or mode_used, video_for_copy, utm_content=utm_content)
+        snippet = youtube_snippet(
+            lang,
+            meta.get("mode") or mode_used,
+            video_for_copy,
+            utm_content=utm_content,
+            story_angle=str(meta.get("story_angle") or story_angle or ""),
+        )
     meta["youtube_title"] = snippet["title"]
     meta["youtube_description"] = snippet["description"]
     meta["youtube_snippet"] = snippet
@@ -5531,19 +5577,42 @@ def main(argv=None) -> int:
     try:
         import thumbnail_composer as _thumb_comp
 
-        today_iso = now.date().isoformat() if hasattr(now, "date") else ""
+        used_today: list[str] = []
+        adaptive_scene = ""
+        try:
+            import outlier_feedback as _of
+            used_today = _of.used_scenes_for_date(perf_history, today_iso)
+            scored_cnt = sum(
+                1 for v in (perf_history.get("videos") or [])
+                if isinstance(v, dict) and v.get("views") is not None
+            )
+            if scored_cnt >= 3:
+                adaptive_scene = _of.choose_adaptive_variant(
+                    _thumb_comp.SCENES,
+                    perf_history,
+                    "thumbnail_scene",
+                    seed=f"{today_iso}|{lang}|{slot or 'default'}",
+                    exclude=used_today,
+                    lang=lang,
+                )
+        except Exception:
+            pass
+
         thumb_out = out_dir / f"{out_mp4.stem}_thumb.jpg"
         thumb_info = _thumb_comp.compose_short_thumbnail(
             thumb_out,
             title=str(snippet.get("title") or ""),
             topic=str(meta.get("topic") or ""),
-            hook=str(meta.get("hook") or meta.get("hook_text") or ""),
+            hook=str(meta.get("story_hook") or meta.get("hook") or meta.get("hook_text") or ""),
             script_text=str(meta.get("script") or caption or ""),
             format_used=str(meta.get("format_used") or ""),
             lang=lang,
             video_id=str((video_for_copy or {}).get("video_id") or ""),
             slot=str(slot or ""),
             date_str=today_iso,
+            used_scenes_today=used_today,
+            story_angle=str(meta.get("story_angle") or story_angle or ""),
+            scene_override=adaptive_scene,
         )
         meta.update(thumb_info)
         thumb_path_for_upload = Path(thumb_info["thumbnail_path"])
@@ -5554,6 +5623,20 @@ def main(argv=None) -> int:
         log(f"thumbnail composed: scene={thumb_info['thumbnail_scene']} headline={thumb_info['thumbnail_headline']!r}")
     except Exception as thumb_err:
         log(f"thumbnail composition skipped: {thumb_err}")
+
+    try:
+        import outlier_feedback as _of
+        meta["prepublish_brief"] = _of.build_prepublish_brief(
+            story_angle=str(meta.get("story_angle") or story_angle or ""),
+            lang=lang,
+            title=str(snippet.get("title") or ""),
+            thumbnail_headline=str(meta.get("thumbnail_headline") or ""),
+            hook=str(meta.get("story_hook") or meta.get("hook") or ""),
+            topic=str(meta.get("topic") or ""),
+        )
+    except Exception as brief_err:
+        log(f"prepublish brief gate failed: {brief_err}")
+        return 1
 
     write_package(out_dir, out_mp4, caption, meta)
     log(f"wrote {out_dir / 'short.mp4'} {info['width']}x{info['height']} {info['duration']:.2f}s")
@@ -5585,6 +5668,21 @@ def main(argv=None) -> int:
                 _hook_opt.record_uploaded_short(meta, lang=lang)
             except Exception as rec_err:
                 log(f"could not record uploaded short: {rec_err}")
+            try:
+                import outlier_feedback as _of
+                _of.record_short_performance({
+                    "video_id": str(yt.get("id") or ""),
+                    "lang": lang,
+                    "format": str(meta.get("format_used") or meta.get("mode") or mode_used),
+                    "story_angle": str(meta.get("story_angle") or story_angle or ""),
+                    "thumbnail_scene": str(meta.get("thumbnail_scene") or ""),
+                    "headline": str(meta.get("thumbnail_headline") or ""),
+                    "title": str(meta.get("youtube_title") or snippet.get("title") or ""),
+                    "prepublish_brief": meta.get("prepublish_brief"),
+                    "published_at": now.astimezone(dt.timezone.utc).isoformat() if hasattr(now, "astimezone") else dt.datetime.now(dt.timezone.utc).isoformat(),
+                })
+            except Exception as perf_err:
+                log(f"could not record performance history: {perf_err}")
             try:
                 meta.setdefault("date", now.date().isoformat() if hasattr(now, "date") else "")
                 import daily_recap_seo as _recap_seo
