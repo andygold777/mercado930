@@ -109,10 +109,22 @@ def select_scene(
     slot: str = "",
     date_str: str = "",
     used_scenes_today: Iterable[str] | None = None,
+    story_angle: str = "",
+    scene_override: str = "",
 ) -> str:
     """Pick the best cinema scene for this Short, avoiding same-day repeats."""
-    blob = " " + _normalize_search(" ".join([title, topic, hook, script_text, format_used])) + " "
     used = {s for s in (used_scenes_today or ()) if s in SCENES}
+    if scene_override and scene_override in SCENES and scene_override not in used:
+        return scene_override
+    if story_angle:
+        try:
+            import outlier_feedback as _of
+            pref = _of.story_preferred_scene(story_angle)
+            if pref in SCENES and pref not in used:
+                return pref
+        except Exception:
+            pass
+    blob = " " + _normalize_search(" ".join([title, topic, hook, script_text, format_used])) + " "
 
     scores: dict[str, int] = {}
     for scene in SCENES:
@@ -139,9 +151,17 @@ def derive_headline(
     hook: str = "",
     script_text: str = "",
     lang: str = "es",
+    *,
+    story_angle: str = "",
 ) -> str:
     """Derive a punchy 2-3 word uppercase headline strictly in lang."""
     lang_key = "en" if str(lang or "es").lower().startswith("en") else "es"
+    if story_angle:
+        try:
+            import outlier_feedback as _of
+            return _of.story_thumbnail_headline(story_angle, lang_key)
+        except Exception:
+            pass
     blob = _normalize_search(" ".join([title, topic, hook, script_text]))
 
     if lang_key == "es":
@@ -378,6 +398,8 @@ def compose_short_thumbnail(
     date_str: str = "",
     used_scenes_today: Iterable[str] | None = None,
     scenes_dir: Path | None = None,
+    story_angle: str = "",
+    scene_override: str = "",
 ) -> dict[str, str]:
     """Select scene, derive per-video headline, and render JPEG thumbnail."""
     scene = select_scene(
@@ -390,6 +412,8 @@ def compose_short_thumbnail(
         slot=slot,
         date_str=date_str,
         used_scenes_today=used_scenes_today,
+        story_angle=story_angle,
+        scene_override=scene_override,
     )
     headline = derive_headline(
         title=title,
@@ -397,6 +421,7 @@ def compose_short_thumbnail(
         hook=hook,
         script_text=script_text,
         lang=lang,
+        story_angle=story_angle,
     )
     saved = render_thumbnail(scene, headline, out_path, scenes_dir=scenes_dir)
     return {

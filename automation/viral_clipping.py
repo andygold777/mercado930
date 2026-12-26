@@ -1616,11 +1616,30 @@ def render_viral_short(
     format_weights: dict[str, Any] | None = None,
     clip_weights: dict[str, Any] | None = None,
     shirt_weights: dict[str, Any] | None = None,
+    story_angle: str | None = None,
+    performance_history: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Render one viral Short in Format A (reaction), Format B (pure_zuri), or Format C (candle_breakdown)."""
     lang = "es" if lang == "es" else "en"
     when = now or dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))
     work.mkdir(parents=True, exist_ok=True)
+
+    adaptive_seed = f"{when.date().isoformat()}|{lang}|{slot or 'default'}"
+    resolved_story_angle = (story_angle or "").strip()
+    resolved_story_hook = ""
+    try:
+        import outlier_feedback as _of
+        if not resolved_story_angle:
+            resolved_story_angle = _of.choose_adaptive_variant(
+                _of.STORY_ANGLES,
+                performance_history,
+                "story_angle",
+                seed=adaptive_seed,
+                lang=lang,
+            )
+        resolved_story_hook = _of.render_story_hook(resolved_story_angle, lang)
+    except Exception:
+        pass
 
     package = None
     if slot:
@@ -1637,6 +1656,18 @@ def render_viral_short(
             format_override = package["format"]
         clip_id = clip_id or package["clip_id"]
         shirt_override = shirt_override or package["shirt"]
+    elif (not format_override or format_override == "auto") and performance_history:
+        try:
+            import outlier_feedback as _of
+            format_override = _of.choose_adaptive_variant(
+                FORMATS,
+                performance_history,
+                "format",
+                seed=adaptive_seed,
+                lang=lang,
+            )
+        except Exception:
+            pass
     fmt = select_format_for_date(lang, when, format_override=format_override)
     manifest = prepare_viral_manifest(load_zuri_manifest(manifest_path), work)
     inventory = viral_asset_inventory(manifest)
@@ -1759,6 +1790,8 @@ def render_viral_short(
             "closing_cta_headline": CLOSING_CTA_HEADLINE[lang],
             "closing_cta_pill": CLOSING_CTA_PILL[lang],
             "closing_disclaimer": CLOSING_DISCLAIMER[lang],
+            "story_angle": resolved_story_angle,
+            "story_hook": resolved_story_hook,
         }
 
     if fmt == "pure_zuri":
@@ -1832,6 +1865,8 @@ def render_viral_short(
             "closing_cta_headline": CLOSING_CTA_HEADLINE[lang],
             "closing_cta_pill": CLOSING_CTA_PILL[lang],
             "closing_disclaimer": CLOSING_DISCLAIMER[lang],
+            "story_angle": resolved_story_angle,
+            "story_hook": resolved_story_hook,
         }
 
     # Format C: candle_breakdown (Fast MrBeast-paced 9:30 breakdown, 6 rotating scripts)
@@ -1904,4 +1939,6 @@ def render_viral_short(
         "closing_cta_headline": CLOSING_CTA_HEADLINE[lang],
             "closing_cta_pill": CLOSING_CTA_PILL[lang],
             "closing_disclaimer": CLOSING_DISCLAIMER[lang],
+            "story_angle": resolved_story_angle,
+            "story_hook": resolved_story_hook,
     }
