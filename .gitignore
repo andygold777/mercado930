@@ -29,3 +29,7 @@ node_modules/
 # OS
 .DS_Store
 Thumbs.db
+
+# Downloaded Coach Zuri & class chart master clips (GitHub Release viral-assets-v1)
+assets/zuri/*.mp4
+assets/class_clips/*.mp4

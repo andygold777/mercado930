@@ -9,7 +9,7 @@ These files **are committed** and are enough for OpusClip B-roll, Andres shirt h
 | OpusClip B-rolls | `assets/opus_broll/broll_*.mp4` |
 | Higgsfield fallback B-rolls | `automation/assets/broll_higgsfield/hf_morning_*.mp4` |
 
-These Coach Zuri masters were only on the development box (`/workspace/...`) and **are not in git or Git LFS**:
+These Coach Zuri masters are hosted on GitHub Release `viral-assets-v1` (to keep git history clean) and downloaded automatically by `.github/workflows/shorts-autopost.yml` into gitignored paths:
 
 | Missing master | Development-box path | Place the file here for CI |
 |---|---|---|

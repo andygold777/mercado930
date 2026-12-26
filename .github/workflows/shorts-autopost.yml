@@ -110,6 +110,44 @@ jobs:
       - name: Install dependencies
         run: pip install -r automation/requirements.txt
 
+      - name: Download Coach Zuri & class chart master assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p assets/zuri assets/class_clips
+          download_asset() {
+            local asset="$1"
+            local dest_dir="$2"
+            local expected_min="$3"
+            local dest="${dest_dir}/${asset}"
+            for attempt in 1 2 3; do
+              if gh release download viral-assets-v1 \
+                --repo "${GITHUB_REPOSITORY}" \
+                --pattern "$asset" \
+                --dir "$dest_dir" \
+                --clobber; then
+                break
+              fi
+              echo "gh release download failed for ${asset} (attempt ${attempt}); retrying..."
+              sleep 2
+            done
+            if [ ! -s "$dest" ]; then
+              curl -fsSL --retry 3 --retry-delay 2 \
+                "https://github.com/${GITHUB_REPOSITORY}/releases/download/viral-assets-v1/${asset}" \
+                -o "$dest"
+            fi
+            local size
+            size=$(stat -c '%s' "$dest" 2>/dev/null || wc -c < "$dest")
+            if [ "$size" -lt "$expected_min" ]; then
+              echo "ERROR: ${dest} is too small (${size} bytes < ${expected_min})" >&2
+              exit 1
+            fi
+          }
+          download_asset "uoEznOQXQfI.mp4" "assets/zuri" 50000000
+          download_asset "Or3PKqruydQ_nas_atm.mp4" "assets/class_clips" 1000000
+          download_asset "Or3PKqruydQ_spx_pair.mp4" "assets/class_clips" 1000000
+          ls -lh assets/zuri/uoEznOQXQfI.mp4 assets/class_clips/Or3PKqruydQ_nas_atm.mp4 assets/class_clips/Or3PKqruydQ_spx_pair.mp4
+
       - name: Verify viral clipping assets
         run: |
           python3 - <<'PY'
@@ -126,9 +164,12 @@ jobs:
           if report["andres_hook_count"] < 1:
               raise SystemExit("Viral clipping assets missing on runner: no Andres talking-shirt hooks found")
           if not report["zuri_source_found"]:
-              print(
-                  "WARNING: Coach Zuri source video is not on disk yet; "
-                  "the renderer will search repo paths and try yt-dlp before falling back"
+              raise SystemExit(
+                  "Viral clipping assets missing on runner: Coach Zuri source uoEznOQXQfI.mp4 not found"
+              )
+          if report["chart_source_count"] < 2:
+              raise SystemExit(
+                  "Viral clipping assets missing on runner: expected 2 Coach Zuri class chart clips"
               )
           PY
 
