@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -226,6 +227,96 @@ class ViralClippingTests(unittest.TestCase):
                     r, g, b, a = im.getpixel((140, 760))
                     self.assertGreater(a, 180)
                     self.assertLess(g, 80)
+
+    def test_repo_opus_brolls_resolve_without_workspace_paths(self):
+        brolls = vc._available_brolls()
+        self.assertGreaterEqual(len(brolls), 10)
+        names = {p.name for p in brolls}
+        for bid in vc.OPUS_BROLL_IDS:
+            self.assertIn(f"{bid}.mp4", names)
+            resolved = vc.resolve_opus_broll_path(bid)
+            self.assertIsNotNone(resolved)
+            self.assertTrue(resolved.is_file())
+            self.assertGreater(resolved.stat().st_size, 10_000)
+            self.assertTrue(
+                "assets/opus_broll" in resolved.as_posix()
+                or resolved.as_posix().startswith("/workspace/v9-assets/opus_broll")
+            )
+
+    def test_andres_shirt_hooks_resolve_from_repo_assets(self):
+        found = 0
+        for lang in ("es", "en"):
+            for hook in vc.ANDRES_HOOKS[lang]:
+                path = vc.resolve_andres_hook_path(hook["filename"])
+                self.assertTrue(path.is_file(), hook["filename"])
+                self.assertGreater(path.stat().st_size, 10_000)
+                found += 1
+        self.assertGreaterEqual(found, 14)
+
+    def test_inventory_finds_repo_broll_and_hooks_on_clean_checkout(self):
+        report = vc.viral_asset_inventory()
+        self.assertGreaterEqual(report["opus_broll_count"], 10)
+        self.assertGreaterEqual(report["andres_hook_count"], 14)
+        self.assertIsInstance(report["missing"], list)
+        if not report["zuri_source_found"]:
+            self.assertTrue(any("uoEznOQXQfI.mp4" in item for item in report["missing"]))
+        if report["chart_source_count"] < 1:
+            self.assertTrue(any("Or3PKqruydQ" in item for item in report["missing"]))
+
+    def test_chart_montage_uses_repo_broll_when_workspace_charts_are_absent(self):
+        manifest = {
+            "chart_sources": [
+                "/workspace/v9-assets/class_clips/Or3PKqruydQ_nas_atm.mp4",
+                "assets/class_clips/missing_chart.mp4",
+            ]
+        }
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            out = work / "montage.mp4"
+            vc._render_chart_montage(
+                2.2,
+                work,
+                out,
+                manifest=manifest,
+                mix_broll=False,
+                broll_cues=[(0.4, 1.6, "broll_focused_risk_plan", "whoosh")],
+            )
+            self.assertTrue(out.is_file())
+            self.assertGreater(out.stat().st_size, 10_000)
+            self.assertEqual(vc.ffprobe_video_size(out), (1080, 1920))
+
+    def test_prepare_manifest_downloads_missing_zuri_masters_into_work_dir(self):
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            fake_src = work / "uoEznOQXQfI.mp4"
+            fake_chart = work / "Or3PKqruydQ.mp4"
+            fake_src.write_bytes(b"0" * 20_000)
+            fake_chart.write_bytes(b"1" * 20_000)
+
+            def _fake_download(video_id: str, dest: Path):
+                dest.write_bytes(b"2" * 20_000)
+                return dest
+
+            with mock.patch.object(vc, "resolve_zuri_source_path", return_value=None), mock.patch.object(
+                vc, "resolve_chart_source_path", return_value=None
+            ), mock.patch.object(vc, "download_youtube_video", side_effect=_fake_download):
+                prepared = vc.prepare_viral_manifest(vc.load_zuri_manifest(), work)
+            self.assertTrue(Path(prepared["source_audio_video"]).is_file())
+            self.assertEqual(Path(prepared["source_audio_video"]).name, "uoEznOQXQfI.mp4")
+            self.assertTrue(prepared["chart_sources"])
+            self.assertTrue(Path(prepared["chart_sources"][0]).is_file())
+
+    def test_shorts_workflow_commits_before_rebase_autostash_and_checks_assets(self):
+        workflow = (HERE.parents[1] / ".github" / "workflows" / "shorts-autopost.yml").read_text(encoding="utf-8")
+        self.assertIn("lfs: true", workflow)
+        self.assertIn("viral_asset_inventory", workflow)
+        self.assertIn('git commit -m "Publish daily RECAP 9:30 NY SEO page"', workflow)
+        self.assertIn("git pull --rebase --autostash origin main", workflow)
+        self.assertLess(
+            workflow.index('git commit -m "Publish daily RECAP 9:30 NY SEO page"'),
+            workflow.index("git pull --rebase --autostash origin main"),
+        )
+        self.assertNotIn("git pull --rebase origin main", workflow)
 
 
 if __name__ == "__main__":

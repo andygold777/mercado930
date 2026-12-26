@@ -1,10 +1,12 @@
 {
   "version": 3,
-  "source_audio_video": "/workspace/vg-clips/src/uoEznOQXQfI.mp4",
+  "source_audio_video": "assets/zuri/uoEznOQXQfI.mp4",
+  "source_audio_video_id": "uoEznOQXQfI",
   "chart_sources": [
-    "/workspace/v9-assets/class_clips/Or3PKqruydQ_nas_atm.mp4",
-    "/workspace/v9-assets/class_clips/Or3PKqruydQ_spx_pair.mp4"
+    "assets/class_clips/Or3PKqruydQ_nas_atm.mp4",
+    "assets/class_clips/Or3PKqruydQ_spx_pair.mp4"
   ],
+  "chart_source_video_id": "Or3PKqruydQ",
   "clips": [
     {
       "id": "ruthless_market",
@@ -1537,5 +1539,5 @@
       ]
     }
   ],
-  "opus_broll_dir": "/workspace/v9-assets/opus_broll"
+  "opus_broll_dir": "assets/opus_broll"
 }
