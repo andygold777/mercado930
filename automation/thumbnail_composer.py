@@ -145,6 +145,172 @@ def select_scene(
     return tied[idx]
 
 
+
+# Complementary continuation headline pools (2-4 punchy words, strict ES/EN purity,
+# zero profit guarantees / RPG words) used when a candidate headline duplicates the title.
+CONTINUATION_POOLS: dict[str, dict[str, tuple[str, ...]]] = {
+    "pair": {
+        "es": ("UNO MIENTE", "MIRA EL PAR", "DIVERGENCIA REAL", "DOS PANTALLAS"),
+        "en": ("ONE IS LYING", "CHECK THE PAIR", "REAL DIVERGENCE", "TWO CHARTS FIRST"),
+    },
+    "trap": {
+        "es": ("ESPERA EL CIERRE", "VE LA MECHA", "PAUSA ANTES", "FILTRO DE VELA"),
+        "en": ("WAIT FOR CLOSE", "SPOT THE SWEEP", "HOLD YOUR CLICK", "CANDLE FILTER"),
+    },
+    "risk": {
+        "es": ("CALCULA LOTAJE", "CUIDA TU SEMANA", "MIDE ANTES", "FRENO DE RIESGO"),
+        "en": ("SIZE IT FIRST", "SAVE YOUR WEEK", "CHECK LOT SIZE", "PROTECT CAPITAL"),
+    },
+    "open": {
+        "es": ("MANOS QUIETAS", "FILTRO PREVIO", "PAUSA Y CONFIRMA", "PRIMER RETROCESO"),
+        "en": ("PAUSE & CONFIRM", "HANDS OFF FIRST", "PRE-OPEN CHECK", "WAIT THE PULLBACK"),
+    },
+    "general": {
+        "es": ("EL DETALLE CLAVE", "MIRA ESTO ANTES", "OTRO ERROR", "LO QUE FALTA"),
+        "en": ("THE KEY DETAIL", "CHECK THIS FIRST", "WHAT YOU MISSED", "BEFORE YOU CLICK"),
+    },
+}
+
+
+def _content_tokens(text: str, lang_key: str) -> set[str]:
+    """Extract normalized non-stopword content tokens for overlap checks."""
+    norm = _normalize_search(text)
+    raw_tokens = re.findall(r"[a-z0-9:%]+", norm)
+    stopwords = ES_STOPWORDS if lang_key == "es" else EN_STOPWORDS
+    out: set[str] = set()
+    for tok in raw_tokens:
+        if tok in ("1%", "9:30", "9:27"):
+            out.add(tok)
+            continue
+        if tok in stopwords or len(tok) <= 1:
+            continue
+        # Normalize simple plural / verb endings lightly (e.g. trampas -> trampa, traps -> trap)
+        if len(tok) >= 5 and tok.endswith("s") and not tok.endswith("us"):
+            out.add(tok[:-1])
+        out.add(tok)
+    return out
+
+
+def title_headline_overlap_ratio(title: str, headline: str, lang: str = "es") -> float:
+    """Return fraction of headline content tokens that also appear in title (0.0 to 1.0)."""
+    lang_key = "en" if str(lang or "es").lower().startswith("en") else "es"
+    h_tokens = _content_tokens(headline, lang_key)
+    t_tokens = _content_tokens(title, lang_key)
+    if not h_tokens or not t_tokens:
+        return 0.0
+    shared = h_tokens & t_tokens
+    return len(shared) / float(len(h_tokens))
+
+
+def is_duplicate_thumbnail_text(
+    headline: str,
+    title: str,
+    lang: str = "es",
+    *,
+    max_overlap_ratio: float = 0.4,
+) -> bool:
+    """Return True when thumbnail headline repeats the video title instead of continuing it."""
+    if not (headline or "").strip() or not (title or "").strip():
+        return False
+    lang_key = "en" if str(lang or "es").lower().startswith("en") else "es"
+    norm_h = re.sub(r"[^a-z0-9:% ]+", " ", _normalize_search(headline))
+    norm_h = re.sub(r"s+", " ", norm_h).strip()
+    norm_t = re.sub(r"[^a-z0-9:% ]+", " ", _normalize_search(title))
+    norm_t = re.sub(r"s+", " ", norm_t).strip()
+    if len(norm_h) >= 4 and norm_h in norm_t:
+        return True
+    ratio = title_headline_overlap_ratio(title, headline, lang_key)
+    return ratio >= max_overlap_ratio
+
+
+def _detect_continuation_theme(blob: str) -> str:
+    if any(k in blob for k in ("nas100", "nasdaq", "us30", "solo", "alone", "sin par", " vs ", "correl", "pair", "pareja", "divergen")):
+        return "pair"
+    if any(k in blob for k in ("tramp", "trap", "liquid", "stop", "mecha", "wick", "barrid", "sweep", "falso", "fake", "quiebre")):
+        return "trap"
+    if any(k in blob for k in ("1%", "uno por ciento", "riesg", "risk", "lotaj", "lot size", "calculador", "sizing", "cuenta", "account")):
+        return "risk"
+    if any(k in blob for k in ("9:30", "9:27", "apertur", "open", "campan", "bell", "recap", "sesion", "session")):
+        return "open"
+    return "general"
+
+
+def select_continuation_headline(
+    title: str = "",
+    *,
+    topic: str = "",
+    hook: str = "",
+    script_text: str = "",
+    lang: str = "es",
+    story_angle: str = "",
+    candidate: str = "",
+) -> str:
+    """Pick a punchy 2-4 word continuation headline that escalates title without duplicating it."""
+    lang_key = "en" if str(lang or "es").lower().startswith("en") else "es"
+    candidates: list[str] = []
+
+    if story_angle:
+        try:
+            import outlier_feedback as _of
+            candidates.extend(_of.story_continuation_headlines(story_angle, lang_key))
+        except Exception:
+            pass
+
+    if candidate and candidate.strip() and not FORBIDDEN_HEADLINE_RE.search(candidate):
+        if not is_duplicate_thumbnail_text(candidate, title, lang_key):
+            return candidate.strip()
+
+    blob = _normalize_search(" ".join([title, topic, hook, script_text]))
+    theme = _detect_continuation_theme(blob)
+    candidates.extend(CONTINUATION_POOLS[theme][lang_key])
+    candidates.extend(CONTINUATION_POOLS["general"][lang_key])
+    for other_theme, pools in CONTINUATION_POOLS.items():
+        if other_theme not in (theme, "general"):
+            candidates.extend(pools[lang_key])
+
+    seen: set[str] = set()
+    deduped: list[str] = []
+    for c in candidates:
+        c_clean = c.strip()
+        if not c_clean or c_clean in seen or FORBIDDEN_HEADLINE_RE.search(c_clean):
+            continue
+        seen.add(c_clean)
+        deduped.append(c_clean)
+
+    for c in deduped:
+        if not is_duplicate_thumbnail_text(c, title, lang_key):
+            return c
+
+    # Worst-case fallback (e.g. adversarial title): choose lowest overlap ratio
+    best = min(deduped, key=lambda c: title_headline_overlap_ratio(title, c, lang_key))
+    return best
+
+
+def ensure_non_duplicate_thumbnail_text(
+    headline: str,
+    title: str,
+    *,
+    topic: str = "",
+    hook: str = "",
+    script_text: str = "",
+    lang: str = "es",
+    story_angle: str = "",
+) -> str:
+    """Keep headline if it complements title without repeating it; otherwise pick a continuation."""
+    lang_key = "en" if str(lang or "es").lower().startswith("en") else "es"
+    cleaned = (headline or "").strip()
+    if cleaned and not FORBIDDEN_HEADLINE_RE.search(cleaned):
+        if not title or not is_duplicate_thumbnail_text(cleaned, title, lang_key):
+            return cleaned
+    return select_continuation_headline(
+        title=title,
+        topic=topic,
+        hook=hook,
+        script_text=script_text,
+        lang=lang_key,
+        story_angle=story_angle,
+    )
+
 def derive_headline(
     title: str = "",
     topic: str = "",
@@ -153,15 +319,53 @@ def derive_headline(
     lang: str = "es",
     *,
     story_angle: str = "",
+    enforce_continuation: bool = False,
 ) -> str:
-    """Derive a punchy 2-3 word uppercase headline strictly in lang."""
+    """Derive a punchy 2-4 word uppercase headline strictly in lang.
+
+    When story_angle is active or enforce_continuation=True, guarantees the
+    thumbnail headline continues the video title instead of duplicating it.
+    """
     lang_key = "en" if str(lang or "es").lower().startswith("en") else "es"
     if story_angle:
         try:
             import outlier_feedback as _of
-            return _of.story_thumbnail_headline(story_angle, lang_key)
+            raw = _of.story_thumbnail_headline(story_angle, lang_key, title=title)
+            if title:
+                return ensure_non_duplicate_thumbnail_text(
+                    raw,
+                    title,
+                    topic=topic,
+                    hook=hook,
+                    script_text=script_text,
+                    lang=lang_key,
+                    story_angle=story_angle,
+                )
+            return raw
         except Exception:
             pass
+    raw = _derive_raw_headline(title=title, topic=topic, hook=hook, script_text=script_text, lang_key=lang_key)
+    if enforce_continuation and title:
+        return ensure_non_duplicate_thumbnail_text(
+            raw,
+            title,
+            topic=topic,
+            hook=hook,
+            script_text=script_text,
+            lang=lang_key,
+            story_angle=story_angle,
+        )
+    return raw
+
+
+def _derive_raw_headline(
+    *,
+    title: str = "",
+    topic: str = "",
+    hook: str = "",
+    script_text: str = "",
+    lang_key: str = "es",
+) -> str:
     blob = _normalize_search(" ".join([title, topic, hook, script_text]))
 
     if lang_key == "es":
@@ -400,6 +604,7 @@ def compose_short_thumbnail(
     scenes_dir: Path | None = None,
     story_angle: str = "",
     scene_override: str = "",
+    enforce_continuation: bool = False,
 ) -> dict[str, str]:
     """Select scene, derive per-video headline, and render JPEG thumbnail."""
     scene = select_scene(
@@ -422,6 +627,7 @@ def compose_short_thumbnail(
         script_text=script_text,
         lang=lang,
         story_angle=story_angle,
+        enforce_continuation=enforce_continuation,
     )
     saved = render_thumbnail(scene, headline, out_path, scenes_dir=scenes_dir)
     return {

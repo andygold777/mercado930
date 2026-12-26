@@ -4486,6 +4486,227 @@ def tiktok_caption(
     )
 
 
+
+_SESSION_CONTEXT_ES: dict[str, str] = {
+    "morning": "la apertura de Nueva York a las 9:30 AM",
+    "open": "la apertura de Nueva York a las 9:30 AM",
+    "ny_open": "la apertura de Nueva York a las 9:30 AM",
+    "noon": "el repaso de media sesión de Nueva York",
+    "midday": "el repaso de media sesión de Nueva York",
+    "evening": "la revisión de cierre de la sesión de Nueva York",
+    "close": "la revisión de cierre de la sesión de Nueva York",
+    "recap": "la sesión en vivo de las 9:30 AM en Nueva York",
+    "clip": "la clase en vivo de las 9:30 AM en Nueva York",
+}
+
+_SESSION_CONTEXT_EN: dict[str, str] = {
+    "morning": "the 9:30 AM New York open",
+    "open": "the 9:30 AM New York open",
+    "ny_open": "the 9:30 AM New York open",
+    "noon": "the New York midday session recap",
+    "midday": "the New York midday session recap",
+    "evening": "the New York session close review",
+    "close": "the New York session close review",
+    "recap": "the 9:30 AM New York live session",
+    "clip": "the 9:30 AM New York live class",
+}
+
+_FORMAT_CONTEXT_ES: dict[str, str] = {
+    "reaction": "análisis en reacción en vivo",
+    "pure_zuri": "fragmento directo de clase en vivo",
+    "candle_breakdown": "desglose vela por vela en gráfico real",
+}
+
+_FORMAT_CONTEXT_EN: dict[str, str] = {
+    "reaction": "live reaction breakdown",
+    "pure_zuri": "direct live-class clip",
+    "candle_breakdown": "candle-by-candle breakdown on the live chart",
+}
+
+_TOPIC_RULE_ES: dict[str, tuple[str, str]] = {
+    "spx_pairing": (
+        "la lectura conjunta entre {asset}, NAS100 y US30 para filtrar señales falsas",
+        "La regla práctica es confirmar alineación del par y esperar el retroceso en ATM antes de arriesgar máximo 1% por operación.",
+    ),
+    "atm_pullback": (
+        "cómo evitar perseguir la primera vela verde en {asset} esperando el retroceso en zona ATM",
+        "La regla práctica es dejar que el precio vuelva a zona de confirmación y calcular el lotaje al 1% antes de ejecutar.",
+    ),
+    "risk_1pct": (
+        "por qué el tamaño de lote en {asset} define tu supervivencia más que cualquier entrada aislada",
+        "La regla práctica es limitar cada operación a un máximo del 1% de la cuenta usando la calculadora de riesgo en el perfil.",
+    ),
+    "liquidity_trap": (
+        "cómo se forma el barrido de liquidez en {asset} durante los primeros minutos de volumen",
+        "La regla práctica es esperar el cierre de la vela tras la mecha de barrido antes de validar tu entrada con riesgo controlado al 1%.",
+    ),
+    "candle_confirmation": (
+        "la diferencia entre entrar por impulso en {asset} y esperar confirmación de cierre",
+        "La regla práctica es exigir cierre claro con respaldo del par de índices y respetar un límite fijo de 1% de riesgo.",
+    ),
+}
+
+_TOPIC_RULE_EN: dict[str, tuple[str, str]] = {
+    "spx_pairing": (
+        "reading {asset} alongside NAS100 and US30 to filter out single-index fakeouts",
+        "The practical rule is to verify pair alignment and wait for the ATM pullback before risking a strict 1% cap.",
+    ),
+    "atm_pullback": (
+        "avoiding the impulse chase on the first {asset} spike by waiting for the ATM pullback",
+        "The practical rule is to let price pull back into confirmation and size your lot to 1% risk before clicking.",
+    ),
+    "risk_1pct": (
+        "why position sizing on {asset} protects your week more than any single entry setup",
+        "The practical rule is to cap every trade at 1% account risk using the free calculator before entering the open.",
+    ),
+    "liquidity_trap": (
+        "how opening-bell stop sweeps form on {asset} during the first surge of New York volume",
+        "The practical rule is to wait for the candle close after the sweep wick and keep position risk capped at 1%.",
+    ),
+    "candle_confirmation": (
+        "the difference between clicking mid-candle on {asset} and waiting for a confirmed close",
+        "The practical rule is to require close confirmation backed by index alignment while respecting a hard 1% risk limit.",
+    ),
+}
+
+_ANGLE_SENTENCES_ES: dict[str, tuple[str, str]] = {
+    "first_person_trap": (
+        "En este video analizamos el barrido de stops en {asset} durante {session_label}{fmt_suffix}{class_suffix}.",
+        "Verás por qué entrar sin esperar el cierre de vela activa la trampa de liquidez y cómo el filtro de cierre junto al límite de riesgo del 1% evita ese error.",
+    ),
+    "what_if_1pct": (
+        "En este video comparamos qué pasa con tu cuenta en {asset} durante {session_label}{fmt_suffix}{class_suffix} cuando mantienes un límite estricto del 1%.",
+        "Repasamos cómo calcular tu lotaje antes del clic protege toda tu semana frente a una mala apertura sin depender de improvisación.",
+    ),
+    "ny_open_countdown": (
+        "En este video recorremos la rutina previa de las 9:27 AM en {asset} rumbo a {session_label}{fmt_suffix}{class_suffix}.",
+        "Explicamos el filtro previo de confirmación y control de riesgo al 1% para mantener manos quietas hasta que aparezca un retroceso limpio.",
+    ),
+    "spx_vs_nas_clash": (
+        "En este video revisamos una divergencia directa entre SPX y NAS100 durante {session_label}{fmt_suffix}{class_suffix}.",
+        "Mostramos cómo detectar cuál índice contradice el movimiento antes de entrar solo y cómo combinar confirmación de pares con riesgo fijo al 1%.",
+    ),
+}
+
+_ANGLE_SENTENCES_EN: dict[str, tuple[str, str]] = {
+    "first_person_trap": (
+        "In this video we break down the opening stop sweep on {asset} during {session_label}{fmt_suffix}{class_suffix}.",
+        "You will see why entering before the candle closes triggers the liquidity trap and how close confirmation with a hard 1% risk cap prevents it.",
+    ),
+    "what_if_1pct": (
+        "In this video we examine how a strict 1% risk cap protects your {asset} account during {session_label}{fmt_suffix}{class_suffix}.",
+        "We walk through sizing your lot before the bell so one rough open never wrecks your trading week.",
+    ),
+    "ny_open_countdown": (
+        "In this video we walk through the 9:27 AM pre-open checklist on {asset} heading into {session_label}{fmt_suffix}{class_suffix}.",
+        "We cover the pause-and-confirm filter and 1% risk sizing that stop impulsive clicks on the opening spike.",
+    ),
+    "spx_vs_nas_clash": (
+        "In this video we break down a live SPX versus NAS100 divergence during {session_label}{fmt_suffix}{class_suffix}.",
+        "We show how to spot when one index contradicts the move so you avoid entering SPX alone and keep risk capped at 1%.",
+    ),
+}
+
+
+def _video_comment_prompt(lang: str, story_angle: str, topic: str, asset: str) -> str:
+    clean_asset = (asset or "SPX").upper()
+    if lang == "en":
+        by_angle = {
+            "first_person_trap": f"Have you been swept out of {clean_asset} in the first minute? Drop it below.",
+            "what_if_1pct": f"Do you calculate your 1% lot size on {clean_asset} before 9:30 AM? Tell me below.",
+            "ny_open_countdown": f"What is your first check at 9:27 AM before trading {clean_asset}? Drop it below.",
+            "spx_vs_nas_clash": "Do you trade SPX solo or wait for NAS100 confirmation? Drop it below.",
+        }
+        if story_angle in by_angle:
+            return by_angle[story_angle]
+        return f"Do you trade {clean_asset} solo or wait for confirmation? Drop it below."
+    by_angle_es = {
+        "first_person_trap": f"¿Alguna vez te barrió el stop en {clean_asset} en el primer minuto? Cuéntame abajo.",
+        "what_if_1pct": f"¿Calculas tu lotaje al 1% en {clean_asset} antes de las 9:30 AM? Cuéntame abajo.",
+        "ny_open_countdown": f"¿Qué revisas primero a las 9:27 AM antes de operar {clean_asset}? Cuéntame abajo.",
+        "spx_vs_nas_clash": "¿Entras en SPX solo o esperas confirmación con NAS100? Cuéntame abajo.",
+    }
+    if story_angle in by_angle_es:
+        return by_angle_es[story_angle]
+    return f"¿Entras en {clean_asset} solo o esperas confirmación? Cuéntame abajo."
+
+
+def build_unique_video_description_lead(
+    lang: str,
+    *,
+    mode: str = "recap",
+    asset: str = "SPX",
+    topic: str = "spx_pairing",
+    story_angle: str = "",
+    format_used: str = "",
+    session: str = "",
+    title_src: str = "",
+    highlight: str = "",
+) -> str:
+    """Build 2 specific, natural, algorithm-readable sentences tailored to this exact video.
+
+    Gives YouTube's classifier concrete session, instrument, angle, and risk-rule signals
+    while maintaining strict ES/EN language separation and finance honesty compliance.
+    """
+    lang_key = "en" if str(lang or "es").lower().startswith("en") else "es"
+    clean_asset = (asset or "SPX").upper()
+    sess_key = (session or mode or "recap").strip().lower()
+    fmt_key = (format_used or "").strip().lower()
+    topic_key = (topic or "spx_pairing").strip().lower()
+    angle_key = (story_angle or "").strip()
+
+    if lang_key == "en":
+        session_label = _SESSION_CONTEXT_EN.get(sess_key, _SESSION_CONTEXT_EN["recap"])
+        fmt_desc = _FORMAT_CONTEXT_EN.get(fmt_key, "")
+        fmt_suffix = f" ({fmt_desc})" if fmt_desc else ""
+        class_suffix = f" based on Coach Zuri's session on {title_src}" if title_src else ""
+
+        if angle_key in _ANGLE_SENTENCES_EN:
+            s1_tpl, s2_tpl = _ANGLE_SENTENCES_EN[angle_key]
+            s1 = s1_tpl.format(
+                asset=clean_asset,
+                session_label=session_label,
+                fmt_suffix=fmt_suffix,
+                class_suffix=class_suffix,
+            )
+            s2 = s2_tpl.format(asset=clean_asset)
+        else:
+            focus_tpl, rule_tpl = _TOPIC_RULE_EN.get(topic_key, _TOPIC_RULE_EN["spx_pairing"])
+            focus = focus_tpl.format(asset=clean_asset)
+            s1 = f"In this video we cover {focus} during {session_label}{fmt_suffix}{class_suffix}."
+            s2 = rule_tpl.format(asset=clean_asset)
+
+        if highlight:
+            h_clean = highlight.strip().rstrip(".") + "."
+            return f"{h_clean} {s2}"
+        return f"{s1} {s2}"
+
+    session_label = _SESSION_CONTEXT_ES.get(sess_key, _SESSION_CONTEXT_ES["recap"])
+    fmt_desc = _FORMAT_CONTEXT_ES.get(fmt_key, "")
+    fmt_suffix = f" ({fmt_desc})" if fmt_desc else ""
+    class_suffix = f" a partir de la clase de Coach Zuri sobre {title_src}" if title_src else ""
+
+    if angle_key in _ANGLE_SENTENCES_ES:
+        s1_tpl, s2_tpl = _ANGLE_SENTENCES_ES[angle_key]
+        s1 = s1_tpl.format(
+            asset=clean_asset,
+            session_label=session_label,
+            fmt_suffix=fmt_suffix,
+            class_suffix=class_suffix,
+        )
+        s2 = s2_tpl.format(asset=clean_asset)
+    else:
+        focus_tpl, rule_tpl = _TOPIC_RULE_ES.get(topic_key, _TOPIC_RULE_ES["spx_pairing"])
+        focus = focus_tpl.format(asset=clean_asset)
+        s1 = f"En este video analizamos {focus} durante {session_label}{fmt_suffix}{class_suffix}."
+        s2 = rule_tpl.format(asset=clean_asset)
+
+    if highlight:
+        h_clean = highlight.strip().rstrip(".") + "."
+        return f"{h_clean} {s2}"
+    return f"{s1} {s2}"
+
+
 def youtube_snippet(
     lang: str,
     mode: str,
@@ -4499,6 +4720,8 @@ def youtube_snippet(
     title_format_override: str | None = None,
     utm_content: str = "",
     story_angle: str = "",
+    format_used: str = "",
+    session: str = "",
 ) -> dict:
     import v9_highlights as _v9
 
@@ -4525,22 +4748,27 @@ def youtube_snippet(
             ledger=ledger,
             format_override=title_format_override,
         )
+    unique_lead = build_unique_video_description_lead(
+        lang,
+        mode=mode,
+        asset=asset,
+        topic=topic,
+        story_angle=story_angle,
+        format_used=format_used,
+        session=session,
+        title_src=title_src,
+        highlight=highlight,
+    )
+    comment_prompt = _video_comment_prompt(lang, story_angle, topic, asset)
     if lang == "en":
-        lead = highlight or (
-            f"Real live-class breakdown from today's Coach Zuri session ({title_src}): "
-            "pair SPX with US30/NAS100 for higher accuracy, wait for the ATM pullback, and cap risk at 1%."
-            if title_src else
-            "Real live-class breakdown: pair SPX with US30/NAS100 for higher accuracy, wait for the ATM pullback, and cap risk at 1%."
-        )
-        if story_hook and story_hook not in lead:
-            lead = f"{story_hook} {lead}"
+        lead = unique_lead
         desc = (
             f"Free 1% risk calculator: {CALC_EN}\n"
             f"Telegram @mercado930: {TELEGRAM_URL}\n"
             f"Vector Games: {WHOP}\n"
             f"Crucial Markets: {CRUCIAL}\n\n"
             f"{lead}\n\n"
-            "Do you trade SPX solo or wait for confirmation? Drop it below.\n\n"
+            f"{comment_prompt}\n\n"
             "Full Live Class (@vectorgames_):\n"
             f"{url}\n\n"
             "Daily NY Open Hub:\n"
@@ -4549,21 +4777,14 @@ def youtube_snippet(
             "#Shorts #VectorGames #Mercado930 #NYOpen #SPX #NAS100 #TradingStrategy"
         )
     else:
-        lead = highlight or (
-            f"Resumen real de la clase en vivo de hoy con Coach Zuri ({title_src}): "
-            "empareja SPX con US30 o NAS100 para subir tu precisión, espera el retroceso en ATM y limita el riesgo al 1%."
-            if title_src else
-            "Resumen real de la clase en vivo: empareja SPX con US30 o NAS100 para subir tu precisión, espera el retroceso en ATM y limita el riesgo al 1%."
-        )
-        if story_hook and story_hook not in lead:
-            lead = f"{story_hook} {lead}"
+        lead = unique_lead
         desc = (
             f"Calculadora de riesgo al 1%: {CALC_ES}\n"
             f"Telegram @mercado930: {TELEGRAM_URL}\n"
             f"Vector Games: {WHOP}\n"
             f"Crucial Markets: {CRUCIAL}\n\n"
             f"{lead}\n\n"
-            "¿Entras en SPX solo o esperas confirmación? Cuéntame abajo.\n\n"
+            f"{comment_prompt}\n\n"
             "Clase completa en vivo (@vectorgames_):\n"
             f"{url}\n\n"
             "Sitio oficial:\n"
@@ -4571,7 +4792,7 @@ def youtube_snippet(
             f"{DISCLAIMER_ES}\n"
             "#Shorts #VectorGames #Mercado930 #AperturaNY #SPX #NAS100 #TradingEnVivo"
         )
-        assert_no_english_leak(title + " " + title_src + " " + lead)
+        assert_no_english_leak(title + " " + title_src + " " + lead + " " + comment_prompt)
         assert_no_english_leak(desc.split("http")[0] + " Solo educativo.")
     ok, violations = _v9.validate_honest_finance_copy(title + " " + lead, lang)
     if not ok:
@@ -4605,6 +4826,7 @@ def youtube_snippet(
         "title": title[:100],
         "title_format_id": title_format_id,
         "description": desc,
+        "unique_description_lead": unique_lead,
         "pinned_comment": pinned,
         "tags": ["Shorts", "Vector Games", "Mercado 930", "Coach Zuri", "NY Open"],
         "categoryId": "22",
@@ -5560,8 +5782,11 @@ def main(argv=None) -> int:
             lang,
             meta.get("mode") or mode_used,
             video_for_copy,
+            topic=str(meta.get("topic") or "spx_pairing"),
             utm_content=utm_content,
             story_angle=str(meta.get("story_angle") or story_angle or ""),
+            format_used=str(meta.get("format_used") or ""),
+            session=str(slot or ""),
         )
     meta["youtube_title"] = snippet["title"]
     meta["youtube_description"] = snippet["description"]
@@ -5613,6 +5838,7 @@ def main(argv=None) -> int:
             used_scenes_today=used_today,
             story_angle=str(meta.get("story_angle") or story_angle or ""),
             scene_override=adaptive_scene,
+            enforce_continuation=True,
         )
         meta.update(thumb_info)
         thumb_path_for_upload = Path(thumb_info["thumbnail_path"])
