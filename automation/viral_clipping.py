@@ -19,8 +19,10 @@ import math
 import os
 import random
 import re
+import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import wave
 from pathlib import Path
@@ -532,26 +534,96 @@ CHART_CROPS: dict[str, tuple[int, int, int, int]] = {
     "spx_low": (540, 960, 820, 110),
 }
 
-OPUS_BROLL_SEARCH_DIRS = (
-    Path("/workspace/v9-assets/opus_broll"),
-    Path("/cursor/stores/store-32d1f503-8b4e-4b03-903b-7f6b6ecb214a/opus_broll"),
-    REPO_ROOT / "assets" / "opus_broll",
+MIN_MEDIA_BYTES = 10_000
+ZURI_SOURCE_VIDEO_ID = "uoEznOQXQfI"
+CHART_SOURCE_VIDEO_ID = "Or3PKqruydQ"
+HIGGSFIELD_BROLL_NAMES = (
+    "hf_morning_desk_sunlight.mp4",
+    "hf_morning_coffee_journal.mp4",
 )
 
-BRIGHT_BROLL_FILES = (
-    "/workspace/v9-assets/opus_broll/broll_focused_risk_plan.mp4",
-    "/workspace/v9-assets/opus_broll/broll_bamboo_sunlight.mp4",
-    "/workspace/v9-assets/opus_broll/broll_930_bell_surge.mp4",
-    "/workspace/v9-assets/opus_broll/broll_ruthless_trading_desk.mp4",
-    "/workspace/v9-assets/opus_broll/broll_free_throw_swish.mp4",
-    "/workspace/v9-assets/opus_broll/broll_chess_patience.mp4",
-    "/workspace/v9-assets/opus_broll/broll_storm_lighthouse.mp4",
-    "/workspace/v9-assets/opus_broll/broll_highway_sunrise.mp4",
-    "/workspace/v9-assets/opus_broll/broll_athlete_training.mp4",
-    "/workspace/v9-assets/opus_broll/broll_trading_journal.mp4",
-    "/workspace/v9-assets/broll_higgsfield/hf_morning_desk_sunlight.mp4",
-    "/workspace/v9-assets/broll_higgsfield/hf_morning_coffee_journal.mp4",
-)
+
+def _usable_media(path: Path | str | None, min_bytes: int = MIN_MEDIA_BYTES) -> bool:
+    if not path:
+        return False
+    p = Path(path)
+    try:
+        return p.is_file() and p.stat().st_size > min_bytes
+    except OSError:
+        return False
+
+
+def _env_path(name: str) -> Path | None:
+    raw = (os.environ.get(name) or "").strip()
+    return Path(raw) if raw else None
+
+
+def opus_broll_search_dirs() -> tuple[Path, ...]:
+    dirs: list[Path] = []
+    env = _env_path("OPUS_BROLL_DIR")
+    if env is not None:
+        dirs.append(env)
+    dirs.extend(
+        [
+            REPO_ROOT / "assets" / "opus_broll",
+            HERE / "assets" / "opus_broll",
+            Path("/workspace/v9-assets/opus_broll"),
+            Path("/cursor/stores/store-32d1f503-8b4e-4b03-903b-7f6b6ecb214a/opus_broll"),
+        ]
+    )
+    return tuple(dirs)
+
+
+def higgsfield_broll_search_dirs() -> tuple[Path, ...]:
+    dirs: list[Path] = []
+    env = _env_path("V9_ASSETS_DIR")
+    if env is not None:
+        dirs.append(env / "broll_higgsfield")
+    dirs.extend(
+        [
+            HERE / "assets" / "broll_higgsfield",
+            REPO_ROOT / "automation" / "assets" / "broll_higgsfield",
+            Path("/workspace/v9-assets/broll_higgsfield"),
+        ]
+    )
+    return tuple(dirs)
+
+
+def chart_source_search_dirs() -> tuple[Path, ...]:
+    dirs: list[Path] = []
+    env = _env_path("CLASS_CLIPS_DIR") or _env_path("V9_ASSETS_DIR")
+    if env is not None:
+        dirs.append(env if env.name == "class_clips" else env / "class_clips")
+        dirs.append(env)
+    dirs.extend(
+        [
+            REPO_ROOT / "assets" / "class_clips",
+            REPO_ROOT / "assets" / "zuri",
+            HERE / "assets" / "class_clips",
+            Path("/workspace/v9-assets/class_clips"),
+        ]
+    )
+    return tuple(dirs)
+
+
+def zuri_source_search_dirs() -> tuple[Path, ...]:
+    dirs: list[Path] = []
+    env = _env_path("ZURI_SOURCE_DIR")
+    if env is not None:
+        dirs.append(env)
+    dirs.extend(
+        [
+            REPO_ROOT / "assets" / "zuri",
+            REPO_ROOT / "assets" / "vg-clips" / "src",
+            HERE / "assets" / "zuri",
+            Path("/workspace/vg-clips/src"),
+        ]
+    )
+    return tuple(dirs)
+
+
+# Back-compat alias used by older call sites / debugging.
+OPUS_BROLL_SEARCH_DIRS = opus_broll_search_dirs()
 
 
 def _run(cmd: list[str], *, check: bool = True) -> subprocess.CompletedProcess:
@@ -719,11 +791,46 @@ def select_andres_hook(
 
 def resolve_opus_broll_path(broll_id: str) -> Path | None:
     fname = broll_id if broll_id.endswith(".mp4") else f"{broll_id}.mp4"
-    for d in OPUS_BROLL_SEARCH_DIRS:
+    for d in opus_broll_search_dirs():
         cand = d / fname
-        if cand.is_file() and cand.stat().st_size > 10_000:
+        if _usable_media(cand):
             return cand
     return None
+
+
+def resolve_media_file(raw: str | Path, search_dirs: tuple[Path, ...]) -> Path | None:
+    """Resolve a media path from an absolute/relative manifest entry or known asset dirs."""
+    if raw is None:
+        return None
+    p = Path(str(raw))
+    candidates: list[Path] = [p]
+    if not p.is_absolute():
+        candidates.extend([REPO_ROOT / p, HERE / p])
+    fname = p.name
+    for d in search_dirs:
+        candidates.append(d / fname)
+    seen: set[str] = set()
+    for cand in candidates:
+        key = str(cand)
+        if key in seen:
+            continue
+        seen.add(key)
+        if _usable_media(cand):
+            return cand
+    return None
+
+
+def resolve_zuri_source_path(manifest: dict[str, Any] | None = None) -> Path | None:
+    env = _env_path("ZURI_SOURCE_VIDEO")
+    if env is not None and _usable_media(env):
+        return env
+    data = manifest or {}
+    raw = data.get("source_audio_video") or f"assets/zuri/{ZURI_SOURCE_VIDEO_ID}.mp4"
+    return resolve_media_file(str(raw), zuri_source_search_dirs())
+
+
+def resolve_chart_source_path(raw: str | Path) -> Path | None:
+    return resolve_media_file(raw, chart_source_search_dirs())
 
 
 def resolve_andres_hook_path(filename: str) -> Path:
@@ -733,9 +840,134 @@ def resolve_andres_hook_path(filename: str) -> Path:
         Path("/cursor/stores/store-32d1f503-8b4e-4b03-903b-7f6b6ecb214a/andres_talking_natural") / filename,
     ]
     for c in candidates:
-        if c.is_file() and c.stat().st_size > 10_000:
+        if _usable_media(c):
             return c
     raise FileNotFoundError(f"Natural Andres talking hook not found: {filename} (checked {candidates})")
+
+
+def _ytdlp_cmd() -> list[str] | None:
+    venv_bin = Path(sys.executable).resolve().parent / "yt-dlp"
+    if venv_bin.exists() and os.access(venv_bin, os.X_OK):
+        return [str(venv_bin)]
+    found = shutil.which("yt-dlp")
+    if found:
+        return [found]
+    try:
+        import yt_dlp  # noqa: F401
+    except Exception:
+        return None
+    return [sys.executable, "-m", "yt_dlp"]
+
+
+def download_youtube_video(video_id: str, dest: Path) -> Path | None:
+    """Best-effort yt-dlp download used when Coach Zuri masters are absent from git."""
+    if _usable_media(dest):
+        return dest
+    cmd0 = _ytdlp_cmd()
+    if not cmd0 or not video_id:
+        return None
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    outtmpl = str(dest.parent / f"{video_id}.%(ext)s")
+    cmd = [
+        *cmd0,
+        "-f", "bv*[height<=1080]+ba/b[height<=1080]/b",
+        "--merge-output-format", "mp4",
+        "--no-playlist",
+        "--no-warnings",
+        "--extractor-args", "youtube:player_client=android,ios,tv,tv_embedded",
+        "-o", outtmpl,
+        f"https://www.youtube.com/watch?v={video_id}",
+    ]
+    cookies_raw = (os.environ.get("YT_COOKIES_TXT") or "").strip()
+    cookie_path: Path | None = None
+    if cookies_raw:
+        cookie_path = dest.parent / "yt_cookies.txt"
+        cookie_path.write_text(cookies_raw if cookies_raw.endswith("\n") else cookies_raw + "\n", encoding="utf-8")
+        cmd.extend(["--cookies", str(cookie_path)])
+    try:
+        proc = subprocess.run(cmd, timeout=240, capture_output=True, text=True)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"[viral_clipping] yt-dlp download failed for {video_id}: {exc}")
+        return None
+    produced = dest if _usable_media(dest) else None
+    if produced is None:
+        for cand in sorted(dest.parent.glob(f"{video_id}.*")):
+            if cand.suffix.lower() in {".mp4", ".mkv", ".webm"} and _usable_media(cand):
+                produced = cand
+                break
+    if produced is None:
+        err = (proc.stderr or proc.stdout or "")[-400:]
+        print(f"[viral_clipping] yt-dlp could not fetch {video_id}: {err}")
+        return None
+    return produced
+
+
+def prepare_viral_manifest(manifest: dict[str, Any], work: Path) -> dict[str, Any]:
+    """Resolve repo/workspace masters and download missing Coach Zuri videos when possible."""
+    data = dict(manifest)
+    work.mkdir(parents=True, exist_ok=True)
+    source = resolve_zuri_source_path(data)
+    source_id = str(data.get("source_audio_video_id") or ZURI_SOURCE_VIDEO_ID)
+    if source is None:
+        downloaded = download_youtube_video(source_id, work / f"{source_id}.mp4")
+        source = downloaded
+    if source is not None:
+        data["source_audio_video"] = str(source)
+
+    resolved_charts: list[str] = []
+    for raw in data.get("chart_sources") or []:
+        hit = resolve_chart_source_path(str(raw))
+        if hit is not None:
+            resolved_charts.append(str(hit))
+    if not resolved_charts:
+        chart_id = str(data.get("chart_source_video_id") or CHART_SOURCE_VIDEO_ID)
+        downloaded_chart = download_youtube_video(chart_id, work / f"{chart_id}.mp4")
+        if downloaded_chart is not None:
+            resolved_charts.append(str(downloaded_chart))
+        elif source is not None:
+            # Same live layout is not guaranteed, but a usable 16:9 source still beats a hard miss.
+            resolved_charts.append(str(source))
+    data["chart_sources"] = resolved_charts
+    return data
+
+
+def viral_asset_inventory(manifest: dict[str, Any] | None = None) -> dict[str, Any]:
+    data = manifest or load_zuri_manifest()
+    brolls = _available_brolls()
+    charts = _available_chart_sources(data)
+    hooks = []
+    for lang in ("es", "en"):
+        for hook in ANDRES_HOOKS[lang]:
+            try:
+                hooks.append(str(resolve_andres_hook_path(hook["filename"])))
+            except FileNotFoundError:
+                continue
+    source = resolve_zuri_source_path(data)
+    missing: list[str] = []
+    if source is None:
+        missing.append(
+            "Coach Zuri source video uoEznOQXQfI.mp4 "
+            "(expected assets/zuri/uoEznOQXQfI.mp4 or /workspace/vg-clips/src/uoEznOQXQfI.mp4)"
+        )
+    if not charts:
+        missing.append(
+            "Coach Zuri chart clips Or3PKqruydQ_nas_atm.mp4 and Or3PKqruydQ_spx_pair.mp4 "
+            "(expected assets/class_clips/ or /workspace/v9-assets/class_clips/)"
+        )
+    if not brolls:
+        missing.append("OpusClip B-rolls under assets/opus_broll/")
+    if len(hooks) < 14:
+        missing.append("Andres talking-shirt hooks under assets/andres_talking/")
+    return {
+        "opus_broll_count": len(brolls),
+        "opus_brolls": [str(p) for p in brolls],
+        "chart_source_count": len(charts),
+        "chart_sources": [str(p) for p in charts],
+        "andres_hook_count": len(hooks),
+        "zuri_source_found": source is not None,
+        "zuri_source": str(source) if source else "",
+        "missing": missing,
+    }
 
 
 def validate_copy(text: str, lang: str) -> None:
@@ -1015,11 +1247,70 @@ def generate_sfx_wav(kind: str, out_wav: Path, duration: float = 0.45, sr: int =
 
 
 def _available_brolls() -> list[Path]:
-    return [Path(p) for p in BRIGHT_BROLL_FILES if Path(p).is_file()]
+    found: list[Path] = []
+    seen: set[str] = set()
+    for bid in OPUS_BROLL_IDS:
+        path = resolve_opus_broll_path(bid)
+        if path is None:
+            continue
+        key = str(path.resolve())
+        if key not in seen:
+            found.append(path)
+            seen.add(key)
+    for name in HIGGSFIELD_BROLL_NAMES:
+        for folder in higgsfield_broll_search_dirs():
+            cand = folder / name
+            if not _usable_media(cand):
+                continue
+            key = str(cand.resolve())
+            if key not in seen:
+                found.append(cand)
+                seen.add(key)
+            break
+    return found
 
 
 def _available_chart_sources(manifest: dict[str, Any]) -> list[Path]:
-    return [Path(p) for p in manifest.get("chart_sources", []) if Path(p).is_file()]
+    found: list[Path] = []
+    seen: set[str] = set()
+    for raw in manifest.get("chart_sources", []) or []:
+        path = resolve_chart_source_path(str(raw))
+        if path is None and _usable_media(raw):
+            path = Path(str(raw))
+        if path is None:
+            continue
+        key = str(path.resolve())
+        if key not in seen:
+            found.append(path)
+            seen.add(key)
+    return found
+
+
+def ffprobe_video_size(path: Path) -> tuple[int, int]:
+    res = _run([
+        "ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=width,height",
+        "-of", "csv=p=0", str(path),
+    ])
+    parts = [p for p in res.stdout.strip().replace("x", ",").split(",") if p]
+    if len(parts) < 2:
+        return (0, 0)
+    return int(float(parts[0])), int(float(parts[1]))
+
+
+def _chart_crop_fits(path: Path, crop: tuple[int, int, int, int]) -> bool:
+    width, height = ffprobe_video_size(path)
+    cw, ch, cx, cy = crop
+    return width >= cx + cw and height >= cy + ch
+
+
+def _broll_fill_vf(frames: int) -> str:
+    return (
+        f"scale=1160:2062:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop=1160:2062,"
+        f"zoompan=z='1.0+0.06*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
+        f"eq=brightness=0.02:contrast=1.08:saturation=1.14,format=yuv420p"
+    )
 
 
 def match_opus_broll_for_text(text: str, default: str = "broll_focused_risk_plan") -> str:
@@ -1134,12 +1425,7 @@ def _render_chart_montage(
             src_dur = max(1.0, ffprobe_duration(src))
             # Vary offset cleanly if the same semantic B-roll appears twice in one clip
             ss = ((use_n * 1.35) % max(0.3, src_dur - seg_dur - 0.1)) if src_dur > seg_dur + 0.25 else 0.0
-            vf = (
-                f"scale=1160:2062:force_original_aspect_ratio=increase:flags=lanczos,"
-                f"crop=1160:2062,"
-                f"zoompan=z='1.0+0.06*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
-                f"eq=brightness=0.02:contrast=1.08:saturation=1.14,format=yuv420p"
-            )
+            vf = _broll_fill_vf(frames)
             _run([
                 "ffmpeg", "-y", "-ss", f"{ss:.2f}", "-i", str(src), "-t", f"{seg_dur:.3f}",
                 "-an", "-vf", vf, "-r", str(FPS),
@@ -1151,14 +1437,19 @@ def _render_chart_montage(
             src_dur = max(1.0, ffprobe_duration(src))
             ss = (seg_i * 4.5 + 2.0) % max(1.0, src_dur - seg_dur - 0.2) if src_dur > seg_dur + 0.4 else 0.0
             ck = crop_keys[(start_idx + seg_i) % len(crop_keys)]
-            cw, ch, cx, cy = CHART_CROPS[ck]
-            vf = (
-                f"crop={cw}:{ch}:{cx}:{cy},"
-                f"scale=1160:2062:flags=lanczos,"
-                f"zoompan=z='1.0+0.07*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
-                f"eq=contrast=1.12:saturation=1.18:brightness=0.03,"
-                f"vignette=PI/4.5,format=yuv420p"
-            )
+            crop = CHART_CROPS[ck]
+            if charts and _chart_crop_fits(src, crop):
+                cw, ch, cx, cy = crop
+                vf = (
+                    f"crop={cw}:{ch}:{cx}:{cy},"
+                    f"scale=1160:2062:flags=lanczos,"
+                    f"zoompan=z='1.0+0.07*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
+                    f"eq=contrast=1.12:saturation=1.18:brightness=0.03,"
+                    f"vignette=PI/4.5,format=yuv420p"
+                )
+            else:
+                # Repo OpusClip B-rolls are already 1080x1920; the 1920x1080 chart crop box does not apply.
+                vf = _broll_fill_vf(frames)
             _run([
                 "ffmpeg", "-y", "-ss", f"{ss:.2f}", "-i", str(src), "-t", f"{seg_dur:.3f}",
                 "-an", "-vf", vf, "-r", str(FPS),
@@ -1347,8 +1638,20 @@ def render_viral_short(
         clip_id = clip_id or package["clip_id"]
         shirt_override = shirt_override or package["shirt"]
     fmt = select_format_for_date(lang, when, format_override=format_override)
-    manifest = load_zuri_manifest(manifest_path)
-    zuri_src = Path(manifest["source_audio_video"])
+    manifest = prepare_viral_manifest(load_zuri_manifest(manifest_path), work)
+    inventory = viral_asset_inventory(manifest)
+    print(
+        "[viral_clipping] assets "
+        f"broll={inventory['opus_broll_count']} charts={inventory['chart_source_count']} "
+        f"hooks={inventory['andres_hook_count']} zuri_source={inventory['zuri_source_found']}"
+    )
+    zuri_src = Path(manifest.get("source_audio_video") or "")
+    if fmt in ("reaction", "pure_zuri") and not _usable_media(zuri_src):
+        print(
+            "[viral_clipping] Coach Zuri source video missing after repo/workspace/yt-dlp lookup; "
+            "rendering candle_breakdown with repo B-roll instead of the studio fallback"
+        )
+        fmt = "candle_breakdown"
 
     whoosh_wav = generate_sfx_wav("whoosh", work / "whoosh.wav", 0.42)
     riser_wav = generate_sfx_wav("riser", work / "riser.wav", 0.65)

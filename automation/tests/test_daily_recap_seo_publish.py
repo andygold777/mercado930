@@ -193,7 +193,11 @@ def test_shorts_workflow_commits_recap_pages_with_write_permission():
     workflow = (REPO / ".github" / "workflows" / "shorts-autopost.yml").read_text(encoding="utf-8")
     assert "contents: write" in workflow
     assert "contents: read" not in workflow
-    assert "git pull --rebase origin main" in workflow
+    assert "git commit -m \"Publish daily RECAP 9:30 NY SEO page\"" in workflow
+    assert "git pull --rebase --autostash origin main" in workflow
+    assert workflow.index("git commit -m \"Publish daily RECAP 9:30 NY SEO page\"") < workflow.index(
+        "git pull --rebase --autostash origin main"
+    )
     assert "git push origin HEAD:main" in workflow
     assert "maybe_publish_from_short" in workflow
     engine = (ROOT / "shorts_engine.py").read_text(encoding="utf-8")

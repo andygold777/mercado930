@@ -47,6 +47,22 @@ La app necesita permiso de **lectura y escritura**. Si faltan estos secretos, el
 
 Si faltan, el Short igual se genera y queda en el artifact.
 
+### Assets del motor viral (Shorts)
+
+El checkout de `shorts-autopost.yml` ya encuentra en el repo:
+
+- `assets/andres_talking/` — hooks de Andres (7 camisetas, logo VG, ojos marrón oscuro)
+- `assets/opus_broll/` — 10 B-rolls OpusClip
+- el CTA de cierre se genera en código (`VECTOR GAMES + CALCULADORA 1% GRATIS`)
+
+Estos masters de Coach Zuri **no están en git ni en Git LFS**; vivían solo en la máquina de desarrollo:
+
+- `assets/zuri/uoEznOQXQfI.mp4` (voz real y timestamps del pool)
+- `assets/class_clips/Or3PKqruydQ_nas_atm.mp4`
+- `assets/class_clips/Or3PKqruydQ_spx_pair.mp4`
+
+Detalle: [`assets/VIRAL_CLIPPING_ASSETS.md`](../assets/VIRAL_CLIPPING_ASSETS.md). Sin esos archivos el motor intenta `yt-dlp` y, si YouTube bloquea el runner, arma el Short viral en formato `candle_breakdown` con los B-rolls del repo.
+
 ### TikTok por Telegram (opcional)
 
 | Secreto | Qué es |
