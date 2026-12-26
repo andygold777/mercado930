@@ -271,6 +271,7 @@ OUTRO_MAX_TEMPO = 1.0
 MUSIC_BELOW_VOICE_DB = 20.5
 YT_TOKEN_URL = "https://oauth2.googleapis.com/token"
 YT_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
+YT_THUMBNAIL_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 YT_COMMENT_URL = "https://www.googleapis.com/youtube/v3/commentThreads?part=snippet"
 CALC_ES_FIRST_COMMENT = (
     "https://andygold777.github.io/mercado930/es/calculadora/"
@@ -4618,7 +4619,40 @@ def refresh_youtube_token() -> str:
     return token
 
 
-def upload_youtube_short(mp4: Path, lang: str, mode: str, video: dict | None = None) -> dict:
+def upload_youtube_thumbnail(video_id: str, thumb_path: Path) -> bool:
+    """Upload a custom JPEG thumbnail via YouTube Data API thumbnails.set (non-fatal)."""
+    vid = (video_id or "").strip()
+    path = Path(thumb_path)
+    if not vid or not path.exists():
+        return False
+    try:
+        token = refresh_youtube_token()
+        url = f"{YT_THUMBNAIL_URL}?videoId={urllib.parse.quote(vid)}&uploadType=media"
+        req = urllib.request.Request(
+            url,
+            data=path.read_bytes(),
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "image/jpeg",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            resp.read()
+        log(f"YouTube thumbnail set for {vid}: {path.name}")
+        return True
+    except Exception as e:
+        log(f"YouTube thumbnail upload skipped for {vid}: {e}")
+        return False
+
+
+def upload_youtube_short(
+    mp4: Path,
+    lang: str,
+    mode: str,
+    video: dict | None = None,
+    thumbnail_path: Path | None = None,
+) -> dict:
     token = refresh_youtube_token()
     snippet = youtube_snippet(lang, mode, video)
     meta = {
@@ -4646,10 +4680,17 @@ def upload_youtube_short(mp4: Path, lang: str, mode: str, video: dict | None = N
         headers={"Authorization": f"Bearer {token}", "Content-Type": "video/mp4"},
     )
     with urllib.request.urlopen(put, timeout=180) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        data = json.loads(resp.read().decode("utf-8"))
+    if thumbnail_path and data.get("id"):
+        upload_youtube_thumbnail(str(data["id"]), Path(thumbnail_path))
+    return data
 
 
-def upload_youtube_snippet(mp4: Path, snippet: dict) -> dict:
+def upload_youtube_snippet(
+    mp4: Path,
+    snippet: dict,
+    thumbnail_path: Path | None = None,
+) -> dict:
     """Upload with a prebuilt snippet (v10 Studio title/description/tags), same flow as upload_youtube_short."""
     token = refresh_youtube_token()
     body_snippet = {k: snippet[k] for k in ("title", "description", "tags", "categoryId") if k in snippet}
@@ -4676,11 +4717,20 @@ def upload_youtube_snippet(mp4: Path, snippet: dict) -> dict:
         headers={"Authorization": f"Bearer {token}", "Content-Type": "video/mp4"},
     )
     with urllib.request.urlopen(put, timeout=180) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        data = json.loads(resp.read().decode("utf-8"))
+    if thumbnail_path and data.get("id"):
+        upload_youtube_thumbnail(str(data["id"]), Path(thumbnail_path))
+    return data
 
 
-def upload_to_youtube(mp4: Path, lang: str, mode: str, video: dict | None = None) -> dict:
-    return upload_youtube_short(mp4, lang, mode, video)
+def upload_to_youtube(
+    mp4: Path,
+    lang: str,
+    mode: str,
+    video: dict | None = None,
+    thumbnail_path: Path | None = None,
+) -> dict:
+    return upload_youtube_short(mp4, lang, mode, video, thumbnail_path=thumbnail_path)
 
 
 def first_comment_text(lang: str, utm_content: str = "") -> str:
@@ -5477,6 +5527,34 @@ def main(argv=None) -> int:
         assert_no_english_leak(snippet["title"])
         # descriptions include URLs; check the spoken/title fields and the Spanish prose prefix
         assert_no_english_leak(snippet["description"].split("http")[0])
+    thumb_path_for_upload: Path | None = None
+    try:
+        import thumbnail_composer as _thumb_comp
+
+        today_iso = now.date().isoformat() if hasattr(now, "date") else ""
+        thumb_out = out_dir / f"{out_mp4.stem}_thumb.jpg"
+        thumb_info = _thumb_comp.compose_short_thumbnail(
+            thumb_out,
+            title=str(snippet.get("title") or ""),
+            topic=str(meta.get("topic") or ""),
+            hook=str(meta.get("hook") or meta.get("hook_text") or ""),
+            script_text=str(meta.get("script") or caption or ""),
+            format_used=str(meta.get("format_used") or ""),
+            lang=lang,
+            video_id=str((video_for_copy or {}).get("video_id") or ""),
+            slot=str(slot or ""),
+            date_str=today_iso,
+        )
+        meta.update(thumb_info)
+        thumb_path_for_upload = Path(thumb_info["thumbnail_path"])
+        if _thumb_comp.prepend_cover_frame(out_mp4, thumb_path_for_upload, duration_sec=0.10):
+            info = ffprobe_info(out_mp4)
+            meta["probe"] = info
+            meta["cover_frame_prepended"] = True
+        log(f"thumbnail composed: scene={thumb_info['thumbnail_scene']} headline={thumb_info['thumbnail_headline']!r}")
+    except Exception as thumb_err:
+        log(f"thumbnail composition skipped: {thumb_err}")
+
     write_package(out_dir, out_mp4, caption, meta)
     log(f"wrote {out_dir / 'short.mp4'} {info['width']}x{info['height']} {info['duration']:.2f}s")
 
@@ -5489,9 +5567,9 @@ def main(argv=None) -> int:
     if yt_secrets_present():
         try:
             if meta.get("engine_version") == "v10_studio":
-                yt = upload_youtube_snippet(upload_mp4, snippet)
+                yt = upload_youtube_snippet(upload_mp4, snippet, thumbnail_path=thumb_path_for_upload)
             else:
-                yt = upload_to_youtube(upload_mp4, lang, meta.get("mode") or "recap", video_for_copy)
+                yt = upload_to_youtube(upload_mp4, lang, meta.get("mode") or "recap", video_for_copy, thumbnail_path=thumb_path_for_upload)
             meta["youtube_id"] = yt.get("id")
             log(f"YouTube Short uploaded: {yt.get('id')}")
             comment = post_youtube_first_comment(
