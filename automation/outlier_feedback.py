@@ -59,14 +59,19 @@ STORY_ANGLE_SPECS: dict[str, dict[str, dict[str, Any]]] = {
                 "Son las 9:30 AM y tu stop en {asset} dura 12 segundos…",
             ),
             "opening_hook": (
-                "Son las 9:30 AM, entras en {asset} y en 12 segundos te barren el stop… "
+                "Son las 9:30 AM, entras en {asset} sin esperar el cierre y en 12 segundos te barren el stop… "
                 "¿qué hiciste mal?"
             ),
-            "thumbnail_headline": "TRAMPA 9:30",
+            "thumbnail_headline": "ESPERA EL CIERRE",
+            "continuation_headlines": (
+                "ESPERA EL CIERRE",
+                "VE LA MECHA",
+                "PAUSA ANTES",
+            ),
             "preferred_scene": "caught_trap",
             "audience": "Operadores de la apertura 9:30 NY que entran en la primera vela sin esperar cierre",
-            "click_reason": "Tensión en primera persona: te ves cayendo en el barrido de las 9:30 en 12 segundos",
-            "retention_hook": "Bucle abierto: qué disparó el barrido y el filtro de confirmación para evitarlo",
+            "click_reason": "Tensión en primera persona: el título abre el barrido de 12 segundos y la miniatura remata con esperar el cierre",
+            "retention_hook": "Bucle abierto: qué disparó el barrido y el filtro de cierre para evitarlo",
         },
         "en": {
             "title_templates": (
@@ -74,13 +79,18 @@ STORY_ANGLE_SPECS: dict[str, dict[str, dict[str, Any]]] = {
                 "It's 9:30 AM and Your {asset} Stop Lasts 12 Seconds…",
             ),
             "opening_hook": (
-                "It's 9:30 AM, you enter {asset} and get wicked out in 12 seconds… "
+                "It's 9:30 AM, you enter {asset} before the candle closes and get wicked out in 12 seconds… "
                 "what went wrong?"
             ),
-            "thumbnail_headline": "9:30 TRAP",
+            "thumbnail_headline": "WAIT FOR CLOSE",
+            "continuation_headlines": (
+                "WAIT FOR CLOSE",
+                "SPOT THE SWEEP",
+                "HOLD YOUR CLICK",
+            ),
             "preferred_scene": "caught_trap",
             "audience": "9:30 AM NY Open traders jumping into the first candle before confirmation",
-            "click_reason": "First-person tension: picturing yourself swept out of SPX in 12 seconds at the bell",
+            "click_reason": "First-person continuation: title triggers the 12-second sweep and thumbnail completes it with WAIT FOR CLOSE",
             "retention_hook": "Open loop: what triggered the sweep and the close-confirmation filter to avoid it",
         },
     },
@@ -92,12 +102,17 @@ STORY_ANGLE_SPECS: dict[str, dict[str, dict[str, Any]]] = {
             ),
             "opening_hook": (
                 "Imagina que son las 9:30 AM y una mala entrada en {asset} decide tu semana… "
-                "salvo si aplicas el 1%."
+                "salvo si calculas lotaje al 1%."
             ),
-            "thumbnail_headline": "¿Y SI EL 1%?",
+            "thumbnail_headline": "CALCULA LOTAJE",
+            "continuation_headlines": (
+                "CALCULA LOTAJE",
+                "CUIDA TU SEMANA",
+                "MIDE ANTES",
+            ),
             "preferred_scene": "split_1pct",
             "audience": "Operadores de apertura NY que sobre-apalancan la primera jugada y buscan control de riesgo",
-            "click_reason": "Curiosidad directa en primera persona sobre proteger tu cuenta con la regla del 1%",
+            "click_reason": "Curiosidad complementaria: el título plantea el 1% y la miniatura continúa con calcular lotaje",
             "retention_hook": "Contraste concreto entre sobrelotear en apertura y calcular tu lotaje antes de entrar",
         },
         "en": {
@@ -107,12 +122,17 @@ STORY_ANGLE_SPECS: dict[str, dict[str, dict[str, Any]]] = {
             ),
             "opening_hook": (
                 "Picture it: 9:30 AM hits and one oversized {asset} entry decides your week… "
-                "unless you cap risk at 1%."
+                "unless you size it first at 1%."
             ),
-            "thumbnail_headline": "ONLY 1%?",
+            "thumbnail_headline": "SIZE IT FIRST",
+            "continuation_headlines": (
+                "SIZE IT FIRST",
+                "SAVE YOUR WEEK",
+                "CHECK LOT SIZE",
+            ),
             "preferred_scene": "split_1pct",
             "audience": "NY Open traders struggling with over-leveraging and inconsistent lot sizing",
-            "click_reason": "First-person what-if tension around protecting your account with a hard 1% cap",
+            "click_reason": "Curiosity gap pair: title asks what if you cap risk at 1% and thumbnail pushes SIZE IT FIRST",
             "retention_hook": "Payoff: how sizing before the bell keeps one bad open from wrecking the week",
         },
     },
@@ -123,13 +143,18 @@ STORY_ANGLE_SPECS: dict[str, dict[str, dict[str, Any]]] = {
                 "Son las 9:27 AM frente a {asset}… y cometes este error",
             ),
             "opening_hook": (
-                "Son las 9:27 AM, el reloj corre hacia la apertura de Nueva York y estás por "
+                "Son las 9:27 AM, el reloj corre hacia la apertura de Nueva York: manos quietas antes de "
                 "apretar el gatillo en {asset}…"
             ),
-            "thumbnail_headline": "9:30 EN VIVO",
+            "thumbnail_headline": "MANOS QUIETAS",
+            "continuation_headlines": (
+                "MANOS QUIETAS",
+                "FILTRO PREVIO",
+                "PAUSA Y CONFIRMA",
+            ),
             "preferred_scene": "nyse_930",
             "audience": "Operadores de la apertura 9:30 NY que dudan en los últimos 3 minutos antes de la campana",
-            "click_reason": "Cuenta regresiva en primera persona a las 9:27 AM justo antes de abrir Nueva York",
+            "click_reason": "Cuenta regresiva a las 9:27 AM continuada por la miniatura MANOS QUIETAS",
             "retention_hook": "Tensión de reloj: el paso exacto que separa una entrada impulsiva de esperar el retroceso",
         },
         "en": {
@@ -138,13 +163,18 @@ STORY_ANGLE_SPECS: dict[str, dict[str, dict[str, Any]]] = {
                 "It's 9:27 AM on {asset}… and You Make This Mistake",
             ),
             "opening_hook": (
-                "It's 9:27 AM, the clock is ticking to the NY bell, and you're about to pull "
+                "It's 9:27 AM, the clock is ticking to the NY bell — pause and confirm before you pull "
                 "the trigger on {asset}…"
             ),
-            "thumbnail_headline": "9:27 AM BELL",
+            "thumbnail_headline": "PAUSE & CONFIRM",
+            "continuation_headlines": (
+                "PAUSE & CONFIRM",
+                "HANDS OFF FIRST",
+                "PRE-OPEN CHECK",
+            ),
             "preferred_scene": "nyse_930",
             "audience": "Active NY Open traders making split-second decisions right before the 9:30 AM bell",
-            "click_reason": "Live countdown tension at 9:27 AM putting the viewer right in the trader's seat",
+            "click_reason": "Live 9:27 AM countdown tension continued by PAUSE & CONFIRM on the thumbnail",
             "retention_hook": "Payoff: the pre-open routine that stops impulsive clicks on the opening spike",
         },
     },
@@ -155,13 +185,18 @@ STORY_ANGLE_SPECS: dict[str, dict[str, dict[str, Any]]] = {
                 "SPX dice compra, NAS100 dice no: ¿a cuál le haces caso?",
             ),
             "opening_hook": (
-                "Ves la vela verde en SPX a las 9:30 y entras solo… pero NAS100 te estaba "
+                "Ves la vela verde en SPX a las 9:30 y entras solo… uno miente, y NAS100 te estaba "
                 "avisando que esperaras."
             ),
-            "thumbnail_headline": "¿SPX SOLO?",
+            "thumbnail_headline": "UNO MIENTE",
+            "continuation_headlines": (
+                "UNO MIENTE",
+                "MIRA EL PAR",
+                "DIVERGENCIA REAL",
+            ),
             "preferred_scene": "two_charts",
             "audience": "Operadores de índices que miran solo SPX sin confirmar divergencia con NAS100 o US30",
-            "click_reason": "Conflicto visual directo entre dos pantallas: SPX contra NAS100 al mismo segundo",
+            "click_reason": "Conflicto SPX contra NAS100 continuado por UNO MIENTE en la miniatura",
             "retention_hook": "Resolución de divergencia: cómo confirmar con el par antes de arriesgar tu entrada",
         },
         "en": {
@@ -170,18 +205,22 @@ STORY_ANGLE_SPECS: dict[str, dict[str, dict[str, Any]]] = {
                 "SPX Says Buy, NAS100 Says No: Which One Do You Trust?",
             ),
             "opening_hook": (
-                "You see the green candle on SPX at 9:30 and jump in alone… while NAS100 was "
+                "You see the green candle on SPX at 9:30 and jump in alone… one is lying, and NAS100 was "
                 "warning you to wait."
             ),
-            "thumbnail_headline": "SPX vs NAS",
+            "thumbnail_headline": "ONE IS LYING",
+            "continuation_headlines": (
+                "ONE IS LYING",
+                "CHECK THE PAIR",
+                "REAL DIVERGENCE",
+            ),
             "preferred_scene": "two_charts",
             "audience": "US index traders watching SPX in isolation without NAS100 or US30 confirmation",
-            "click_reason": "Direct two-chart conflict putting the viewer in a split-second SPX vs NAS100 choice",
+            "click_reason": "Two-chart SPX vs NAS100 clash continued by ONE IS LYING on the thumbnail",
             "retention_hook": "Payoff: why waiting for pair alignment filters out single-index fakeouts",
         },
     },
 }
-
 
 def _norm_lang(lang: str | None) -> str:
     return "en" if str(lang or "es").strip().lower().startswith("en") else "es"
@@ -244,12 +283,27 @@ def render_story_hook(
     return hook
 
 
-def story_thumbnail_headline(story_angle: str, lang: str = "es") -> str:
+def story_continuation_headlines(story_angle: str, lang: str = "es") -> tuple[str, ...]:
     lang_key = _norm_lang(lang)
     spec = get_story_angle_spec(story_angle, lang_key)
-    headline = str(spec["thumbnail_headline"]).strip()
-    _assert_compliant_copy(headline, lang_key)
-    return headline
+    options = tuple(str(h).strip() for h in (spec.get("continuation_headlines") or (spec["thumbnail_headline"],)) if str(h).strip())
+    for opt in options:
+        _assert_compliant_copy(opt, lang_key)
+    return options
+
+
+def story_thumbnail_headline(story_angle: str, lang: str = "es", *, title: str = "") -> str:
+    lang_key = _norm_lang(lang)
+    options = story_continuation_headlines(story_angle, lang_key)
+    if title:
+        try:
+            import thumbnail_composer as _tc
+            for opt in options:
+                if not _tc.is_duplicate_thumbnail_text(opt, title, lang_key):
+                    return opt
+        except Exception:
+            pass
+    return options[0]
 
 
 def story_preferred_scene(story_angle: str, lang: str = "es") -> str:
