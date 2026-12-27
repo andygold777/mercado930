@@ -44,7 +44,18 @@ MANIFEST_PATH = HERE / "zuri_clip_pool.json"
 
 W, H, FPS = 1080, 1920, 30
 FORMATS: tuple[str, ...] = ("reaction", "pure_zuri", "candle_breakdown")
-DAILY_DEFAULT_FORMAT: str = "pure_zuri"
+ALL_FORMATS: tuple[str, ...] = ("host_zuri_clip", "pure_zuri", "reaction", "candle_breakdown")
+DAILY_DEFAULT_FORMAT: str = "host_zuri_clip"
+
+HOST_ZURI_INTRO_COPY: dict[str, str] = {
+    "es": "Mira cómo Coach Zuri protege su cuenta en vivo sin arriesgar de más.",
+    "en": "Watch how Coach Zuri protects his account live without risking too much.",
+}
+
+HOST_ZURI_OUTRO_COPY: dict[str, str] = {
+    "es": "Vector Games más calculadora del uno por ciento gratis, link en el perfil.",
+    "en": "Vector Games plus the free one percent risk calculator, link in profile.",
+}
 SLOTS: tuple[str, ...] = ("morning_open", "midday_recap", "evening_zuri")
 DEFAULT_SLOT = "midday_recap"
 EXPLORE_EVERY_N_DAYS = 5
@@ -811,8 +822,8 @@ def select_format_for_date(
     format_weights: dict[str, Any] | None = None,
 ) -> str:
     if format_override and format_override != "auto":
-        if format_override not in FORMATS:
-            raise ValueError(f"Unknown format {format_override!r}; expected one of {FORMATS}")
+        if format_override not in ALL_FORMATS:
+            raise ValueError(f"Unknown format {format_override!r}; expected one of {ALL_FORMATS}")
         return format_override
     if slot:
         return select_slot_package(lang, when, slot, format_weights=format_weights)["format"]
@@ -1172,6 +1183,9 @@ def build_viral_ass(
     accent_bgr: str = "&H0047E0FF&",
     emerald_bgr: str = CINEMA_EMERALD_BGR,
     margin_v: int = 390,
+    margin_l: int = 80,
+    margin_r: int = 80,
+    font_size: int = 70,
     word_chunks: list[dict[str, Any]] | None = None,
 ) -> Path:
     """Generate true Hormozi / OpusClip word-by-word kinetic captions in the lower safe zone (y~1370-1530px).
@@ -1189,7 +1203,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Viral,DejaVu Sans,70,&H00FFFFFF&,{accent_bgr},&H00000000&,&HA0000000&,-1,0,0,0,100,100,1,0,1,7,4,2,80,80,{margin_v},1
+Style: Viral,DejaVu Sans,{font_size},&H00FFFFFF&,{accent_bgr},&H00000000&,&HA0000000&,-1,0,0,0,100,100,1,0,1,7,4,2,{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -2166,6 +2180,135 @@ def _finalize_video_audio(raw_mp4: Path, out_mp4: Path) -> Path:
     return out_mp4
 
 
+def _render_host_ab_segment(
+    *,
+    role: str,
+    lang: str,
+    spoken_text: str,
+    blazer_id: str,
+    overlay_png: Path,
+    work: Path,
+    out_mp4: Path,
+    explicit_clip: str | Path | None = None,
+    show_captions: bool = False,
+) -> tuple[Path, float, str]:
+    """Render full-screen 1080x1920 Host Intro or Host CTA Outro for host_zuri_clip.
+
+    Priority:
+      1. Real AI lip-synced clip passed via explicit_clip or env var.
+      2. Live Higgsfield Muse Video 2.0 API when HIGGSFIELD_API_KEY is configured.
+      3. Closed-mouth Ken Burns push-in on clean VG blazer portrait + Edge-TTS voiceover
+         (ZERO out-of-sync moving lips, ZERO generic B-roll).
+    Returns (out_mp4, duration_s, mode).
+    """
+    validate_copy(spoken_text, lang)
+    env_key = "MERCADO930_CREATOR_INTRO_CLIP" if role == "intro" else "MERCADO930_CREATOR_OUTRO_CLIP"
+    cand_clip = explicit_clip or (os.environ.get(env_key) or "").strip() or None
+    valid_clip = lh.validate_creator_hook_clip(cand_clip)
+    blazer_portrait = lh.resolve_blazer_portrait_path(blazer_id)
+
+    # Priority 1: pre-rendered real AI lip-synced clip carrying native speech audio
+    if valid_clip is not None and lh.clip_has_audio(valid_clip):
+        raw_dur = ffprobe_duration(valid_clip)
+        seg_dur = lh.detect_speech_end_seconds(valid_clip, raw_dur, min_s=3.8, max_s=5.8)
+        fade_st = max(0.0, seg_dur - 0.15)
+        _run([
+            "ffmpeg", "-y", "-i", str(valid_clip), "-i", str(overlay_png),
+            "-t", f"{seg_dur:.3f}",
+            "-filter_complex",
+            (
+                f"[0:v]trim=0:{seg_dur:.3f},setpts=PTS-STARTPTS,fps={FPS},"
+                f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={W}:{H},eq=contrast=1.03:saturation=1.04[bg];"
+                f"[bg][1:v]overlay=0:0,format=yuv420p[v];"
+                f"[0:a]atrim=0:{seg_dur:.3f},asetpts=PTS-STARTPTS,"
+                f"highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=9,"
+                f"afade=t=out:st={fade_st:.3f}:d=0.15,"
+                f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]"
+            ),
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-shortest", str(out_mp4),
+        ])
+        return out_mp4, round(seg_dur, 3), "real_ai_lipsync_clip"
+
+    # Synthesize Edge-TTS audio (needed for Priority 2 API lip-sync and Priority 3 fallback)
+    tts_mp3 = work / f"host_{role}_tts.mp3"
+    _, word_timings = _synthesize_tts_with_timings(spoken_text, lang, tts_mp3, rate="+4%")
+    tts_dur = max(3.8, min(5.8, ffprobe_duration(tts_mp3) + 0.18))
+
+    # Priority 2: Higgsfield Muse Video 2.0 lip-sync API when credentials are present
+    api_clip: Path | None = None
+    if blazer_portrait is not None and lh.has_lipsync_api_credentials():
+        api_clip = lh.generate_lipsync_hook_via_api(
+            blazer_portrait,
+            tts_mp3,
+            work / f"host_{role}_api_lipsync.mp4",
+        )
+    if api_clip is not None:
+        raw_dur = ffprobe_duration(api_clip)
+        seg_dur = min(5.8, max(3.8, raw_dur))
+        fade_st = max(0.0, seg_dur - 0.15)
+        use_native = lh.clip_has_audio(api_clip)
+        cmd = ["ffmpeg", "-y", "-i", str(api_clip), "-i", str(overlay_png)]
+        if not use_native:
+            cmd.extend(["-i", str(tts_mp3)])
+        a_src = "[0:a]" if use_native else "[2:a]"
+        cmd.extend([
+            "-t", f"{seg_dur:.3f}",
+            "-filter_complex",
+            (
+                f"[0:v]trim=0:{seg_dur:.3f},setpts=PTS-STARTPTS,fps={FPS},"
+                f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={W}:{H}[bg];"
+                f"[bg][1:v]overlay=0:0,format=yuv420p[v];"
+                f"{a_src}atrim=0:{seg_dur:.3f},asetpts=PTS-STARTPTS,"
+                f"highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=9,"
+                f"afade=t=out:st={fade_st:.3f}:d=0.15,"
+                f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]"
+            ),
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-shortest", str(out_mp4),
+        ])
+        _run(cmd)
+        return out_mp4, round(seg_dur, 3), "higgsfield_muse_lipsync_api"
+
+    # Priority 3: Closed-mouth subtle Ken Burns push-in on clean VG blazer portrait + Edge-TTS
+    if blazer_portrait is None:
+        raise RuntimeError(f"Clean VG blazer portrait missing for {blazer_id!r}")
+    kb_mp4 = work / f"host_{role}_kb.mp4"
+    lh.render_closed_mouth_ken_burns_hook(blazer_portrait, tts_dur, kb_mp4, width=W, height=H, fps=FPS)
+    ass_filter = ""
+    if show_captions and word_timings:
+        chunks = _group_word_timings_into_chunks(word_timings, max_words=4)
+        ass_path = build_viral_ass(
+            [], work / f"host_{role}.ass",
+            accent_bgr=CINEMA_GOLD_BGR, margin_v=340, font_size=62, word_chunks=chunks,
+        )
+        ass_filter = f",ass='{_escape_ass_path(ass_path)}'"
+    fade_st = max(0.0, tts_dur - 0.15)
+    _run([
+        "ffmpeg", "-y", "-i", str(kb_mp4), "-i", str(overlay_png), "-i", str(tts_mp3),
+        "-t", f"{tts_dur:.3f}",
+        "-filter_complex",
+        (
+            f"[0:v][1:v]overlay=0:0{ass_filter},format=yuv420p[v];"
+            f"[2:a]atrim=0:{tts_dur:.3f},asetpts=PTS-STARTPTS,"
+            f"highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=9,"
+            f"afade=t=out:st={fade_st:.3f}:d=0.15,"
+            f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]"
+        ),
+        "-map", "[v]", "-map", "[a]",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-shortest", str(out_mp4),
+    ])
+    return out_mp4, round(tts_dur, 3), "closed_mouth_ken_burns_tts"
+
+
 def render_viral_short(
     lang: str,
     work: Path,
@@ -2183,6 +2326,8 @@ def render_viral_short(
     story_angle: str | None = None,
     performance_history: dict[str, Any] | None = None,
     creator_hook_clip: str | Path | None = None,
+    creator_outro_clip: str | Path | None = None,
+    creator_reaction_clip: str | Path | None = None,
     history_path: Path | None = None,
     record_history: bool = True,
     paired_audio_path: Path | None = None,
@@ -2357,10 +2502,12 @@ def render_viral_short(
             "story_hook": resolved_story_hook,
         }
 
-    if fmt == "pure_zuri":
-        # Format B: 100% Real Coach Zuri Live Clipping (real stream video + real voice, ZERO generic B-roll)
+    if fmt in ("host_zuri_clip", "pure_zuri"):
+        # Combined A+B (host_zuri_clip, default) or Format B (pure_zuri):
+        # 100% Real Coach Zuri Live Clipping (ZERO generic B-roll) + sentence-boundary snapping.
         import zuri_live_clipper as zlc
 
+        is_host_ab = fmt == "host_zuri_clip"
         hist = zlc.load_clip_history(history_path)
         zuri_clip = zlc.select_unclipped_live_moment(
             manifest, lang, when, history=hist, clip_id=clip_id, slot=slot
@@ -2368,20 +2515,58 @@ def render_viral_short(
         source_vid = str(zuri_clip.get("video_id") or manifest.get("source_audio_video_id") or ZURI_SOURCE_VIDEO_ID)
         z_start = float(zuri_clip["start_s"])
         z_end = float(zuri_clip["end_s"])
-        z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), max(12.0, z_end - z_start))
         layout = str(zuri_clip.get("layout") or "single_frame")
 
         hook = select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)
+        blazer_id = blazer_for_shirt(hook["shirt"])
         headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
         validate_copy(headline, lang)
 
-        cues_raw = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
-        zuri_cues = [
-            (float(s), min(z_dur, float(e)), str(t), int(hl))
-            for s, e, t, hl in cues_raw
-            if float(s) < z_dur
-        ]
-        zuri_ass = build_viral_ass(zuri_cues, work / "zuri_pure.ass", accent_bgr="&H0047E0FF&", margin_v=300)
+        # Render Host Intro (A) & Host CTA Outro (A) first for host_zuri_clip so Coach Zuri duration
+        # fits strictly inside 40-55s (under 60s max).
+        intro_out: Path | None = None
+        outro_out: Path | None = None
+        intro_dur = 0.0
+        outro_dur = 0.0
+        intro_mode = "none"
+        outro_mode = "none"
+        pip_mode = "none"
+
+        if is_host_ab:
+            intro_badge_png = zlc.render_host_intro_badge_png(lang=lang, out_png=work / "host_intro_badge.png")
+            outro_overlay_png = zlc.render_host_cta_overlay_png(
+                lang=lang,
+                out_png=work / "host_cta_overlay.png",
+                cta_headline=CLOSING_CTA_HEADLINE[lang],
+                cta_pill=CLOSING_CTA_PILL[lang],
+                disclaimer=CLOSING_DISCLAIMER[lang],
+            )
+            intro_out, intro_dur, intro_mode = _render_host_ab_segment(
+                role="intro",
+                lang=lang,
+                spoken_text=HOST_ZURI_INTRO_COPY[lang],
+                blazer_id=blazer_id,
+                overlay_png=intro_badge_png,
+                work=work,
+                out_mp4=work / "part_host_intro.mp4",
+                explicit_clip=creator_hook_clip,
+                show_captions=True,
+            )
+            outro_out, outro_dur, outro_mode = _render_host_ab_segment(
+                role="outro",
+                lang=lang,
+                spoken_text=HOST_ZURI_OUTRO_COPY[lang],
+                blazer_id=blazer_id,
+                overlay_png=outro_overlay_png,
+                work=work,
+                out_mp4=work / "part_host_outro.mp4",
+                explicit_clip=creator_outro_clip,
+                show_captions=False,
+            )
+            zuri_budget_max = min(43.5, max(30.0, 55.0 - intro_dur - outro_dur + 0.36))
+            z_dur = min(zuri_budget_max, max(28.0, z_end - z_start))
+        else:
+            z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), max(12.0, z_end - z_start))
 
         # Resolve REAL Coach Zuri video + audio (never generic B-roll)
         clip_video_src: Path | None = None
@@ -2391,7 +2576,7 @@ def render_viral_short(
 
         if layout == "six_panel_split":
             seg = zlc.download_youtube_segment(
-                source_vid, z_start, z_start + z_dur, work / f"{source_vid}_{int(z_start)}.mp4"
+                source_vid, z_start, z_start + z_dur + 1.5, work / f"{source_vid}_{int(z_start)}.mp4"
             )
             if seg is not None:
                 clip_video_src = seg
@@ -2407,7 +2592,6 @@ def render_viral_short(
                     clip_v_start = 0.0
                     clip_a_start = 0.0
                 elif _usable_media(zuri_src):
-                    # Offline/429 fallback: pick an unclipped real Coach Zuri single_frame clip from zuri_src
                     single_pool = [
                         c for c in (manifest.get("live_stream_clips") or [])
                         if c.get("layout") == "single_frame"
@@ -2421,16 +2605,13 @@ def render_viral_short(
                         source_vid = str(zuri_clip.get("video_id") or ZURI_SOURCE_VIDEO_ID)
                         z_start = float(zuri_clip["start_s"])
                         z_end = float(zuri_clip["end_s"])
-                        z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), max(12.0, z_end - z_start))
+                        if is_host_ab:
+                            zuri_budget_max = min(43.5, max(30.0, 55.0 - intro_dur - outro_dur + 0.36))
+                            z_dur = min(zuri_budget_max, max(28.0, z_end - z_start))
+                        else:
+                            z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), max(12.0, z_end - z_start))
                         headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
                         validate_copy(headline, lang)
-                        cues_raw = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
-                        zuri_cues = [
-                            (float(s), min(z_dur, float(e)), str(t), int(hl))
-                            for s, e, t, hl in cues_raw
-                            if float(s) < z_dur
-                        ]
-                        zuri_ass = build_viral_ass(zuri_cues, work / "zuri_pure.ass", accent_bgr="&H0047E0FF&", margin_v=300)
                     layout = "single_frame"
                     clip_video_src = zuri_src
                     clip_audio_src = zuri_src
@@ -2442,7 +2623,7 @@ def render_viral_short(
                 clip_audio_src = zuri_src
             else:
                 seg = zlc.download_youtube_segment(
-                    source_vid, z_start, z_start + z_dur, work / f"{source_vid}_{int(z_start)}.mp4"
+                    source_vid, z_start, z_start + z_dur + 1.5, work / f"{source_vid}_{int(z_start)}.mp4"
                 )
                 if seg is not None:
                     clip_video_src = seg
@@ -2456,6 +2637,36 @@ def render_viral_short(
                 "refusing to substitute generic B-roll"
             )
 
+        # Snap Coach Zuri clip end strictly to a clean sentence boundary / speech pause
+        # so Coach Zuri NEVER cuts off mid-word (e.g. "First...").
+        cues_raw = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
+        z_dur = zlc.snap_clip_end_to_clean_boundary(
+            clip_audio_src,
+            clip_a_start,
+            z_dur,
+            cues=cues_raw,
+            min_dur_s=28.0 if is_host_ab else 30.0,
+            max_dur_s=(min(44.5, 55.5 - intro_dur - outro_dur) if is_host_ab else SHORT_TARGET_MAX_S - closing_dur),
+        )
+
+        zuri_cues = [
+            (float(s), min(z_dur, float(e)), str(t), int(hl))
+            for s, e, t, hl in cues_raw
+            if float(s) < z_dur - 0.15
+        ]
+        if is_host_ab:
+            zuri_ass = build_viral_ass(
+                zuri_cues,
+                work / "zuri_ab.ass",
+                accent_bgr="&H0047E0FF&",
+                margin_v=zlc.REACT_CAPTION_MARGIN_V,
+                margin_l=zlc.REACT_CAPTION_MARGIN_L,
+                margin_r=zlc.REACT_CAPTION_MARGIN_R,
+                font_size=zlc.REACT_CAPTION_FONT_SIZE,
+            )
+        else:
+            zuri_ass = build_viral_ass(zuri_cues, work / "zuri_pure.ass", accent_bgr="&H0047E0FF&", margin_v=300)
+
         top_panel = str(zuri_clip.get("top_panel") or "spx_1m")
         bottom_panel = str(zuri_clip.get("bottom_panel") or "spx_3m")
         top_label = zlc.PANEL_LABELS.get(top_panel, {}).get(lang, "")
@@ -2463,13 +2674,25 @@ def render_viral_short(
         frame_png = zlc.render_live_clip_frame_overlay(
             headline=headline,
             lang=lang,
-            out_png=work / "zuri_live_frame.png",
+            out_png=work / ("zuri_live_frame_ab.png" if is_host_ab else "zuri_live_frame.png"),
             layout=layout,
             top_label=top_label,
             bottom_label=bottom_label,
+            reaction_pip=is_host_ab,
         )
 
-        zuri_out = work / "part_pure_zuri.mp4"
+        reaction_pip_mp4: Path | None = None
+        if is_host_ab:
+            resolved_react = zlc.resolve_reaction_pip_clip(blazer_id, creator_reaction_clip)
+            blazer_portrait = lh.resolve_blazer_portrait_path(blazer_id)
+            reaction_pip_mp4, pip_mode = zlc.prepare_reaction_pip_video(
+                reaction_clip=resolved_react,
+                portrait_jpg=blazer_portrait,
+                dur_s=z_dur,
+                out_mp4=work / "reaction_pip.mp4",
+            )
+
+        zuri_out = work / ("part_zuri_ab.mp4" if is_host_ab else "part_pure_zuri.mp4")
         if layout == "six_panel_split":
             zlc.render_zuri_six_panel_split(
                 video_src=clip_video_src,
@@ -2483,6 +2706,8 @@ def render_viral_short(
                 ass_path=zuri_ass,
                 out_mp4=zuri_out,
                 bass_wav=bass_wav,
+                reaction_pip_video=reaction_pip_mp4,
+                fade_out_s=zlc.DEFAULT_AUDIO_FADE_OUT_S,
             )
         else:
             zlc.render_zuri_single_frame(
@@ -2493,10 +2718,15 @@ def render_viral_short(
                 ass_path=zuri_ass,
                 out_mp4=zuri_out,
                 bass_wav=bass_wav,
+                reaction_pip_video=reaction_pip_mp4,
+                fade_out_s=zlc.DEFAULT_AUDIO_FADE_OUT_S,
             )
 
         raw_out = work / "raw_final.mp4"
-        _concat_clips_seamless([zuri_out, closing_mp4], raw_out, xfade_dur=0.18)
+        if is_host_ab and intro_out is not None and outro_out is not None:
+            _concat_clips_seamless([intro_out, zuri_out, outro_out], raw_out, xfade_dur=0.18)
+        else:
+            _concat_clips_seamless([zuri_out, closing_mp4], raw_out, xfade_dur=0.18)
         _finalize_video_audio(raw_out, out_mp4)
 
         if record_history:
@@ -2510,10 +2740,13 @@ def render_viral_short(
             )
 
         return {
-            "engine_version": "viral_v2_zuri_clip",
+            "engine_version": "viral_v3_host_zuri_ab" if is_host_ab else "viral_v2_zuri_clip",
             "format_used": fmt,
             "layout_used": layout,
             "broll_used": False,
+            "lipsync_intro_mode": intro_mode,
+            "lipsync_outro_mode": outro_mode,
+            "reaction_pip_mode": pip_mode,
             "source_video_id": source_vid,
             "source_start_s": round(z_start, 2),
             "source_end_s": round(z_start + z_dur, 2),
@@ -2522,7 +2755,7 @@ def render_viral_short(
             "zuri_clip_id": zuri_clip["id"],
             "andres_hook_id": hook["id"],
             "andres_shirt": hook["shirt"],
-            "andres_blazer": blazer_for_shirt(hook["shirt"]),
+            "andres_blazer": blazer_id,
             "slot": (package or {}).get("slot") or "",
             "utm_clip_id": zuri_clip["id"],
             "utm_shirt_key": (package or {}).get("shirt") or shirt_override or "",

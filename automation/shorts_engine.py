@@ -4512,12 +4512,14 @@ _SESSION_CONTEXT_EN: dict[str, str] = {
 }
 
 _FORMAT_CONTEXT_ES: dict[str, str] = {
+    "host_zuri_clip": "intro y reacción en vivo con clase real del Coach Zuri",
     "reaction": "análisis en reacción en vivo",
     "pure_zuri": "fragmento directo de clase en vivo",
     "candle_breakdown": "desglose vela por vela en gráfico real",
 }
 
 _FORMAT_CONTEXT_EN: dict[str, str] = {
+    "host_zuri_clip": "host intro and live reaction with Coach Zuri's real stream",
     "reaction": "live reaction breakdown",
     "pure_zuri": "direct live-class clip",
     "candle_breakdown": "candle-by-candle breakdown on the live chart",
@@ -5528,7 +5530,7 @@ def parse_args(argv=None):
     p.add_argument(
         "--format",
         default="auto",
-        choices=["auto", "reaction", "pure_zuri", "candle_breakdown"],
+        choices=["auto", "host_zuri_clip", "reaction", "pure_zuri", "candle_breakdown"],
         help="Viral engine format override: auto (rotates by date), reaction, pure_zuri, or candle_breakdown",
     )
     p.add_argument(
@@ -5574,6 +5576,16 @@ def parse_args(argv=None):
         "--creator-hook-clip",
         default="",
         help="Optional path to a pre-generated real AI lip-synced creator opening hook MP4",
+    )
+    p.add_argument(
+        "--creator-outro-clip",
+        default="",
+        help="Optional path to a pre-generated real AI lip-synced creator CTA outro MP4",
+    )
+    p.add_argument(
+        "--creator-reaction-clip",
+        default="",
+        help="Optional path to a pre-generated AI-animated creator reaction PiP MP4",
     )
     return p.parse_args(argv)
 
@@ -5760,6 +5772,8 @@ def main(argv=None) -> int:
                 story_angle=story_angle or None,
                 performance_history=perf_history or None,
                 creator_hook_clip=(getattr(args, "creator_hook_clip", "") or None),
+                creator_outro_clip=(getattr(args, "creator_outro_clip", "") or None),
+                creator_reaction_clip=(getattr(args, "creator_reaction_clip", "") or None),
             )
             meta.update(v10_result)
             mode_used = "recap"
