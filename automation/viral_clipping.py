@@ -2282,13 +2282,16 @@ def _render_host_ab_segment(
     kb_mp4 = work / f"host_{role}_kb.mp4"
     lh.render_closed_mouth_ken_burns_hook(blazer_portrait, tts_dur, kb_mp4, width=W, height=H, fps=FPS)
     ass_filter = ""
-    if show_captions and word_timings:
-        chunks = _group_word_timings_into_chunks(word_timings, max_words=4)
-        ass_path = build_viral_ass(
-            [], work / f"host_{role}.ass",
-            accent_bgr=CINEMA_GOLD_BGR, margin_v=340, font_size=62, word_chunks=chunks,
+    if show_captions:
+        chunks = dc.build_word_by_word_chunks(
+            spoken_text, word_timings, tts_dur, lang=lang, max_words_per_cue=4,
         )
-        ass_filter = f",ass='{_escape_ass_path(ass_path)}'"
+        if chunks:
+            ass_path = build_viral_ass(
+                [], work / f"host_{role}.ass",
+                accent_bgr=CINEMA_GOLD_BGR, margin_v=340, font_size=62, word_chunks=chunks,
+            )
+            ass_filter = f",ass='{_escape_ass_path(ass_path)}'"
     fade_st = max(0.0, tts_dur - 0.15)
     _run([
         "ffmpeg", "-y", "-i", str(kb_mp4), "-i", str(overlay_png), "-i", str(tts_mp3),
