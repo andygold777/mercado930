@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -61,6 +63,29 @@ DIVIDER_Y = 780
 DIVIDER_H = 40
 BOTTOM_PANEL_Y = 820
 CAPTION_STAGE_Y = 1380  # 540px dedicated dark obsidian studio caption stage
+
+# Combined A+B Reaction PiP layout geometry (1080 x 1920)
+# Guarantees 100% unobstructed charts (top & bottom), 100% unobstructed captions,
+# and keeps both PiP + captions inside the TikTok/Shorts/Reels safe zone (above y=1660).
+REACT_HEADER_H = 200
+REACT_TOP_PANEL_Y = 200
+REACT_PANEL_H = 500
+REACT_DIVIDER_Y = 700
+REACT_DIVIDER_H = 36
+REACT_BOTTOM_PANEL_Y = 736
+REACT_STAGE_Y = 1236  # y=1236..1920 (684px dark obsidian reaction + caption stage)
+REACT_PIP_X = 36
+REACT_PIP_Y = 1268
+REACT_PIP_W = 290
+REACT_PIP_H = 386  # 3:4 portrait card (y=1268..1654, strictly below bottom chart y=1236)
+REACT_CAPTION_MARGIN_L = 352  # strictly right of PiP (36 + 290 = 326)
+REACT_CAPTION_MARGIN_R = 128  # strictly left of mobile UI right-edge buttons
+REACT_CAPTION_MARGIN_V = 360  # vertically centered inside y=1280..1620
+REACT_CAPTION_FONT_SIZE = 54
+DEFAULT_AUDIO_FADE_OUT_S = 0.18
+
+AVATARS_DIR = REPO_ROOT / "assets" / "avatars"
+CANONICAL_WARDROBE_DIR = Path("/workspace/andres-reference/blazer_wardrobe")
 
 
 def _run(cmd: list[str], *, check: bool = True, timeout: int = 300) -> subprocess.CompletedProcess:
@@ -369,6 +394,380 @@ def discover_fresh_zuri_streams(limit: int = 12) -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# Clean Sentence-Boundary & Speech-Pause Clip End Snapping
+# ---------------------------------------------------------------------------
+
+def _detect_silence_intervals(
+    audio_src: Path,
+    probe_start_s: float,
+    probe_dur_s: float,
+    *,
+    noise_db: int = -30,
+    min_silence_s: float = 0.15,
+) -> list[tuple[float, float]]:
+    """Run FFmpeg silencedetect on [probe_start_s, probe_start_s + probe_dur_s] and return intervals."""
+    if not audio_src.is_file() or probe_dur_s <= 0.2:
+        return []
+    cmd = [
+        "ffmpeg",
+        "-ss", f"{max(0.0, probe_start_s):.3f}",
+        "-t", f"{probe_dur_s:.3f}",
+        "-i", str(audio_src),
+        "-af", f"silencedetect=noise={noise_db}dB:d={min_silence_s:.2f}",
+        "-f", "null", "-",
+    ]
+    try:
+        proc = _run(cmd, check=False, timeout=45)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    stderr = proc.stderr or ""
+    starts: list[float] = []
+    intervals: list[tuple[float, float]] = []
+    for line in stderr.splitlines():
+        m_start = re.search(r"silence_start:\s*([0-9.]+)", line)
+        if m_start:
+            starts.append(float(m_start.group(1)))
+            continue
+        m_end = re.search(r"silence_end:\s*([0-9.]+)", line)
+        if m_end and starts:
+            s0 = starts.pop(0)
+            s1 = float(m_end.group(1))
+            if s1 > s0:
+                intervals.append((s0, s1))
+    if starts:
+        # Trailing silence extending to end of probe window
+        intervals.append((starts[-1], probe_dur_s))
+    return intervals
+
+
+def snap_clip_end_to_clean_boundary(
+    audio_src: Path,
+    start_s: float,
+    target_dur_s: float,
+    *,
+    cues: list[tuple[Any, ...]] | None = None,
+    min_dur_s: float = 28.0,
+    max_dur_s: float = 46.0,
+    search_window_s: float = 4.0,
+) -> float:
+    """Snap Coach Zuri's clip duration strictly to a clean sentence boundary or speech pause.
+
+    Prevents mid-word cutoffs (e.g. cutting off right as Coach Zuri starts saying "First...")
+    by combining transcript/caption sentence-ending timestamps with FFmpeg silencedetect
+    around target_dur_s. Always returns a duration within [min_dur_s, max_dur_s] (when
+    target_dur_s >= min_dur_s).
+    """
+    target = max(10.0, float(target_dur_s))
+    lo = min(target, max(10.0, float(min_dur_s)))
+    hi = max(lo, min(float(max_dur_s), target + 0.8))
+
+    # 1) Gather sentence-ending cue timestamps near [target - search_window_s, hi]
+    cue_ends: list[float] = []
+    sentence_ends: list[float] = []
+    win_lo = max(lo, target - float(search_window_s))
+    for cue in cues or []:
+        try:
+            c_end = float(cue[1])
+            c_txt = str(cue[2]).strip()
+        except Exception:
+            continue
+        if win_lo <= c_end <= hi:
+            cue_ends.append(c_end)
+            if c_txt and c_txt[-1] in ".!?…":
+                sentence_ends.append(c_end)
+
+    # 2) Probe audio for real speech pauses around [win_lo, hi]
+    a_info = probe_streams(audio_src) if audio_src and audio_src.is_file() else {"duration": 0.0}
+    a_seek = float(start_s) if a_info["duration"] > float(start_s) + 5.0 else 0.0
+    probe_rel_start = max(0.0, win_lo - 0.5)
+    probe_dur = max(0.5, (hi + 0.5) - probe_rel_start)
+
+    intervals: list[tuple[float, float]] = []
+    if a_info["duration"] > 1.0:
+        for noise_db, min_sil in ((-30, 0.16), (-27, 0.14)):
+            raw_iv = _detect_silence_intervals(
+                audio_src,
+                a_seek + probe_rel_start,
+                probe_dur,
+                noise_db=noise_db,
+                min_silence_s=min_sil,
+            )
+            if raw_iv:
+                intervals = [
+                    (probe_rel_start + s0, probe_rel_start + s1)
+                    for s0, s1 in raw_iv
+                ]
+                break
+
+    # Filter silence intervals whose start sits cleanly within [win_lo, target + 0.25]
+    valid_pauses = [
+        (s0, s1)
+        for s0, s1 in intervals
+        if win_lo <= s0 <= min(hi, target + 0.25) and (s1 - s0) >= 0.14
+    ]
+
+    if valid_pauses:
+        # Prefer a pause aligned within +-1.5s of a sentence-ending cue, else the latest clean pause <= target
+        if sentence_ends:
+            scored: list[tuple[float, float]] = []
+            for s0, s1 in valid_pauses:
+                dist_sent = min(abs(s0 - se) for se in sentence_ends)
+                # Cut right after the finished word (into silence), never reaching the next word
+                cut = s0 + min(0.14, (s1 - s0) * 0.45)
+                if lo <= cut <= hi:
+                    # Strongly reward sentence alignment and longer pauses
+                    score = dist_sent - min(0.6, (s1 - s0) * 0.25)
+                    scored.append((score, cut))
+            if scored:
+                scored.sort(key=lambda item: item[0])
+                return round(scored[0][1], 3)
+
+        # Otherwise pick the latest clean pause <= target (avoids catching the start of the next sentence)
+        before_target = [(s0, s1) for s0, s1 in valid_pauses if s0 <= target]
+        chosen_s0, chosen_s1 = (before_target[-1] if before_target else valid_pauses[-1])
+        cut = chosen_s0 + min(0.14, (chosen_s1 - chosen_s0) * 0.45)
+        return round(max(lo, min(hi, cut)), 3)
+
+    # 3) Fallback to latest sentence-ending cue <= target when silencedetect finds no pause
+    sent_le = [e for e in sentence_ends if e <= target]
+    if sent_le:
+        return round(max(lo, min(hi, sent_le[-1])), 3)
+    if sentence_ends:
+        return round(max(lo, min(hi, sentence_ends[0])), 3)
+    cue_le = [e for e in cue_ends if e <= target]
+    if cue_le:
+        return round(max(lo, min(hi, cue_le[-1])), 3)
+    return round(max(lo, min(hi, target)), 3)
+
+
+# ---------------------------------------------------------------------------
+# Animated Reaction PiP & Host Segment Helpers (ZERO Static Photo / ZERO B-roll)
+# ---------------------------------------------------------------------------
+
+def resolve_reaction_pip_clip(
+    blazer_id: str,
+    explicit_clip: Path | str | None = None,
+) -> Path | None:
+    """Resolve an AI-animated reaction PiP video for the active VG blazer look."""
+    candidates: list[Path] = []
+    if explicit_clip:
+        candidates.append(Path(str(explicit_clip)).expanduser())
+    env_clip = (os.environ.get("MERCADO930_CREATOR_REACTION_CLIP") or "").strip()
+    if env_clip:
+        candidates.append(Path(env_clip).expanduser())
+
+    stem = (blazer_id or "blazer_01_charcoal_white").strip()
+    if stem.endswith(".jpg"):
+        stem = stem[:-4]
+    short_key = "_".join(stem.split("_")[:2]) if "_" in stem else stem  # e.g. blazer_01
+
+    candidates.extend([
+        AVATARS_DIR / f"{stem}_reaction_pip.mp4",
+        AVATARS_DIR / f"{short_key}_reaction_pip.mp4",
+        CANONICAL_WARDROBE_DIR / f"{stem}_reaction_muse.mp4",
+        CANONICAL_WARDROBE_DIR / f"{short_key}_reaction_muse.mp4",
+        AVATARS_DIR / "blazer_01_reaction_pip.mp4",
+    ])
+    for cand in candidates:
+        info = probe_streams(cand)
+        if info["has_video"] and info["duration"] >= 2.0:
+            return cand
+    return None
+
+
+def prepare_reaction_pip_video(
+    *,
+    reaction_clip: Path | None,
+    portrait_jpg: Path | None,
+    dur_s: float,
+    out_mp4: Path,
+    pip_w: int = REACT_PIP_W,
+    pip_h: int = REACT_PIP_H,
+) -> tuple[Path, str]:
+    """Build a smoothly animated reaction PiP video of Andres (NEVER a frozen static photo).
+
+    Returns (out_mp4, mode) where mode is 'muse_animated_reaction_pip' when backed by an
+    AI-animated Muse clip, or 'animated_portrait_micro_motion' when synthesized from a
+    clean VG blazer portrait JPG.
+    """
+    dur = max(2.0, float(dur_s))
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+
+    if reaction_clip is not None and probe_streams(reaction_clip)["has_video"]:
+        # Loop seamlessly with ping-pong if source is < dur (or direct loop if already ping-ponged)
+        info = probe_streams(reaction_clip)
+        if info["duration"] < 7.0:
+            # Create smooth forward+reverse ping-pong loop so head motion never jumps
+            _run([
+                "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(reaction_clip),
+                "-t", f"{dur:.3f}",
+                "-filter_complex",
+                f"[0:v]fps={FPS},scale={pip_w}:{pip_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={pip_w}:{pip_h}:(iw-{pip_w})/2:0,eq=contrast=1.04:saturation=1.05,format=yuv420p[v]",
+                "-map", "[v]", "-an",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-r", str(FPS),
+                str(out_mp4),
+            ])
+        else:
+            _run([
+                "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(reaction_clip),
+                "-t", f"{dur:.3f}",
+                "-vf",
+                f"fps={FPS},scale={pip_w}:{pip_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={pip_w}:{pip_h}:(iw-{pip_w})/2:0,eq=contrast=1.04:saturation=1.05,format=yuv420p",
+                "-an",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-r", str(FPS),
+                str(out_mp4),
+            ])
+        return out_mp4, "muse_animated_reaction_pip"
+
+    if portrait_jpg is None or not portrait_jpg.is_file():
+        raise RuntimeError("No animated reaction clip or clean VG blazer portrait available for Reaction PiP")
+
+    # Continuous gentle breathing + subtle nod sway (NEVER frozen static)
+    frames = max(30, int(round(dur * FPS)))
+    _run([
+        "ffmpeg", "-y", "-loop", "1", "-t", f"{dur:.3f}", "-i", str(portrait_jpg),
+        "-vf",
+        (
+            f"scale={pip_w + 40}:{pip_h + 54}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={pip_w + 40}:{pip_h + 54},"
+            f"zoompan=z='1.04+0.025*sin(on*2*PI/150)'"
+            f":x='iw/2-(iw/zoom/2)+4*sin(on*2*PI/210)'"
+            f":y='ih/2-(ih/zoom/2)+5*sin(on*2*PI/135)'"
+            f":d={frames}:s={pip_w}x{pip_h}:fps={FPS},"
+            f"eq=contrast=1.04:saturation=1.05,format=yuv420p"
+        ),
+        "-t", f"{dur:.3f}", "-an",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-r", str(FPS),
+        str(out_mp4),
+    ])
+    return out_mp4, "animated_portrait_micro_motion"
+
+
+def render_host_cta_overlay_png(
+    *,
+    lang: str,
+    out_png: Path,
+    cta_headline: str | None = None,
+    cta_pill: str | None = None,
+    disclaimer: str | None = None,
+) -> Path:
+    """Render a clean lower-third CTA overlay PNG (1080x1920 RGBA) that never covers the host's face."""
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(im)
+
+    head_txt = cta_headline or (
+        "VECTOR GAMES + CALCULADORA 1% GRATIS"
+        if lang == "es"
+        else "VECTOR GAMES + FREE 1% CALCULATOR"
+    )
+    pill_txt = cta_pill or (
+        "LINK EN EL PERFIL • @mercado930"
+        if lang == "es"
+        else "LINK IN PROFILE • @andrewtradesdaily"
+    )
+    disc_txt = disclaimer or ("Solo educativo." if lang == "es" else "Educational only.")
+
+    # Soft dark gradient card strictly in lower third (y=1310..1760), keeping face/mouth 100% clear
+    card_x0, card_y0, card_x1, card_y1 = 44, 1320, W - 44, 1700
+    draw.rounded_rectangle(
+        [card_x0, card_y0, card_x1, card_y1],
+        radius=28,
+        fill=(7, 10, 16, 224),
+        outline=(212, 175, 55, 225),
+        width=3,
+    )
+
+    # Top accent bar inside CTA card
+    draw.rounded_rectangle([W // 2 - 70, card_y0 + 18, W // 2 + 70, card_y0 + 24], radius=3, fill=(212, 175, 55, 240))
+
+    # Main CTA headline (1-2 centered lines)
+    h_font = _load_font(42, bold=True)
+    h_lines = _wrap_headline(draw, head_txt, h_font, (card_x1 - card_x0) - 64)
+    y_cur = card_y0 + (54 if len(h_lines) == 2 else 82)
+    for line in h_lines:
+        bb = draw.textbbox((0, 0), line, font=h_font)
+        lw = bb[2] - bb[0]
+        lx = (W - lw) // 2
+        draw.text((lx + 2, y_cur + 2), line, font=h_font, fill=(0, 0, 0, 220))
+        draw.text((lx, y_cur), line, font=h_font, fill=(255, 224, 71, 255))
+        y_cur += 52
+
+    # Gold action pill: LINK EN EL PERFIL • @mercado930
+    p_font = _load_font(30, bold=True)
+    pbb = draw.textbbox((0, 0), pill_txt, font=p_font)
+    pw = (pbb[2] - pbb[0]) + 64
+    ph = 64
+    px0 = (W - pw) // 2
+    py0 = card_y1 - 126
+    draw.rounded_rectangle(
+        [px0, py0, px0 + pw, py0 + ph],
+        radius=32,
+        fill=(212, 175, 55, 255),
+    )
+    draw.text((px0 + 32, py0 + 15), pill_txt, font=p_font, fill=(10, 12, 18, 255))
+
+    # Single clean educational disclaimer inside bottom of card
+    d_font = _load_font(22, bold=False)
+    dbb = draw.textbbox((0, 0), disc_txt, font=d_font)
+    draw.text(
+        ((W - (dbb[2] - dbb[0])) // 2, card_y1 - 46),
+        disc_txt,
+        font=d_font,
+        fill=(148, 163, 184, 220),
+    )
+
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out_png)
+    return out_png
+
+
+def render_host_intro_badge_png(*, lang: str, out_png: Path) -> Path:
+    """Render a minimal top live pill + bottom watermark for the full-screen Host Intro."""
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(im)
+
+    pill_text = (
+        "EN VIVO  ·  COACH ZURI  ·  @VECTORGAMES_"
+        if lang == "es"
+        else "LIVE  ·  COACH ZURI  ·  @VECTORGAMES_"
+    )
+    pill_font = _load_font(22, bold=True)
+    pbb = draw.textbbox((0, 0), pill_text, font=pill_font)
+    pw = (pbb[2] - pbb[0]) + 56
+    ph = 40
+    px0 = (W - pw) // 2
+    py0 = 96
+    draw.rounded_rectangle(
+        [px0, py0, px0 + pw, py0 + ph],
+        radius=20,
+        fill=(7, 10, 16, 215),
+        outline=(212, 175, 55, 210),
+        width=2,
+    )
+    draw.ellipse([px0 + 16, py0 + 13, px0 + 30, py0 + 27], fill=(239, 68, 68, 255))
+    draw.text((px0 + 38, py0 + 8), pill_text, font=pill_font, fill=(248, 250, 252, 255))
+
+    foot_font = _load_font(20, bold=False)
+    foot_txt = (
+        "@mercado930  ·  Solo educativo."
+        if lang == "es"
+        else "@andrewtradesdaily  ·  Educational only."
+    )
+    fbb = draw.textbbox((0, 0), foot_txt, font=foot_font)
+    draw.text(
+        ((W - (fbb[2] - fbb[0])) // 2, H - 76),
+        foot_txt,
+        font=foot_font,
+        fill=(148, 163, 184, 185),
+    )
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out_png)
+    return out_png
+
+
+# ---------------------------------------------------------------------------
 # 9:16 Studio Frame Overlay (PNG 1080x1920)
 # ---------------------------------------------------------------------------
 
@@ -398,14 +797,24 @@ def render_live_clip_frame_overlay(
     top_label: str = "",
     bottom_label: str = "",
     divider_label: str = "",
+    reaction_pip: bool = False,
+    host_label: str = "",
 ) -> Path:
     """Render a crisp 1080x1920 RGBA studio frame for real Coach Zuri live clips."""
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(im)
 
-    # Top obsidian header band (y=0..HEADER_H)
-    draw.rectangle([0, 0, W, HEADER_H], fill=(7, 9, 14, 245))
-    draw.rectangle([0, HEADER_H - 3, W, HEADER_H], fill=(212, 175, 55, 220))
+    header_h = REACT_HEADER_H if reaction_pip else HEADER_H
+    top_y = REACT_TOP_PANEL_Y if reaction_pip else TOP_PANEL_Y
+    panel_h = REACT_PANEL_H if reaction_pip else PANEL_H
+    div_y = REACT_DIVIDER_Y if reaction_pip else DIVIDER_Y
+    div_h = REACT_DIVIDER_H if reaction_pip else DIVIDER_H
+    bot_y = REACT_BOTTOM_PANEL_Y if reaction_pip else BOTTOM_PANEL_Y
+    stage_y = REACT_STAGE_Y if reaction_pip else CAPTION_STAGE_Y
+
+    # Top obsidian header band (y=0..header_h)
+    draw.rectangle([0, 0, W, header_h], fill=(7, 9, 14, 245))
+    draw.rectangle([0, header_h - 3, W, header_h], fill=(212, 175, 55, 220))
 
     # Live Coach Zuri badge pill
     pill_text = (
@@ -416,93 +825,127 @@ def render_live_clip_frame_overlay(
     pill_font = _load_font(22, bold=True)
     pbb = draw.textbbox((0, 0), pill_text, font=pill_font)
     pw = (pbb[2] - pbb[0]) + 56
-    ph = 38
+    ph = 36 if reaction_pip else 38
     px0 = (W - pw) // 2
-    py0 = 26
+    py0 = 20 if reaction_pip else 26
     draw.rounded_rectangle(
         [px0, py0, px0 + pw, py0 + ph],
-        radius=19,
+        radius=18,
         fill=(18, 22, 32, 240),
         outline=(212, 175, 55, 190),
         width=2,
     )
-    # Red live indicator dot
-    draw.ellipse([px0 + 16, py0 + 12, px0 + 30, py0 + 26], fill=(239, 68, 68, 255))
-    draw.text((px0 + 38, py0 + 7), pill_text, font=pill_font, fill=(241, 245, 249, 255))
+    draw.ellipse([px0 + 16, py0 + 11, px0 + 30, py0 + 25], fill=(239, 68, 68, 255))
+    draw.text((px0 + 38, py0 + 6), pill_text, font=pill_font, fill=(241, 245, 249, 255))
 
     # Bold topic hook headline inside header
-    head_font = _load_font(46, bold=True)
+    head_font = _load_font(44 if reaction_pip else 46, bold=True)
     lines = _wrap_headline(draw, headline, head_font, W - 96)
     if len(lines) == 1:
-        y_head = 104
+        y_head = 92 if reaction_pip else 104
     else:
-        head_font = _load_font(40, bold=True)
+        head_font = _load_font(38 if reaction_pip else 40, bold=True)
         lines = _wrap_headline(draw, headline, head_font, W - 96)
-        y_head = 84
+        y_head = 72 if reaction_pip else 84
     for idx, line in enumerate(lines):
         bb = draw.textbbox((0, 0), line, font=head_font)
         lw = bb[2] - bb[0]
         lx = (W - lw) // 2
-        ly = y_head + idx * 50
+        ly = y_head + idx * (46 if reaction_pip else 50)
         color = (255, 224, 71, 255) if idx == 0 else (248, 250, 252, 255)
         draw.text((lx + 2, ly + 2), line, font=head_font, fill=(0, 0, 0, 220))
         draw.text((lx, ly), line, font=head_font, fill=color)
 
     if layout == "six_panel_split":
-        # Top-left badge inside top chart panel
         badge_font = _load_font(22, bold=True)
         if top_label:
             tbb = draw.textbbox((0, 0), top_label, font=badge_font)
             tw = (tbb[2] - tbb[0]) + 28
             draw.rounded_rectangle(
-                [20, TOP_PANEL_Y + 14, 20 + tw, TOP_PANEL_Y + 50],
+                [20, top_y + 12, 20 + tw, top_y + 48],
                 radius=10,
                 fill=(7, 9, 14, 215),
                 outline=(52, 211, 153, 210),
                 width=2,
             )
-            draw.text((34, TOP_PANEL_Y + 21), top_label, font=badge_font, fill=(236, 253, 245, 255))
+            draw.text((34, top_y + 19), top_label, font=badge_font, fill=(236, 253, 245, 255))
 
         # Metallic gold divider between top and bottom live charts
-        draw.rectangle([0, DIVIDER_Y, W, DIVIDER_Y + DIVIDER_H], fill=(9, 12, 18, 250))
-        draw.rectangle([0, DIVIDER_Y, W, DIVIDER_Y + 2], fill=(212, 175, 55, 190))
-        draw.rectangle([0, DIVIDER_Y + DIVIDER_H - 2, W, DIVIDER_Y + DIVIDER_H], fill=(212, 175, 55, 190))
+        draw.rectangle([0, div_y, W, div_y + div_h], fill=(9, 12, 18, 250))
+        draw.rectangle([0, div_y, W, div_y + 2], fill=(212, 175, 55, 190))
+        draw.rectangle([0, div_y + div_h - 2, W, div_y + div_h], fill=(212, 175, 55, 190))
         div_txt = divider_label or (
             "GRÁFICOS REALES EN VIVO · VECTOR GAMES"
             if lang == "es"
             else "REAL LIVE CHARTS · VECTOR GAMES"
         )
-        div_font = _load_font(20, bold=True)
+        div_font = _load_font(19 if reaction_pip else 20, bold=True)
         dbb = draw.textbbox((0, 0), div_txt, font=div_font)
         draw.text(
-            ((W - (dbb[2] - dbb[0])) // 2, DIVIDER_Y + 9),
+            ((W - (dbb[2] - dbb[0])) // 2, div_y + (7 if reaction_pip else 9)),
             div_txt,
             font=div_font,
             fill=(212, 175, 55, 235),
         )
 
-        # Top-left badge inside bottom chart panel
         if bottom_label:
             bbb = draw.textbbox((0, 0), bottom_label, font=badge_font)
             bw = (bbb[2] - bbb[0]) + 28
             draw.rounded_rectangle(
-                [20, BOTTOM_PANEL_Y + 14, 20 + bw, BOTTOM_PANEL_Y + 50],
+                [20, bot_y + 12, 20 + bw, bot_y + 48],
                 radius=10,
                 fill=(7, 9, 14, 215),
                 outline=(255, 224, 71, 210),
                 width=2,
             )
-            draw.text((34, BOTTOM_PANEL_Y + 21), bottom_label, font=badge_font, fill=(254, 249, 195, 255))
+            draw.text((34, bot_y + 19), bottom_label, font=badge_font, fill=(254, 249, 195, 255))
 
-        # Dedicated dark studio caption stage (y=CAPTION_STAGE_Y..H)
-        draw.rectangle([0, CAPTION_STAGE_Y, W, H], fill=(7, 9, 14, 248))
-        draw.rectangle([0, CAPTION_STAGE_Y, W, CAPTION_STAGE_Y + 3], fill=(212, 175, 55, 210))
+        # Dedicated dark studio stage (y=stage_y..H)
+        draw.rectangle([0, stage_y, W, H], fill=(7, 9, 14, 248))
+        draw.rectangle([0, stage_y, W, stage_y + 3], fill=(212, 175, 55, 210))
     else:
-        # Single-frame layout: sleek borders around centered 1080x760 real video viewport (y=300..1060)
-        draw.rectangle([0, 297, W, 300], fill=(212, 175, 55, 200))
-        draw.rectangle([0, 1060, W, 1063], fill=(212, 175, 55, 200))
-        # Dark gradient studio caption stage below video
-        draw.rectangle([0, 1180, W, H], fill=(7, 9, 14, 235))
+        vp_top = 240 if reaction_pip else 300
+        vp_bot = 980 if reaction_pip else 1060
+        draw.rectangle([0, vp_top - 3, W, vp_top], fill=(212, 175, 55, 200))
+        draw.rectangle([0, vp_bot, W, vp_bot + 3], fill=(212, 175, 55, 200))
+        draw.rectangle([0, stage_y if reaction_pip else 1180, W, H], fill=(7, 9, 14, 238))
+
+    # Optional rounded transparent cutout + gold frame for Andres Reaction PiP
+    if reaction_pip:
+        x0, y0 = REACT_PIP_X, REACT_PIP_Y
+        x1, y1 = x0 + REACT_PIP_W, y0 + REACT_PIP_H
+        # Clear alpha inside the rounded PiP window so the animated reaction video shows through cleanly
+        mask = Image.new("L", (W, H), 255)
+        mdraw = ImageDraw.Draw(mask)
+        mdraw.rounded_rectangle([x0 + 2, y0 + 2, x1 - 2, y1 - 2], radius=20, fill=0)
+        r, g, b, a = im.split()
+        from PIL import ImageChops
+        a = ImageChops.multiply(a, mask)
+        im = Image.merge("RGBA", (r, g, b, a))
+        draw = ImageDraw.Draw(im)
+
+        # Gold rounded frame around PiP card
+        draw.rounded_rectangle(
+            [x0, y0, x1, y1],
+            radius=22,
+            outline=(212, 175, 55, 240),
+            width=4,
+        )
+        # Subtle micro-badge pinned to bottom of PiP card
+        h_label = host_label or ("ANDRÉS · @mercado930" if lang == "es" else "ANDREW · @andrewtradesdaily")
+        hl_font = _load_font(16, bold=True)
+        hbb = draw.textbbox((0, 0), h_label, font=hl_font)
+        hw = min(REACT_PIP_W - 20, (hbb[2] - hbb[0]) + 22)
+        hx0 = x0 + (REACT_PIP_W - hw) // 2
+        hy0 = y1 - 34
+        draw.rounded_rectangle(
+            [hx0, hy0, hx0 + hw, y1 - 8],
+            radius=11,
+            fill=(7, 9, 14, 228),
+            outline=(212, 175, 55, 200),
+            width=1,
+        )
+        draw.text((hx0 + 11, hy0 + 4), h_label, font=hl_font, fill=(255, 224, 71, 255))
 
     # Subtle bottom-center brand watermark safely above mobile UI bar
     foot_font = _load_font(20, bold=False)
@@ -550,14 +993,21 @@ def render_zuri_six_panel_split(
     out_mp4: Path,
     audio_start_s: float | None = None,
     bass_wav: Path | None = None,
+    reaction_pip_video: Path | None = None,
+    fade_out_s: float = DEFAULT_AUDIO_FADE_OUT_S,
 ) -> Path:
-    """Render 1080x1920 9:16 split-screen of Coach Zuri's REAL live 6-panel stream."""
+    """Render 1080x1920 9:16 split-screen of Coach Zuri's REAL live 6-panel stream (optional Andres Reaction PiP)."""
     a_start = start_s if audio_start_s is None else audio_start_s
-    fade_st = max(0.0, dur_s - 0.15)
+    fade_d = max(0.15, min(0.25, float(fade_out_s)))
+    fade_st = max(0.0, dur_s - fade_d)
     top_crop = _panel_crop_expr(top_panel)
     bot_crop = _panel_crop_expr(bottom_panel)
 
-    # Video input may be shorter than dur_s if using a local class clip; loop seamlessly only if needed
+    use_pip = reaction_pip_video is not None and reaction_pip_video.is_file()
+    panel_h = REACT_PANEL_H if use_pip else PANEL_H
+    top_y = REACT_TOP_PANEL_Y if use_pip else TOP_PANEL_Y
+    bot_y = REACT_BOTTOM_PANEL_Y if use_pip else BOTTOM_PANEL_Y
+
     v_info = probe_streams(video_src)
     v_seek = start_s if v_info["duration"] > start_s + 5.0 else 0.0
     v_inputs: list[str] = []
@@ -575,33 +1025,54 @@ def render_zuri_six_panel_split(
     a_inputs.extend(["-i", str(audio_src)])
 
     cmd = ["ffmpeg", "-y", *v_inputs, *a_inputs, "-i", str(frame_png)]
+    next_idx = 3
+    pip_idx: int | None = None
+    if use_pip:
+        cmd.extend(["-stream_loop", "-1", "-i", str(reaction_pip_video)])
+        pip_idx = next_idx
+        next_idx += 1
+
     audio_filter = (
         f"[1:a]atrim=0:{dur_s:.3f},asetpts=PTS-STARTPTS,"
         f"highpass=f=85,acompressor=threshold=-18dB:ratio=3:attack=5:release=80,"
         f"loudnorm=I=-14:TP=-1.5:LRA=9,"
-        f"afade=t=out:st={fade_st:.3f}:d=0.15,"
+        f"afade=t=out:st={fade_st:.3f}:d={fade_d:.3f},"
         f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[voice]"
     )
     if bass_wav and bass_wav.is_file():
         cmd.extend(["-i", str(bass_wav)])
+        sfx_idx = next_idx
+        next_idx += 1
         audio_mix = (
             f"{audio_filter};"
-            f"[3:a]volume=0.30,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
+            f"[{sfx_idx}:a]volume=0.30,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
             f"[voice][sfx]amix=inputs=2:duration=first:dropout_transition=0[a]"
         )
     else:
         audio_mix = f"{audio_filter};[voice]acopy[a]"
 
+    pip_chain = ""
+    pre_frame_label = "c2"
+    if pip_idx is not None:
+        pip_chain = (
+            f"[{pip_idx}:v]trim=0:{dur_s:.3f},setpts=PTS-STARTPTS,fps={FPS},"
+            f"scale={REACT_PIP_W}:{REACT_PIP_H}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={REACT_PIP_W}:{REACT_PIP_H}[vpip];"
+            f"[c2][vpip]overlay={REACT_PIP_X}:{REACT_PIP_Y}[c3];"
+        )
+        pre_frame_label = "c3"
+
     vf = (
         f"color=c=#07090E:s={W}x{H}:r={FPS}:d={dur_s:.3f}[base];"
         f"[0:v]trim=0:{dur_s:.3f},setpts=PTS-STARTPTS,fps={FPS},split=2[vtop_raw][vbot_raw];"
-        f"[vtop_raw]{top_crop},scale={W}:{PANEL_H}:force_original_aspect_ratio=increase:flags=lanczos,"
-        f"crop={W}:{PANEL_H},eq=contrast=1.06:saturation=1.10[vtop];"
-        f"[vbot_raw]{bot_crop},scale={W}:{PANEL_H}:force_original_aspect_ratio=increase:flags=lanczos,"
-        f"crop={W}:{PANEL_H},eq=contrast=1.06:saturation=1.10[vbot];"
-        f"[base][vtop]overlay=0:{TOP_PANEL_Y}[c1];"
-        f"[c1][vbot]overlay=0:{BOTTOM_PANEL_Y}[c2];"
-        f"[c2][2:v]overlay=0:0,ass='{_escape_ass_path(ass_path)}',format=yuv420p[v];"
+        f"[vtop_raw]{top_crop},scale={W}:{panel_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop={W}:{panel_h},eq=contrast=1.06:saturation=1.10[vtop];"
+        f"[vbot_raw]{bot_crop},scale={W}:{panel_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop={W}:{panel_h},eq=contrast=1.06:saturation=1.10[vbot];"
+        f"[base][vtop]overlay=0:{top_y}[c1];"
+        f"[c1][vbot]overlay=0:{bot_y}[c2];"
+        f"{pip_chain}"
+        f"[{pre_frame_label}][2:v]overlay=0:0,ass='{_escape_ass_path(ass_path)}',format=yuv420p[v];"
         f"{audio_mix}"
     )
 
@@ -626,42 +1097,68 @@ def render_zuri_single_frame(
     ass_path: Path,
     out_mp4: Path,
     bass_wav: Path | None = None,
+    reaction_pip_video: Path | None = None,
+    fade_out_s: float = DEFAULT_AUDIO_FADE_OUT_S,
 ) -> Path:
     """Render 1080x1920 9:16 real Coach Zuri video (single-frame/webcam/War Room) with ZERO B-roll."""
-    fade_st = max(0.0, dur_s - 0.15)
+    fade_d = max(0.15, min(0.25, float(fade_out_s)))
+    fade_st = max(0.0, dur_s - fade_d)
     v_info = probe_streams(video_src)
     v_seek = start_s if v_info["duration"] > start_s + 5.0 else 0.0
+    use_pip = reaction_pip_video is not None and reaction_pip_video.is_file()
+    vp_y = 240 if use_pip else 300
+    vp_h = 740 if use_pip else 760
 
     cmd = ["ffmpeg", "-y"]
     if v_seek > 0.01:
         cmd.extend(["-ss", f"{v_seek:.3f}"])
     cmd.extend(["-i", str(video_src), "-i", str(frame_png)])
+    next_idx = 2
+    pip_idx: int | None = None
+    if use_pip:
+        cmd.extend(["-stream_loop", "-1", "-i", str(reaction_pip_video)])
+        pip_idx = next_idx
+        next_idx += 1
 
     audio_filter = (
         f"[0:a]atrim=0:{dur_s:.3f},asetpts=PTS-STARTPTS,"
         f"highpass=f=85,acompressor=threshold=-18dB:ratio=3:attack=5:release=80,"
         f"loudnorm=I=-14:TP=-1.5:LRA=9,"
-        f"afade=t=out:st={fade_st:.3f}:d=0.15,"
+        f"afade=t=out:st={fade_st:.3f}:d={fade_d:.3f},"
         f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[voice]"
     )
     if bass_wav and bass_wav.is_file():
         cmd.extend(["-i", str(bass_wav)])
+        sfx_idx = next_idx
+        next_idx += 1
         audio_mix = (
             f"{audio_filter};"
-            f"[2:a]volume=0.30,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
+            f"[{sfx_idx}:a]volume=0.30,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
             f"[voice][sfx]amix=inputs=2:duration=first:dropout_transition=0[a]"
         )
     else:
         audio_mix = f"{audio_filter};[voice]acopy[a]"
 
+    pip_chain = ""
+    pre_frame_label = "c1"
+    if pip_idx is not None:
+        pip_chain = (
+            f"[{pip_idx}:v]trim=0:{dur_s:.3f},setpts=PTS-STARTPTS,fps={FPS},"
+            f"scale={REACT_PIP_W}:{REACT_PIP_H}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={REACT_PIP_W}:{REACT_PIP_H}[vpip];"
+            f"[c1][vpip]overlay={REACT_PIP_X}:{REACT_PIP_Y}[c2];"
+        )
+        pre_frame_label = "c2"
+
     vf = (
         f"[0:v]trim=0:{dur_s:.3f},setpts=PTS-STARTPTS,fps={FPS},split=2[bg_raw][fg_raw];"
         f"[bg_raw]scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,"
         f"crop={W}:{H},gblur=sigma=24,eq=brightness=-0.28:saturation=0.7[bg];"
-        f"[fg_raw]scale={W}:760:force_original_aspect_ratio=increase:flags=lanczos,"
-        f"crop={W}:760[fg];"
-        f"[bg][fg]overlay=0:300[c1];"
-        f"[c1][1:v]overlay=0:0,ass='{_escape_ass_path(ass_path)}',format=yuv420p[v];"
+        f"[fg_raw]scale={W}:{vp_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop={W}:{vp_h}[fg];"
+        f"[bg][fg]overlay=0:{vp_y}[c1];"
+        f"{pip_chain}"
+        f"[{pre_frame_label}][1:v]overlay=0:0,ass='{_escape_ass_path(ass_path)}',format=yuv420p[v];"
         f"{audio_mix}"
     )
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for 100% real Coach Zuri live clipping (zuri_live_clipper + viral_clipping)."""
+"""Unit tests for 100% real Coach Zuri live clipping + combined A+B host_zuri_clip format."""
 import datetime as dt
 import sys
 import tempfile
@@ -18,8 +18,81 @@ import zuri_live_clipper as zlc  # noqa: E402
 
 
 class ZuriLiveClippingTests(unittest.TestCase):
-    def test_daily_default_format_is_pure_zuri(self):
-        self.assertEqual(vc.DAILY_DEFAULT_FORMAT, "pure_zuri")
+    def test_daily_default_format_is_host_zuri_clip_and_pure_zuri_remains_opt_in(self):
+        self.assertEqual(vc.DAILY_DEFAULT_FORMAT, "host_zuri_clip")
+        self.assertIn("host_zuri_clip", vc.ALL_FORMATS)
+        self.assertIn("pure_zuri", vc.ALL_FORMATS)
+        self.assertEqual(vc.select_format_for_date("es", dt.date(2026, 12, 27), format_override="host_zuri_clip"), "host_zuri_clip")
+        self.assertEqual(vc.select_format_for_date("es", dt.date(2026, 12, 27), format_override="pure_zuri"), "pure_zuri")
+
+    def test_cli_accepts_host_zuri_clip_and_creator_ab_flags(self):
+        args = se.parse_args([
+            "--lang", "es", "--dry-run",
+            "--format", "host_zuri_clip",
+            "--creator-hook-clip", "/tmp/intro.mp4",
+            "--creator-outro-clip", "/tmp/outro.mp4",
+            "--creator-reaction-clip", "/tmp/react.mp4",
+        ])
+        self.assertEqual(args.format, "host_zuri_clip")
+        self.assertEqual(args.creator_hook_clip, "/tmp/intro.mp4")
+        self.assertEqual(args.creator_outro_clip, "/tmp/outro.mp4")
+        self.assertEqual(args.creator_reaction_clip, "/tmp/react.mp4")
+
+    def test_host_ab_copy_strict_spanish_and_english_compliance(self):
+        for copy_map in (vc.HOST_ZURI_INTRO_COPY, vc.HOST_ZURI_OUTRO_COPY):
+            vc.validate_copy(copy_map["es"], "es")
+            vc.validate_copy(copy_map["en"], "en")
+            se.assert_no_english_leak(copy_map["es"])
+        self.assertIn("en el perfil", vc.HOST_ZURI_OUTRO_COPY["es"].lower())
+        self.assertNotIn("en bio", vc.HOST_ZURI_OUTRO_COPY["es"].lower())
+
+    def test_reaction_pip_layout_geometry_unobstructed_charts_and_captions(self):
+        # Top chart strictly below header and above divider
+        self.assertGreaterEqual(zlc.REACT_TOP_PANEL_Y, zlc.REACT_HEADER_H)
+        self.assertEqual(zlc.REACT_TOP_PANEL_Y + zlc.REACT_PANEL_H, zlc.REACT_DIVIDER_Y)
+        # Bottom chart strictly below divider and above stage
+        self.assertEqual(zlc.REACT_DIVIDER_Y + zlc.REACT_DIVIDER_H, zlc.REACT_BOTTOM_PANEL_Y)
+        self.assertEqual(zlc.REACT_BOTTOM_PANEL_Y + zlc.REACT_PANEL_H, zlc.REACT_STAGE_Y)
+        # Reaction PiP strictly below bottom chart (ZERO chart overlap) and above mobile bottom UI (<1660)
+        self.assertGreater(zlc.REACT_PIP_Y, zlc.REACT_BOTTOM_PANEL_Y + zlc.REACT_PANEL_H)
+        self.assertLess(zlc.REACT_PIP_Y + zlc.REACT_PIP_H, 1660)
+        # Captions strictly to the right of Reaction PiP (ZERO PiP overlap) and left of right-edge icons
+        self.assertGreater(zlc.REACT_CAPTION_MARGIN_L, zlc.REACT_PIP_X + zlc.REACT_PIP_W)
+        self.assertGreaterEqual(zlc.REACT_CAPTION_MARGIN_R, 120)
+
+    def test_sentence_boundary_snapping_avoids_mid_word_cutoff(self):
+        cues = [
+            (0.0, 32.0, "Primera parte del setup.", 0),
+            (32.0, 37.5, "Solo si la señal cierra al terminar la vela.", 0),
+            (37.5, 43.0, "Esperamos el reloj y entramos pequeño.", 0),
+            (43.0, 45.5, "Primero revisa el rango", 0),
+        ]
+        # Mock FFmpeg silencedetect returning clean speech pause at 43.07..44.81 (before "First..." at 44.81)
+        with (
+            mock.patch.object(zlc, "probe_streams", return_value={"has_video": True, "has_audio": True, "duration": 45.5}),
+            mock.patch.object(zlc, "_detect_silence_intervals", return_value=[(2.07, 3.81)]),
+        ):
+            # probe_rel_start = max(0, (45.0 - 4.0) - 0.5) = 40.5 -> silence starts at 40.5 + 2.07 = 42.57
+            snapped = zlc.snap_clip_end_to_clean_boundary(
+                Path("/tmp/fake.mp4"), 0.0, 45.0, cues=cues, min_dur_s=30.0, max_dur_s=46.0
+            )
+            self.assertGreaterEqual(snapped, 42.5)
+            self.assertLessEqual(snapped, 43.5)
+
+        # Fallback to sentence-ending cue when audio has no detected silence
+        with (
+            mock.patch.object(zlc, "probe_streams", return_value={"has_video": True, "has_audio": True, "duration": 45.5}),
+            mock.patch.object(zlc, "_detect_silence_intervals", return_value=[]),
+        ):
+            snapped_cue = zlc.snap_clip_end_to_clean_boundary(
+                Path("/tmp/fake.mp4"), 0.0, 44.5, cues=cues, min_dur_s=30.0, max_dur_s=46.0
+            )
+            self.assertEqual(snapped_cue, 43.0)
+
+    def test_repo_reaction_pip_asset_resolves(self):
+        pip = zlc.resolve_reaction_pip_clip("blazer_01_charcoal_white")
+        self.assertIsNotNone(pip)
+        self.assertTrue(pip.is_file())
 
     def test_live_stream_clips_manifest_valid_and_compliant(self):
         manifest = vc.load_zuri_manifest()
@@ -64,7 +137,6 @@ class ZuriLiveClippingTests(unittest.TestCase):
                 )
             self.assertEqual(len(set(seen_ids)), len(live_clips))
 
-            # Overlapping timestamp within 20s is flagged as used for ES, but still available for EN
             hist = zlc.load_clip_history(hist_path)
             first = live_clips[0]
             self.assertTrue(
@@ -81,43 +153,62 @@ class ZuriLiveClippingTests(unittest.TestCase):
         en_clip = zlc.select_unclipped_live_moment(manifest, "en", day, history=[])
         self.assertNotEqual(es_clip["id"], en_clip["id"])
 
-    def test_live_clip_frame_overlay_renders_exact_1080x1920(self):
+    def test_live_clip_frame_overlay_and_host_overlays_render_exact_1080x1920(self):
         with tempfile.TemporaryDirectory() as td:
             for layout in ("six_panel_split", "single_frame"):
                 for lang in ("es", "en"):
-                    out = Path(td) / f"frame_{layout}_{lang}.png"
-                    zlc.render_live_clip_frame_overlay(
-                        headline="RANGO ATM: NO ARRIESGUES DE MÁS" if lang == "es" else "ATM RANGE: DON'T OVER-RISK",
-                        lang=lang,
-                        out_png=out,
-                        layout=layout,
-                        top_label=zlc.PANEL_LABELS["nas_1m"][lang],
-                        bottom_label=zlc.PANEL_LABELS["spx_3m"][lang],
-                    )
-                    with Image.open(out) as im:
+                    for react in (False, True):
+                        out = Path(td) / f"frame_{layout}_{lang}_{react}.png"
+                        zlc.render_live_clip_frame_overlay(
+                            headline="RANGO ATM: NO ARRIESGUES DE MÁS" if lang == "es" else "ATM RANGE: DON'T OVER-RISK",
+                            lang=lang,
+                            out_png=out,
+                            layout=layout,
+                            top_label=zlc.PANEL_LABELS["nas_1m"][lang],
+                            bottom_label=zlc.PANEL_LABELS["spx_3m"][lang],
+                            reaction_pip=react,
+                        )
+                        with Image.open(out) as im:
+                            self.assertEqual(im.size, (1080, 1920))
+                            self.assertEqual(im.mode, "RGBA")
+                            if react:
+                                # Center of Reaction PiP cutout must be transparent so animated host shows through
+                                cx = zlc.REACT_PIP_X + zlc.REACT_PIP_W // 2
+                                cy = zlc.REACT_PIP_Y + zlc.REACT_PIP_H // 2
+                                self.assertEqual(im.getpixel((cx, cy))[3], 0)
+
+            for lang in ("es", "en"):
+                cta_png = zlc.render_host_cta_overlay_png(lang=lang, out_png=Path(td) / f"cta_{lang}.png")
+                badge_png = zlc.render_host_intro_badge_png(lang=lang, out_png=Path(td) / f"badge_{lang}.png")
+                for p in (cta_png, badge_png):
+                    with Image.open(p) as im:
                         self.assertEqual(im.size, (1080, 1920))
                         self.assertEqual(im.mode, "RGBA")
 
-    def test_pure_zuri_refuses_generic_broll_fallback_when_source_missing(self):
-        with tempfile.TemporaryDirectory() as td:
-            work = Path(td) / "work"
-            out_mp4 = Path(td) / "short.mp4"
-            with (
-                mock.patch.object(vc, "prepare_viral_manifest", return_value={
-                    "source_audio_video": "/nonexistent/zuri.mp4",
-                    "source_audio_video_id": "uoEznOQXQfI",
-                    "chart_sources": [],
-                    "live_stream_clips": vc.load_zuri_manifest()["live_stream_clips"],
-                    "clips": vc.load_zuri_manifest()["clips"],
-                }),
-                mock.patch.object(vc, "_render_closing_clip", return_value=Path(td) / "closing.mp4"),
-                mock.patch.object(zlc, "download_youtube_segment", return_value=None),
-            ):
-                with self.assertRaises(RuntimeError) as ctx:
-                    vc.render_viral_short(
-                        "es", work, out_mp4, format_override="auto", slot="morning_open", record_history=False
-                    )
-                self.assertIn("refusing to substitute generic B-roll", str(ctx.exception))
+    def test_host_zuri_clip_and_pure_zuri_refuse_generic_broll_fallback_when_source_missing(self):
+        for fmt_override in ("auto", "host_zuri_clip", "pure_zuri"):
+            with tempfile.TemporaryDirectory() as td:
+                work = Path(td) / "work"
+                out_mp4 = Path(td) / "short.mp4"
+                fake_seg = Path(td) / "fake_host.mp4"
+                fake_seg.write_bytes(b"0" * 20000)
+                with (
+                    mock.patch.object(vc, "prepare_viral_manifest", return_value={
+                        "source_audio_video": "/nonexistent/zuri.mp4",
+                        "source_audio_video_id": "uoEznOQXQfI",
+                        "chart_sources": [],
+                        "live_stream_clips": vc.load_zuri_manifest()["live_stream_clips"],
+                        "clips": vc.load_zuri_manifest()["clips"],
+                    }),
+                    mock.patch.object(vc, "_render_closing_clip", return_value=Path(td) / "closing.mp4"),
+                    mock.patch.object(vc, "_render_host_ab_segment", return_value=(fake_seg, 5.0, "real_ai_lipsync_clip")),
+                    mock.patch.object(zlc, "download_youtube_segment", return_value=None),
+                ):
+                    with self.assertRaises(RuntimeError) as ctx:
+                        vc.render_viral_short(
+                            "es", work, out_mp4, format_override=fmt_override, slot="morning_open", record_history=False
+                        )
+                    self.assertIn("refusing to substitute generic B-roll", str(ctx.exception))
 
 
 if __name__ == "__main__":
