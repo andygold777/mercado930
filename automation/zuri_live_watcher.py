@@ -73,8 +73,11 @@ DEFAULT_MAX_DAILY_CLIPS = 3
 DEFAULT_COOLDOWN_MIN = 15
 DEFAULT_LIVE_MIN_ELAPSED_MIN = 10
 DEFAULT_MIN_STREAM_DURATION_S = 300  # 5 minutes: ignore <5m reconnect glitches
+DEFAULT_POST_LIVE_CLIP2_MIN_DURATION_S = 900   # 15 minutes: minimum stream length for 2nd post-live clip
+DEFAULT_POST_LIVE_CLIP3_MIN_DURATION_S = 1800  # 30 minutes: minimum stream length for 3rd+ post-live clip
 DEFAULT_MIN_WINDOW_GAP_S = 90.0
 DEFAULT_SPECIAL_MOMENT_MIN_SCORE = 10.0
+VALID_CLIP_TRIGGERS = ("standard", "early_finish", "live_moment", "post_live_moment")
 
 HTTP_TIMEOUT = 15
 UA = (
@@ -714,6 +717,8 @@ def decide_watch_action(
     cooldown_minutes: int = DEFAULT_COOLDOWN_MIN,
     live_min_elapsed_min: int = DEFAULT_LIVE_MIN_ELAPSED_MIN,
     min_stream_duration_s: int = DEFAULT_MIN_STREAM_DURATION_S,
+    post_live_clip2_min_duration_s: int = DEFAULT_POST_LIVE_CLIP2_MIN_DURATION_S,
+    post_live_clip3_min_duration_s: int = DEFAULT_POST_LIVE_CLIP3_MIN_DURATION_S,
     active_gha_run: bool = False,
     enable_live_moment: bool = True,
     special_moments: dict[str, list[dict[str, Any]]] | None = None,
@@ -918,7 +923,7 @@ def decide_watch_action(
                 if best is not None:
                     return {
                         "action": "dispatch",
-                        "trigger_kind": "multi_moment",
+                        "trigger_kind": "post_live_moment",
                         "video_id": vid,
                         "title": title,
                         "window": {"start_sec": best["start_sec"], "end_sec": best["end_sec"]},
@@ -928,13 +933,54 @@ def decide_watch_action(
                             f"[{best['start_sec']}-{best['end_sec']}s] score={best['score']}"
                         ),
                     }
+                return {
+                    "action": "skip",
+                    "trigger_kind": "none",
+                    "video_id": vid,
+                    "title": title,
+                    "reason": f"no additional special moments left for {vid} ({len(dispatches)}/{max_daily_clips})",
+                }
+
+            # Lightweight VPS mode: allow additional post-live clips on subsequent ticks
+            # (cooldown, active GHA run, and max_daily_clips are already enforced above)
+            # when the finished stream is long enough to contain multiple distinct moments.
+            post_live_count = sum(
+                1
+                for d in dispatches
+                if str(d.get("video_id") or "") == vid
+                and str(d.get("trigger_kind") or "")
+                in ("early_finish", "post_live_moment", "multi_moment")
+            )
+            next_clip_num = post_live_count + 1
+            required_dur_s = (
+                post_live_clip2_min_duration_s
+                if next_clip_num == 2
+                else post_live_clip3_min_duration_s
+            )
+            if not force and (dur is None or int(dur) < required_dur_s):
+                dur_label = f"{dur}s" if dur is not None else "unknown"
+                return {
+                    "action": "skip",
+                    "trigger_kind": "none",
+                    "video_id": vid,
+                    "title": title,
+                    "reason": (
+                        f"stream {vid} too short for post_live_moment clip #{next_clip_num} "
+                        f"(dur={dur_label} < {required_dur_s}s)"
+                    ),
+                }
 
             return {
-                "action": "skip",
-                "trigger_kind": "none",
+                "action": "dispatch",
+                "trigger_kind": "post_live_moment",
                 "video_id": vid,
                 "title": title,
-                "reason": f"early_finish already dispatched for {vid} today ({len(dispatches)}/{max_daily_clips})",
+                "window": None,
+                "moment_score": None,
+                "reason": (
+                    f"post-live multi-moment clip #{next_clip_num} for {vid} "
+                    f"(dur={dur}s >= {required_dur_s}s, {len(dispatches) + 1}/{max_daily_clips})"
+                ),
             }
 
     return {
@@ -979,7 +1025,12 @@ def has_active_gha_run(token: str, *, getter: Callable[..., str] | None = None) 
 def build_dispatch_payload(decision: dict[str, Any]) -> dict[str, Any]:
     vid = str(decision.get("video_id") or "")
     trigger_kind = str(decision.get("trigger_kind") or "early_finish")
-    clip_trigger = "live_moment" if trigger_kind == "live_moment" else "early_finish"
+    if trigger_kind == "live_moment":
+        clip_trigger = "live_moment"
+    elif trigger_kind in ("post_live_moment", "multi_moment"):
+        clip_trigger = "post_live_moment"
+    else:
+        clip_trigger = "early_finish"
     window = decision.get("window") or None
     clip_window = ""
     if isinstance(window, dict) and "start_sec" in window and "end_sec" in window:
@@ -1153,6 +1204,12 @@ def run(
     )
     live_min_elapsed = env_int("LIVE_MIN_ELAPSED_MIN", DEFAULT_LIVE_MIN_ELAPSED_MIN, minimum=0)
     min_dur_s = env_int("MIN_STREAM_DURATION_S", DEFAULT_MIN_STREAM_DURATION_S, minimum=0)
+    post_live_clip2_min_dur_s = env_int(
+        "POST_LIVE_CLIP2_MIN_DURATION_S", DEFAULT_POST_LIVE_CLIP2_MIN_DURATION_S, minimum=0
+    )
+    post_live_clip3_min_dur_s = env_int(
+        "POST_LIVE_CLIP3_MIN_DURATION_S", DEFAULT_POST_LIVE_CLIP3_MIN_DURATION_S, minimum=0
+    )
     enable_live_moment = (not args.no_live_moment) and env_bool("ENABLE_LIVE_MOMENT_SCAN", True)
 
     state_file = daily_state_path(date_ny, state_dir=args.state_dir or None)
@@ -1198,6 +1255,8 @@ def run(
             cooldown_minutes=cooldown_min,
             live_min_elapsed_min=live_min_elapsed,
             min_stream_duration_s=min_dur_s,
+            post_live_clip2_min_duration_s=post_live_clip2_min_dur_s,
+            post_live_clip3_min_duration_s=post_live_clip3_min_dur_s,
             active_gha_run=active_gha,
             enable_live_moment=enable_live_moment,
             force=args.force,

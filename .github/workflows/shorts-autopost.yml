@@ -45,9 +45,9 @@ on:
         options: [morning_open, midday_recap, evening_zuri]
         default: midday_recap
       clip_trigger:
-        description: "Trigger mode: standard, early_finish (was_live), or live_moment (is_live DVR)"
+        description: "Trigger mode: standard, early_finish (was_live), live_moment (is_live DVR), or post_live_moment (extra clip from finished VOD)"
         type: choice
-        options: [standard, early_finish, live_moment]
+        options: [standard, early_finish, live_moment, post_live_moment]
         default: standard
       clip_window:
         description: "Optional clip window start_sec-end_sec (e.g. 420.0-465.0)"
