@@ -32,6 +32,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import documentary_craft as dc
 MANIFEST_PATH = HERE / "zuri_clip_pool.json"
 
 W, H, FPS = 1080, 1920, 30
@@ -398,6 +402,30 @@ BREAKDOWN_SCRIPTS: dict[str, list[dict[str, Any]]] = {
                 (13.0, 14.8, "MÁS QUE LA PRISA.", 3),
             ],
         },
+        {
+            "id": "es_paradoja_primera_vela",
+            "headline": "LA PARADOJA 9:30",
+            "topic": "first_candle_trap",
+            "narrative_arc": "contradiction_question_90w",
+            "spoken": (
+                "La vela más grande de las nueve y media parece la más obvia, pero es la que más stops limpia. "
+                "¿Por qué tantos traders entran justo cuando el movimiento ya corrió? "
+                "Porque confunden velocidad con confirmación en SPX. "
+                "Quien espera el retroceso a zona ATM con riesgo máximo del uno por ciento opera con estructura, no con impulso. "
+                "¿Y tú persigues la campana o esperas tu zona?"
+            ),
+            "cues": [
+                (0.0, 2.0, "LA VELA MÁS GRANDE", 2),
+                (2.0, 4.0, "LIMPIA MÁS STOPS.", 2),
+                (4.0, 6.2, "¿POR QUÉ ENTRAN", 2),
+                (6.2, 8.2, "CUANDO YA CORRIÓ?", 2),
+                (8.2, 10.2, "VELOCIDAD NO ES", 0),
+                (10.2, 12.2, "CONFIRMACIÓN EN SPX.", 0),
+                (12.2, 14.6, "ESPERA ZONA ATM", 1),
+                (14.6, 17.0, "CON RIESGO DEL 1%.", 3),
+                (17.0, 19.2, "¿PERSIGUES O ESPERAS?", 0),
+            ],
+        },
     ],
     "en": [
         {
@@ -518,6 +546,30 @@ BREAKDOWN_SCRIPTS: dict[str, list[dict[str, Any]]] = {
                 (9.1, 11.0, "ON THE PULLBACK.", 2),
                 (11.0, 12.8, "PATIENCE BEATS", 0),
                 (12.8, 14.5, "SPEED EVERY TIME.", 0),
+            ],
+        },
+        {
+            "id": "en_first_candle_paradox",
+            "headline": "THE 9:30 PARADOX",
+            "topic": "first_candle_trap",
+            "narrative_arc": "contradiction_question_90w",
+            "spoken": (
+                "The biggest candle at nine thirty looks like the safest breakout, yet it sweeps the most stops. "
+                "Why do so many traders click right after the move already happened? "
+                "Because they mistake speed for structure on SPX. "
+                "Waiting for the ATM pullback with a strict one percent risk cap lets you trade a plan instead of noise. "
+                "Do you chase the bell or wait for your zone?"
+            ),
+            "cues": [
+                (0.0, 2.0, "THE BIGGEST CANDLE", 1),
+                (2.0, 4.0, "SWEEPS THE MOST STOPS.", 3),
+                (4.0, 6.2, "WHY CLICK AFTER", 1),
+                (6.2, 8.2, "IT ALREADY MOVED?", 2),
+                (8.2, 10.2, "SPEED IS NOT", 0),
+                (10.2, 12.2, "STRUCTURE ON SPX.", 0),
+                (12.2, 14.6, "WAIT FOR ATM ZONE", 2),
+                (14.6, 17.0, "AT 1% MAX RISK.", 1),
+                (17.0, 19.2, "CHASE OR WAIT?", 0),
             ],
         },
     ],
@@ -1571,17 +1623,43 @@ def _render_closing_clip(
     return out_mp4
 
 
-def _synthesize_tts(text: str, lang: str, out_mp3: Path, rate: str = "+8%") -> Path:
+def _synthesize_tts_with_timings(
+    text: str,
+    lang: str,
+    out_mp3: Path,
+    rate: str = "+8%",
+) -> tuple[Path, list[dict[str, Any]]]:
+    """Synthesize Edge-TTS MP3 and capture WordBoundary timestamps for voice-first sync."""
     import edge_tts
 
     voice = TTS_VOICE["es" if lang == "es" else "en"]
+    word_timings: list[dict[str, Any]] = []
 
     async def _go():
         comm = edge_tts.Communicate(text, voice=voice, rate=rate)
-        await comm.save(str(out_mp3))
+        audio_chunks: list[bytes] = []
+        async for chunk in comm.stream():
+            ctype = chunk.get("type")
+            if ctype == "audio":
+                audio_chunks.append(chunk["data"])
+            elif ctype == "WordBoundary":
+                start_s = float(chunk.get("offset", 0)) / 10_000_000.0
+                dur_s = float(chunk.get("duration", 0)) / 10_000_000.0
+                word_timings.append({
+                    "text": str(chunk.get("text", "")),
+                    "start": start_s,
+                    "end": start_s + max(0.05, dur_s),
+                })
+        out_mp3.parent.mkdir(parents=True, exist_ok=True)
+        out_mp3.write_bytes(b"".join(audio_chunks))
 
     asyncio.run(_go())
-    return out_mp3
+    return out_mp3, word_timings
+
+
+def _synthesize_tts(text: str, lang: str, out_mp3: Path, rate: str = "+8%") -> Path:
+    mp3_path, _ = _synthesize_tts_with_timings(text, lang, out_mp3, rate=rate)
+    return mp3_path
 
 
 def _escape_ass_path(p: Path) -> str:
@@ -1704,7 +1782,7 @@ def render_viral_short(
         z_dur = min(20.0, float(zuri_clip["end_s"]) - z_start)
 
         # 1) Hook clip with subtle dynamic zoom + captions
-        hook_ass = build_viral_ass(hook["cues"], work / "hook.ass", margin_v=260)
+        hook_ass = build_viral_ass(hook["cues"], work / "hook.ass", margin_v=dc.safe_ass_margin_v(500))
         hook_frames = max(2, int(round(hook_dur * FPS)))
         hook_out = work / "part_hook.mp4"
         _run([
@@ -1875,14 +1953,14 @@ def render_viral_short(
     validate_copy(headline, lang)
     validate_copy(script["spoken"], lang)
 
-    tts_mp3 = _synthesize_tts(script["spoken"], lang, work / "breakdown_tts.mp3", rate="+8%")
+    tts_mp3, word_timings = _synthesize_tts_with_timings(
+        script["spoken"], lang, work / "breakdown_tts.mp3", rate="+8%"
+    )
     tts_dur = ffprobe_duration(tts_mp3)
-    body_dur = max(16.0, min(19.5, tts_dur + 0.6))
+    body_dur = max(16.0, min(21.5, tts_dur + 0.6))
 
-    # Scale cue timings proportionally to actual TTS duration
-    orig_end = max(e for _, e, _, _ in script["cues"])
-    scale_t = tts_dur / max(1.0, orig_end)
-    scaled_cues = [(s * scale_t, e * scale_t, txt, hl) for s, e, txt, hl in script["cues"]]
+    # Voice-first alignment: anchor cues to real Edge-TTS WordBoundary timings (with proportional fallback)
+    scaled_cues = dc.align_cues_to_word_timings(script["cues"], word_timings, tts_dur)
 
     chart_bg = _render_chart_montage(
         body_dur, work, work / "breakdown_bg.mp4",
