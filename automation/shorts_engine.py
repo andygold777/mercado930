@@ -5570,6 +5570,11 @@ def parse_args(argv=None):
         default="",
         help="Optional pre-selected clip window start_sec-end_sec (e.g. 420.0-465.0)",
     )
+    p.add_argument(
+        "--creator-hook-clip",
+        default="",
+        help="Optional path to a pre-generated real AI lip-synced creator opening hook MP4",
+    )
     return p.parse_args(argv)
 
 
@@ -5754,6 +5759,7 @@ def main(argv=None) -> int:
                 shirt_weights=weights.get("shirt_weights") or None,
                 story_angle=story_angle or None,
                 performance_history=perf_history or None,
+                creator_hook_clip=(getattr(args, "creator_hook_clip", "") or None),
             )
             meta.update(v10_result)
             mode_used = "recap"

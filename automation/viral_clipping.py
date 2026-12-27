@@ -36,6 +36,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import documentary_craft as dc
+import lipsync_hook as lh
 MANIFEST_PATH = HERE / "zuri_clip_pool.json"
 
 W, H, FPS = 1080, 1920, 30
@@ -1530,6 +1531,7 @@ def _render_chart_montage(
     mix_broll: bool = False,
     broll_cues: list[tuple[float, float, str, str]] | None = None,
     intro_blazer_clip: Path | None = None,
+    intro_blazer_portrait: Path | None = None,
     intro_blazer_dur: float = 0.0,
 ) -> Path:
     """Build a crisp 1080x1920@30fps OpusClip-paced montage with optional VG blazer creator intro + on-theme charts/B-roll."""
@@ -1548,18 +1550,26 @@ def _render_chart_montage(
         ib_frames = max(2, int(round(ib_dur * FPS)))
         ib_out = work / "chart_seg_intro_blazer.mp4"
         _run([
-            "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(intro_blazer_clip),
+            "ffmpeg", "-y", "-i", str(intro_blazer_clip),
             "-t", f"{ib_dur:.3f}", "-an",
             "-vf", (
                 f"scale=1134:2016:force_original_aspect_ratio=increase:flags=lanczos,"
                 f"crop=1134:2016,"
-                f"zoompan=z='1.0+0.04*(on/{ib_frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
+                f"zoompan=z='1.0+0.03*(on/{ib_frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
                 f"format=yuv420p"
             ),
             "-r", str(FPS),
             "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
             str(ib_out),
         ])
+        seg_files.append(ib_out)
+        rem_start = ib_dur
+    elif intro_blazer_portrait is not None and _usable_media(intro_blazer_portrait) and intro_blazer_dur >= 0.6:
+        ib_dur = min(float(intro_blazer_dur), max(0.8, duration - 1.0))
+        ib_out = work / "chart_seg_intro_blazer_kb.mp4"
+        lh.render_closed_mouth_ken_burns_hook(
+            intro_blazer_portrait, ib_dur, ib_out, width=W, height=H, fps=FPS
+        )
         seg_files.append(ib_out)
         rem_start = ib_dur
 
@@ -1773,7 +1783,11 @@ def _synthesize_tts_with_timings(
     word_timings: list[dict[str, Any]] = []
 
     async def _go():
-        comm = edge_tts.Communicate(text, voice=voice, rate=rate)
+        import inspect
+        comm_kwargs: dict[str, Any] = {"voice": voice, "rate": rate}
+        if "boundary" in inspect.signature(edge_tts.Communicate.__init__).parameters:
+            comm_kwargs["boundary"] = "WordBoundary"
+        comm = edge_tts.Communicate(text, **comm_kwargs)
         audio_chunks: list[bytes] = []
         async for chunk in comm.stream():
             ctype = chunk.get("type")
@@ -1893,6 +1907,7 @@ def render_viral_short(
     shirt_weights: dict[str, Any] | None = None,
     story_angle: str | None = None,
     performance_history: dict[str, Any] | None = None,
+    creator_hook_clip: str | Path | None = None,
 ) -> dict[str, Any]:
     """Render one viral Short in Format A (reaction), Format B (pure_zuri), or Format C (candle_breakdown)."""
     lang = "es" if lang == "es" else "en"
@@ -1971,8 +1986,13 @@ def render_viral_short(
     if fmt == "reaction":
         # Format A: Andres natural casual lip-sync hook + Coach Zuri real voice & live charts + minimal closing
         hook = select_andres_hook(lang, when, shirt_override=shirt_override)
-        hook_src = resolve_andres_hook_path(hook["filename"])
-        hook_dur = min(4.10, ffprobe_duration(hook_src))
+        valid_custom_hook = lh.validate_creator_hook_clip(creator_hook_clip)
+        if valid_custom_hook is not None:
+            hook_src = valid_custom_hook
+            hook_dur = lh.detect_speech_end_seconds(hook_src, ffprobe_duration(hook_src))
+        else:
+            hook_src = resolve_andres_hook_path(hook["filename"])
+            hook_dur = min(4.50, ffprobe_duration(hook_src))
 
         zuri_clip = select_zuri_clip_for_date(lang, when, manifest=manifest, clip_id=clip_id)
         z_start = float(zuri_clip["start_s"])
@@ -2075,13 +2095,19 @@ def render_viral_short(
             "-ar", "48000", "-ac", "2", str(zuri_audio),
         ])
         hook = select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)
-        blazer_clip = resolve_andres_hook_path(hook["filename"])
+        blazer_id = blazer_for_shirt(hook["shirt"])
+        blazer_portrait = lh.resolve_blazer_portrait_path(blazer_id)
+        valid_custom_hook = lh.validate_creator_hook_clip(creator_hook_clip)
+        cues_for_dur = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
+        zuri_hook_dur = lh.compute_zuri_hook_duration(cues_for_dur, z_dur)
         broll_cues = zuri_clip.get("broll_cues") or []
         chart_bg = _render_chart_montage(
             z_dur, work, work / "zuri_chart_bg.mp4",
             manifest=manifest, primary_crop_key=zuri_clip.get("chart_crop", "spx_mid"),
             cut_len=2.2, mix_broll=False, broll_cues=broll_cues,
-            intro_blazer_clip=blazer_clip, intro_blazer_dur=2.2,
+            intro_blazer_clip=valid_custom_hook,
+            intro_blazer_portrait=(None if valid_custom_hook is not None else blazer_portrait),
+            intro_blazer_dur=zuri_hook_dur,
         )
         headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
         validate_copy(headline, lang)
@@ -2137,48 +2163,139 @@ def render_viral_short(
     validate_copy(headline, lang)
     validate_copy(script["spoken"], lang)
 
-    tts_mp3, word_timings = _synthesize_tts_with_timings(
-        script["spoken"], lang, work / "breakdown_tts.mp3", rate="+8%"
-    )
-    tts_dur = ffprobe_duration(tts_mp3)
-    body_dur = max(16.0, min(21.5, tts_dur + 0.6))
-
-    # Verbatim voice-first captions: preserve 100% of spoken words synced to Edge-TTS WordBoundary timings
-    scaled_cues = dc.build_verbatim_cues_from_word_timings(
-        script["spoken"], word_timings, tts_dur, lang=lang
-    )
-
     hook = select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)
-    blazer_clip = resolve_andres_hook_path(hook["filename"])
-
-    chart_bg = _render_chart_montage(
-        body_dur, work, work / "breakdown_bg.mp4",
-        manifest=manifest, primary_crop_key="nas_low",
-        cut_len=2.1, mix_broll=True,
-        intro_blazer_clip=blazer_clip, intro_blazer_dur=2.4,
-    )
+    blazer_id = blazer_for_shirt(hook["shirt"])
+    blazer_portrait = lh.resolve_blazer_portrait_path(blazer_id)
+    valid_custom_hook = lh.validate_creator_hook_clip(creator_hook_clip)
     head_png = render_top_headline_png(headline, work / "breakdown_head.png", accent_rgb=(52, 211, 153))
-    bd_ass = build_viral_ass(scaled_cues, work / "breakdown.ass", accent_bgr="&H0047E0FF&", margin_v=510)
 
-    body_out = work / "part_breakdown.mp4"
-    _run([
-        "ffmpeg", "-y",
-        "-i", str(chart_bg), "-i", str(head_png),
-        "-i", str(tts_mp3), "-i", str(riser_wav),
-        "-t", f"{body_dur:.3f}",
-        "-filter_complex",
-        f"[0:v][1:v]overlay=0:0:enable='between(t,0,2.2)',ass='{_escape_ass_path(bd_ass)}',format=yuv420p[v];"
-        f"[2:a]apad=whole_dur={body_dur:.3f},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[vo];"
-        f"[3:a]volume=0.32,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
-        f"[vo][sfx]amix=inputs=2:duration=first:dropout_transition=0[a]",
-        "-map", "[v]", "-map", "[a]",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(body_out),
-    ])
+    first_sentence, rest_spoken = lh.split_first_sentence(script["spoken"])
+    hook_mode = "ken_burns_portrait"
+    hook_dur = 4.5
 
-    raw_out = work / "raw_final.mp4"
-    _concat_clips_seamless([body_out, closing_mp4], raw_out, xfade_dur=0.18)
-    _finalize_video_audio(raw_out, out_mp4)
+    if valid_custom_hook is not None and lh.clip_has_audio(valid_custom_hook) and rest_spoken:
+        # Path A: Pre-generated real lip-synced hook clip with its own synchronized voice audio
+        hook_mode = "lipsync_native_audio"
+        hook_dur = lh.detect_speech_end_seconds(valid_custom_hook, ffprobe_duration(valid_custom_hook))
+        hook_speech_dur = max(2.5, hook_dur - 0.15)
+        hook_cues = dc.build_verbatim_cues_from_word_timings(
+            first_sentence, [], hook_speech_dur, lang=lang
+        )
+        hook_ass = build_viral_ass(hook_cues, work / "breakdown_hook.ass", accent_bgr="&H0047E0FF&", margin_v=510)
+        hook_part = work / "part_breakdown_hook.mp4"
+        _run([
+            "ffmpeg", "-y",
+            "-i", str(valid_custom_hook), "-i", str(head_png),
+            "-t", f"{hook_dur:.3f}",
+            "-filter_complex",
+            f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},fps={FPS}[bg];"
+            f"[bg][1:v]overlay=0:0:enable='between(t,0,2.5)',ass='{_escape_ass_path(hook_ass)}',format=yuv420p[v];"
+            f"[0:a]atrim=0:{hook_dur:.3f},asetpts=PTS-STARTPTS,"
+            f"highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=11,"
+            f"afade=t=out:st={max(0.0, hook_dur - 0.10):.3f}:d=0.10,"
+            f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]",
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(hook_part),
+        ])
+
+        rest_mp3, rest_timings = _synthesize_tts_with_timings(
+            rest_spoken, lang, work / "breakdown_rest_tts.mp3", rate="+8%"
+        )
+        rest_tts_dur = ffprobe_duration(rest_mp3)
+        rest_dur = max(8.0, min(17.0, rest_tts_dur + 0.55))
+        rest_cues = dc.build_verbatim_cues_from_word_timings(
+            rest_spoken, rest_timings, rest_tts_dur, lang=lang
+        )
+        rest_ass = build_viral_ass(rest_cues, work / "breakdown_rest.ass", accent_bgr="&H0047E0FF&", margin_v=510)
+        rest_bg = _render_chart_montage(
+            rest_dur, work, work / "breakdown_rest_bg.mp4",
+            manifest=manifest, primary_crop_key="nas_low",
+            cut_len=2.1, mix_broll=True,
+        )
+        rest_out = work / "part_breakdown_rest.mp4"
+        _run([
+            "ffmpeg", "-y",
+            "-i", str(rest_bg), "-i", str(rest_mp3), "-i", str(whoosh_wav),
+            "-t", f"{rest_dur:.3f}",
+            "-filter_complex",
+            f"[0:v]ass='{_escape_ass_path(rest_ass)}',format=yuv420p[v];"
+            f"[1:a]apad=whole_dur={rest_dur:.3f},loudnorm=I=-14:TP=-1.5:LRA=11,"
+            f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[vo];"
+            f"[2:a]volume=0.28,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
+            f"[vo][sfx]amix=inputs=2:duration=first:dropout_transition=0[a]",
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(rest_out),
+        ])
+
+        raw_out = work / "raw_final.mp4"
+        _concat_clips_seamless([hook_part, rest_out, closing_mp4], raw_out, xfade_dur=0.18)
+        _finalize_video_audio(raw_out, out_mp4)
+    else:
+        # Path B: Full Edge-TTS narration with dynamic WordBoundary first-sentence hook duration
+        tts_mp3, word_timings = _synthesize_tts_with_timings(
+            script["spoken"], lang, work / "breakdown_tts.mp3", rate="+8%"
+        )
+        tts_dur = ffprobe_duration(tts_mp3)
+        body_dur = max(16.0, min(21.5, tts_dur + 0.6))
+        hook_dur = lh.compute_first_sentence_hook_duration(
+            script["spoken"], word_timings, tts_dur
+        )
+
+        # Verbatim voice-first captions: preserve 100% of spoken words synced to Edge-TTS WordBoundary timings
+        scaled_cues = dc.build_verbatim_cues_from_word_timings(
+            script["spoken"], word_timings, tts_dur, lang=lang
+        )
+
+        lipsync_clip: Path | None = valid_custom_hook
+        if lipsync_clip is not None:
+            hook_mode = "lipsync_clip"
+        elif lh.has_lipsync_api_credentials() and blazer_portrait is not None:
+            hook_slice_mp3 = work / "hook_sentence.mp3"
+            _run([
+                "ffmpeg", "-y", "-i", str(tts_mp3), "-t", f"{hook_dur:.3f}",
+                "-c:a", "libmp3lame", "-b:a", "192k", "-ar", "48000", "-ac", "1",
+                str(hook_slice_mp3),
+            ])
+            lipsync_clip = lh.generate_lipsync_hook_via_api(
+                blazer_portrait, hook_slice_mp3, work / "api_lipsync_hook.mp4"
+            )
+            if lipsync_clip is not None:
+                hook_mode = "lipsync_api"
+
+        # CRITICAL FALLBACK RULE: NEVER play an out-of-sync pre-rendered moving-mouth MP4!
+        # Without a real lip-synced clip, fall back to a closed-mouth subtle Ken Burns push-in
+        # on the matching clean VG blazer portrait JPG for the full first-sentence duration.
+        chart_bg = _render_chart_montage(
+            body_dur, work, work / "breakdown_bg.mp4",
+            manifest=manifest, primary_crop_key="nas_low",
+            cut_len=2.1, mix_broll=True,
+            intro_blazer_clip=lipsync_clip,
+            intro_blazer_portrait=(None if lipsync_clip is not None else blazer_portrait),
+            intro_blazer_dur=hook_dur,
+        )
+        bd_ass = build_viral_ass(scaled_cues, work / "breakdown.ass", accent_bgr="&H0047E0FF&", margin_v=510)
+
+        body_out = work / "part_breakdown.mp4"
+        _run([
+            "ffmpeg", "-y",
+            "-i", str(chart_bg), "-i", str(head_png),
+            "-i", str(tts_mp3), "-i", str(riser_wav),
+            "-t", f"{body_dur:.3f}",
+            "-filter_complex",
+            f"[0:v][1:v]overlay=0:0:enable='between(t,0,2.5)',ass='{_escape_ass_path(bd_ass)}',format=yuv420p[v];"
+            f"[2:a]apad=whole_dur={body_dur:.3f},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[vo];"
+            f"[3:a]volume=0.32,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
+            f"[vo][sfx]amix=inputs=2:duration=first:dropout_transition=0[a]",
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(body_out),
+        ])
+
+        raw_out = work / "raw_final.mp4"
+        _concat_clips_seamless([body_out, closing_mp4], raw_out, xfade_dur=0.18)
+        _finalize_video_audio(raw_out, out_mp4)
 
     return {
         "engine_version": "viral_v1",
@@ -2188,7 +2305,9 @@ def render_viral_short(
         "zuri_clip_id": (package or {}).get("clip_id") or None,
         "andres_hook_id": hook["id"],
         "andres_shirt": hook["shirt"],
-        "andres_blazer": blazer_for_shirt(hook["shirt"]),
+        "andres_blazer": blazer_id,
+        "hook_mode": hook_mode,
+        "hook_dur_s": round(hook_dur, 2),
         "slot": (package or {}).get("slot") or "",
         "utm_clip_id": (package or {}).get("clip_id") or script["id"],
         "utm_shirt_key": (package or {}).get("shirt") or shirt_override or "",
@@ -2197,8 +2316,8 @@ def render_viral_short(
         "topic": script["topic"],
         "duration_s": round(ffprobe_duration(out_mp4), 2),
         "closing_cta_headline": CLOSING_CTA_HEADLINE[lang],
-            "closing_cta_pill": CLOSING_CTA_PILL[lang],
-            "closing_disclaimer": CLOSING_DISCLAIMER[lang],
-            "story_angle": resolved_story_angle,
-            "story_hook": resolved_story_hook,
+        "closing_cta_pill": CLOSING_CTA_PILL[lang],
+        "closing_disclaimer": CLOSING_DISCLAIMER[lang],
+        "story_angle": resolved_story_angle,
+        "story_hook": resolved_story_hook,
     }
