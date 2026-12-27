@@ -35,6 +35,7 @@ REPO_ROOT = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import chart_renderer as cr
 import documentary_craft as dc
 import lipsync_hook as lh
 MANIFEST_PATH = HERE / "zuri_clip_pool.json"
@@ -84,13 +85,15 @@ BANNED_OFFTOPIC_BROLL_IDS: frozenset[str] = frozenset({
     "hf_morning_desk_sunlight",
     "hf_ny_morning_blue_sky",
     "hf_nyse_atrium_gold",
+    "hf_ny_open_wallstreet",
+    "hf_nyse_manhattan_dawn",
 })
 
 # Map semantic OpusClip IDs whose raw stock files are bright/daylight to cohesive dark moody clips
 DARK_OPUS_BROLL_OVERRIDES: dict[str, str] = {
     "broll_focused_risk_plan": "hf_risk_discipline_desk.mp4",
     "broll_trading_journal": "hf_watch_930_discipline.mp4",
-    "broll_930_bell_surge": "hf_ny_open_wallstreet.mp4",
+    "broll_930_bell_surge": "hf_market_pulse_breakout.mp4",
 }
 
 BANNED_BROLL_KEYWORDS: tuple[str, ...] = (
@@ -117,11 +120,10 @@ OPUS_BROLL_KEYWORDS: dict[str, tuple[str, ...]] = {
 # Preferred cinema night-city skyline bokeh & dark trading terminal clips for closing CTA backdrop
 CTA_BACKDROP_PRIORITY: tuple[str, ...] = (
     "hf_rain_penthouse_skyline.mp4",
-    "hf_ny_open_wallstreet.mp4",
     "hf_dual_screen_orderflow.mp4",
     "hf_trader_charts_focus.mp4",
     "broll_ruthless_trading_desk.mp4",
-    "hf_nyse_manhattan_dawn.mp4",
+    "hf_market_pulse_breakout.mp4",
 )
 
 CLOSING_DISCLAIMER = {
@@ -1481,8 +1483,20 @@ def _broll_fill_vf(frames: int) -> str:
         f"scale=1160:2062:force_original_aspect_ratio=increase:flags=lanczos,"
         f"crop=1160:2062,"
         f"zoompan=z='1.0+0.06*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
-        f"eq=brightness=0.02:contrast=1.08:saturation=1.14,format=yuv420p"
+        f"eq=brightness=0.04:contrast=1.06:saturation=1.16,format=yuv420p"
     )
+
+
+def _should_use_native_chart(
+    crop: tuple[int, int, int, int] | None,
+    *,
+    force_native: bool = False,
+) -> bool:
+    """Use the native 1080x1920 animated chart renderer for candle_breakdown or narrow (<540px) desktop crops."""
+    if force_native or crop is None:
+        return True
+    cw = int(crop[0])
+    return cw < 540
 
 
 def match_opus_broll_for_text(text: str, default: str = "broll_focused_risk_plan") -> str:
@@ -1574,46 +1588,46 @@ def build_opus_timeline(
 
     if mix_broll and not clean_cues:
         # Natural varied editorial rhythm synced to script sentence beats (never a fixed 4s/2s metronome).
-        # Pattern alternates chart focus shots (2.8-5.0s) with crisp dark moody B-roll accents (2.1-2.6s)
-        # at varied intervals (2 charts -> 1 B-roll -> 1 chart -> 1 B-roll -> 2 charts -> 1 B-roll ...).
-        varied_chart_durs = (4.4, 3.2, 4.8, 3.6, 2.9, 4.5, 3.4, 4.2, 3.1)
-        varied_broll_durs = (2.2, 2.6, 2.1, 2.5, 2.3, 2.7, 2.2, 2.4)
-        broll_after_charts = (2, 1, 2, 1, 2, 1, 2)
+        # Strictly alternates animated chart beats (3.4-5.4s) with cohesive dark moody B-roll cutaways (2.1-2.8s)
+        # so consecutive chart clips never jump-cut awkwardly into each other.
+        varied_chart_durs = (4.6, 3.8, 5.2, 4.1, 4.9, 3.5, 4.4, 3.9)
+        varied_broll_durs = (2.3, 2.7, 2.1, 2.5, 2.4, 2.8, 2.2, 2.6)
         beats = sorted(b for b in (beat_boundaries or []) if 1.8 < b < duration - 1.5)
 
         segments: list[dict[str, Any]] = []
         cursor = 0.0
         chart_idx = 0
         broll_idx = 0
-        charts_since_broll = 0
-        interval_idx = 0
 
         while duration - cursor > 0.08:
             rem = duration - cursor
-            want_broll = (
-                charts_since_broll >= broll_after_charts[interval_idx % len(broll_after_charts)]
-                and rem >= 4.2
-            )
+            last_kind = segments[-1]["kind"] if segments else None
+            want_broll = last_kind == "chart" and rem >= 3.2
             if want_broll:
                 target = varied_broll_durs[broll_idx % len(varied_broll_durs)]
-                seg_d = min(rem, target)
+                # Leave at least 2.0s for a final chart beat, or let B-roll finish cleanly if rem is tiny
+                if rem - target < 2.0 and rem <= 4.4:
+                    seg_d = rem
+                else:
+                    seg_d = min(rem, target)
                 segments.append({"kind": "broll", "start": cursor, "end": cursor + seg_d, "broll_id": None, "sfx": "whoosh"})
                 cursor += seg_d
                 broll_idx += 1
-                charts_since_broll = 0
-                interval_idx += 1
+            elif last_kind == "chart":
+                # Extend previous chart beat instead of creating an abrupt chart->chart jump-cut near the tail
+                segments[-1]["end"] = duration
+                cursor = duration
             else:
                 target = varied_chart_durs[chart_idx % len(varied_chart_durs)]
                 # Snap to a nearby sentence boundary when within +-1.1s for editorial beat sync
-                snap = next((b for b in beats if (cursor + 2.2) <= b <= (cursor + target + 1.1)), None)
-                if snap is not None and (duration - snap) >= 1.6:
+                snap = next((b for b in beats if (cursor + 2.4) <= b <= (cursor + target + 1.1)), None)
+                if snap is not None and (duration - snap) >= 3.2:
                     seg_d = snap - cursor
                 else:
-                    seg_d = rem if rem <= target + 1.1 else target
+                    seg_d = rem if rem <= target + 1.4 else target
                 segments.append({"kind": "chart", "start": cursor, "end": cursor + seg_d, "broll_id": None, "sfx": None})
                 cursor += seg_d
                 chart_idx += 1
-                charts_since_broll += 1
         return segments
 
     segments = []
@@ -1657,6 +1671,8 @@ def _render_chart_montage(
     intro_blazer_clip: Path | None = None,
     intro_blazer_portrait: Path | None = None,
     intro_blazer_dur: float = 0.0,
+    lang: str = "es",
+    prefer_native_charts: bool = False,
 ) -> Path:
     """Build a crisp 1080x1920@30fps full-bleed 9:16 chart & dark moody B-roll montage.
 
@@ -1734,33 +1750,40 @@ def _render_chart_montage(
                 str(seg_out),
             ])
         else:
-            src = charts[chart_seg_count % len(charts)] if charts else brolls[seg_i % len(brolls)]
-            src_dur = max(1.0, ffprobe_duration(src))
-            ss = (chart_seg_count * 1.15) % max(0.3, src_dur - seg_dur - 0.1) if src_dur > seg_dur + 0.35 else 0.0
+            scene_idx = chart_seg_count
             ck = crop_keys[(start_idx + chart_seg_count) % len(crop_keys)]
-            crop = _select_chart_crop_for_source(src, ck, chart_seg_count) if charts else None
+            src = charts[chart_seg_count % len(charts)] if charts else None
+            crop = _select_chart_crop_for_source(src, ck, chart_seg_count) if src is not None else None
             chart_seg_count += 1
-            if crop is not None:
+            if _should_use_native_chart(crop, force_native=prefer_native_charts):
+                cr.render_native_chart_segment(
+                    scene_key=cr.scene_for_index(scene_idx),
+                    duration=seg_dur,
+                    out_mp4=seg_out,
+                    lang=lang,
+                    seed=scene_idx,
+                )
+            else:
+                assert src is not None and crop is not None
+                src_dur = max(1.0, ffprobe_duration(src))
+                ss = (scene_idx * 1.15) % max(0.3, src_dur - seg_dur - 0.1) if src_dur > seg_dur + 0.35 else 0.0
                 cw, ch, cx, cy = crop
-                # Alternate subtle smooth zoom-in and gentle zoom-in + pan for dynamic visual polish
                 zoom_expr = f"1.0+0.07*(on/{frames})" if chart_seg_count % 2 == 1 else f"1.06-0.05*(on/{frames})"
                 vf = (
                     f"crop={cw}:{ch}:{cx}:{cy},"
                     f"scale=1160:2062:flags=lanczos,"
                     f"unsharp=5:5:0.6:3:3:0.3,"
                     f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
-                    f"eq=contrast=1.14:saturation=1.18:brightness=0.02,"
-                    f"vignette=PI/5.0,format=yuv420p"
+                    f"eq=contrast=1.14:saturation=1.18:brightness=0.04,"
+                    f"format=yuv420p"
                 )
-            else:
-                vf = _broll_fill_vf(frames)
-            loop_args = ["-stream_loop", "-1"] if src_dur < seg_dur + 0.15 else []
-            _run([
-                "ffmpeg", "-y", *loop_args, "-ss", f"{ss:.2f}", "-i", str(src), "-t", f"{seg_dur:.3f}",
-                "-an", "-vf", vf, "-r", str(FPS),
-                "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
-                str(seg_out),
-            ])
+                loop_args = ["-stream_loop", "-1"] if src_dur < seg_dur + 0.15 else []
+                _run([
+                    "ffmpeg", "-y", *loop_args, "-ss", f"{ss:.2f}", "-i", str(src), "-t", f"{seg_dur:.3f}",
+                    "-an", "-vf", vf, "-r", str(FPS),
+                    "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
+                    str(seg_out),
+                ])
 
         seg_files.append(seg_out)
 
@@ -1844,9 +1867,10 @@ def _render_closing_clip(
     """Render the sleek ~2.6s closing CTA clip with smooth fade/pop entrance over blurred moving B-roll."""
     overlay_png = render_minimal_closing_png(lang, work / "closing_overlay.png")
     cta_backdrop = _select_cta_backdrop_clip()
+    # Never fade in from black; _concat_clips_seamless xfade dissolves directly into the full CTA card
     ov_chain = (
-        f"[1:v]format=rgba,fade=t=in:st=0:d=0.28:alpha=1[ov];"
-        f"[bg][ov]overlay=x=0:y='max(0,(1-t/0.28)*26)':shortest=1,format=yuv420p[v]"
+        f"[1:v]format=rgba[ov];"
+        f"[bg][ov]overlay=x=0:y=0:shortest=1,format=yuv420p[v]"
     )
     if sfx_pop is not None and sfx_pop.is_file():
         audio_inputs = ["-i", str(sfx_pop)]
@@ -1872,7 +1896,7 @@ def _render_closing_clip(
             "-filter_complex",
             f"[0:v]scale=1140:2026:force_original_aspect_ratio=increase:flags=lanczos,crop=1140:2026,"
             f"zoompan=z='1.0+0.04*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
-            f"boxblur=10:2[bg];"
+            f"boxblur=10:2,eq=brightness=0.04:contrast=1.06:saturation=1.16[bg];"
             f"{ov_chain}{audio_filter}",
             "-map", "[v]", "-map", audio_map,
             "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
@@ -2145,7 +2169,7 @@ def render_viral_short(
         chart_bg = _render_chart_montage(
             z_dur, work, work / "zuri_chart_bg.mp4",
             manifest=manifest, primary_crop_key=zuri_clip.get("chart_crop", "nas_top"),
-            cut_len=2.2, mix_broll=False, broll_cues=broll_cues,
+            cut_len=2.2, mix_broll=False, broll_cues=broll_cues, lang=lang,
         )
         cue_sfx_events = [
             (float(c[0]), sfx_map.get(str(c[3]) if len(c) > 3 else "whoosh", whoosh_wav), 0.26)
@@ -2229,6 +2253,7 @@ def render_viral_short(
             intro_blazer_clip=valid_custom_hook,
             intro_blazer_portrait=None,
             intro_blazer_dur=(zuri_hook_dur if valid_custom_hook is not None else 0.0),
+            lang=lang,
         )
         headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
         validate_copy(headline, lang)
@@ -2334,6 +2359,7 @@ def render_viral_short(
             rest_dur, work, work / "breakdown_rest_bg.mp4",
             manifest=manifest, primary_crop_key="nas_low",
             cut_len=2.1, mix_broll=True, beat_boundaries=rest_beats,
+            lang=lang, prefer_native_charts=True,
         )
         rest_out = work / "part_breakdown_rest.mp4"
         _run([
@@ -2397,6 +2423,7 @@ def render_viral_short(
             beat_boundaries=beats,
             intro_blazer_clip=lipsync_clip,
             intro_blazer_portrait=None,
+            lang=lang, prefer_native_charts=True,
             intro_blazer_dur=(hook_dur if lipsync_clip is not None else 0.0),
         )
         bd_ass = build_viral_ass(scaled_cues, work / "breakdown.ass", accent_bgr="&H0047E0FF&", margin_v=390)
@@ -2418,7 +2445,7 @@ def render_viral_short(
         ])
 
         raw_out = work / "raw_final.mp4"
-        _concat_clips_seamless([body_out, closing_mp4], raw_out, xfade_dur=0.18)
+        _concat_clips_seamless([body_out, closing_mp4], raw_out, xfade_dur=0.24)
         _finalize_video_audio(raw_out, out_mp4)
 
     return {

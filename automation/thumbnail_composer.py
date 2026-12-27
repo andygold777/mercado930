@@ -616,7 +616,7 @@ def render_thumbnail(
     text_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     tdraw = ImageDraw.Draw(text_layer)
 
-    cur_y = 110 if len(lines) == 1 else 86
+    cur_y = 74 if len(lines) == 1 else 52
     for idx, line in enumerate(lines):
         tokens = line.split(" ")
         line_w = measure_draw.textlength(line, font=font)
