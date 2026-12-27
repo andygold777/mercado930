@@ -295,7 +295,7 @@ def build_verbatim_cues_from_word_timings(
     tight 2-4 word OpusClip lines (respecting sentence punctuation boundaries),
     and anchored to real Edge-TTS WordBoundary timestamps when available.
     """
-    raw_words = [w for w in str(spoken_text or "").strip().split() if w]
+    raw_words = [w for w in normalize_caption_display(spoken_text).strip().split() if w]
     if not raw_words:
         return []
 
@@ -502,3 +502,199 @@ def validate_documentary_arc(text: str, lang: str = "es", *, max_words: int = 16
     if lang == "es" and re.search(r"\ben\s+bio\b", cleaned, re.IGNORECASE):
         issues.append("Spanish copy must use 'en el perfil', never 'en bio'")
     return issues
+
+
+# ---------------------------------------------------------------------------
+# 7. Ticker Normalization & True Word-by-Word Kinetic Chunk Builder (v7)
+# ---------------------------------------------------------------------------
+
+_TICKER_DISPLAY_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bna\s+100\b", re.IGNORECASE), "NAS100"),
+    (re.compile(r"\bnas\s+100\b", re.IGNORECASE), "NAS100"),
+    (re.compile(r"\bnasdaq\s+(?:100|cien|one\s+hundred)\b", re.IGNORECASE), "NAS100"),
+    (re.compile(r"\bus\s+30\b", re.IGNORECASE), "US30"),
+)
+
+
+def normalize_caption_display(text: str) -> str:
+    """Normalize display caption text so tickers like NAS100 never split into 'NA 100'."""
+    out = str(text or "")
+    for pat, repl in _TICKER_DISPLAY_FIXES:
+        out = pat.sub(repl, out)
+    return out
+
+
+def _align_spoken_word_spans(
+    raw_words: list[str],
+    word_timings: list[dict[str, Any]] | None,
+    audio_dur: float,
+) -> list[tuple[float, float]]:
+    """Map every display word in raw_words to a monotonic (start, end) span using WordBoundary timings.
+
+    Handles TTS pronunciation expansions cleanly (e.g. display 'NAS100' spoken as 'Nasdaq cien' or 'Nasdaq one hundred').
+    """
+    dur = max(0.5, float(audio_dur))
+    wt_clean = [
+        {
+            "tok": _normalize_word_token(w.get("text", "")),
+            "start": float(w.get("start", 0.0)),
+            "end": float(w.get("end", 0.0)),
+        }
+        for w in (word_timings or [])
+        if _normalize_word_token(w.get("text", ""))
+    ]
+
+    word_spans: list[tuple[float, float] | None] = [None] * len(raw_words)
+    if wt_clean:
+        cursor = 0
+        n_wt = len(wt_clean)
+        for idx, raw_w in enumerate(raw_words):
+            norm = _normalize_word_token(raw_w)
+            if not norm:
+                continue
+            window_end = min(n_wt, cursor + 8)
+            for j in range(cursor, window_end):
+                wt_tok = wt_clean[j]["tok"]
+                # Ticker multi-token expansion: display NAS100 spoken as "nasdaq cien" / "nasdaq 100" / "nasdaq one hundred"
+                if norm == "nas100" and wt_tok in ("nasdaq", "nas", "na"):
+                    end_j = j
+                    if j + 1 < n_wt and wt_clean[j + 1]["tok"] in ("cien", "100", "ciento"):
+                        end_j = j + 1
+                    elif j + 2 < n_wt and wt_clean[j + 1]["tok"] == "one" and wt_clean[j + 2]["tok"] == "hundred":
+                        end_j = j + 2
+                    word_spans[idx] = (
+                        max(0.0, wt_clean[j]["start"]),
+                        min(dur, max(wt_clean[j]["start"] + 0.08, wt_clean[end_j]["end"])),
+                    )
+                    cursor = end_j + 1
+                    break
+                if wt_tok == norm or (
+                    len(norm) >= 4
+                    and (wt_tok.startswith(norm[:4]) or norm.startswith(wt_tok[:4]))
+                ):
+                    word_spans[idx] = (
+                        max(0.0, wt_clean[j]["start"]),
+                        min(dur, max(wt_clean[j]["start"] + 0.06, wt_clean[j]["end"])),
+                    )
+                    cursor = j + 1
+                    break
+
+    char_weights = [max(1, len(_normalize_word_token(w)) or len(w)) for w in raw_words]
+    total_chars = float(sum(char_weights))
+    cum = 0.0
+    fallback_spans: list[tuple[float, float]] = []
+    for cw in char_weights:
+        s_fb = dur * (cum / total_chars)
+        cum += cw
+        e_fb = dur * (cum / total_chars)
+        fallback_spans.append((s_fb, max(s_fb + 0.08, e_fb)))
+
+    resolved_spans: list[tuple[float, float]] = []
+    n_words = len(raw_words)
+    for i in range(n_words):
+        if word_spans[i] is not None:
+            resolved_spans.append(word_spans[i])  # type: ignore[arg-type]
+        else:
+            l_idx = next((k for k in range(i - 1, -1, -1) if word_spans[k] is not None), None)
+            r_idx = next((k for k in range(i + 1, n_words) if word_spans[k] is not None), None)
+            if l_idx is not None and r_idx is not None:
+                l_end = word_spans[l_idx][1]  # type: ignore[index]
+                r_start = max(l_end + 0.05, word_spans[r_idx][0])  # type: ignore[index]
+                gap_words = r_idx - l_idx - 1
+                pos = i - l_idx - 1
+                step = (r_start - l_end) / max(1, gap_words)
+                resolved_spans.append((l_end + pos * step, l_end + (pos + 1) * step))
+            elif l_idx is not None:
+                l_end = word_spans[l_idx][1]  # type: ignore[index]
+                rem_words = n_words - l_idx - 1
+                pos = i - l_idx - 1
+                step = max(0.08, (dur - l_end) / max(1, rem_words))
+                resolved_spans.append((min(dur - 0.05, l_end + pos * step), min(dur, l_end + (pos + 1) * step)))
+            else:
+                resolved_spans.append(fallback_spans[i])
+    return resolved_spans
+
+
+def build_word_by_word_chunks(
+    spoken_text: str,
+    word_timings: list[dict[str, Any]] | None,
+    audio_dur: float,
+    *,
+    lang: str = "es",
+    max_words_per_cue: int = 4,
+    max_chars_per_cue: int = 24,
+) -> list[dict[str, Any]]:
+    """Build 2-4 word Hormozi/OpusClip chunks with exact per-word timestamps for active-word highlighting."""
+    cleaned = normalize_caption_display(spoken_text)
+    raw_words = [w for w in cleaned.strip().split() if w]
+    if not raw_words:
+        return []
+
+    dur = max(0.5, float(audio_dur))
+    resolved_spans = _align_spoken_word_spans(raw_words, word_timings, dur)
+
+    chunks_idx: list[list[int]] = []
+    cur: list[int] = []
+    cur_len = 0
+    for idx, w in enumerate(raw_words):
+        add_len = len(w) + (1 if cur else 0)
+        if cur and (len(cur) >= max_words_per_cue or cur_len + add_len > max_chars_per_cue):
+            chunks_idx.append(cur)
+            cur = [idx]
+            cur_len = len(w)
+        else:
+            cur.append(idx)
+            cur_len += add_len
+        if w.endswith((".", "!", "?", ";", ":")):
+            chunks_idx.append(cur)
+            cur = []
+            cur_len = 0
+    if cur:
+        chunks_idx.append(cur)
+
+    # Merge tiny 1-word trailing orphans when clean
+    if len(chunks_idx) >= 2 and len(chunks_idx[-1]) == 1 and len(chunks_idx[-2]) < max_words_per_cue:
+        prev_txt = " ".join(raw_words[i] for i in chunks_idx[-2])
+        if not prev_txt.endswith((".", "!", "?")):
+            chunks_idx[-2].extend(chunks_idx[-1])
+            chunks_idx.pop()
+
+    out: list[dict[str, Any]] = []
+    prev_end = 0.0
+    for c_i, idxs in enumerate(chunks_idx):
+        c_start = max(prev_end, resolved_spans[idxs[0]][0])
+        raw_end = resolved_spans[idxs[-1]][1] + 0.08
+        if c_i + 1 < len(chunks_idx):
+            nxt_start = resolved_spans[chunks_idx[c_i + 1][0]][0]
+            c_end = min(dur, max(c_start + 0.20, min(raw_end, nxt_start) if nxt_start > c_start + 0.20 else raw_end))
+        else:
+            c_end = min(dur, max(c_start + 0.24, dur))
+        if c_end <= c_start:
+            c_end = min(dur, c_start + 0.18)
+
+        # Build strictly non-overlapping contiguous per-word intervals covering [c_start, c_end]
+        word_entries: list[dict[str, Any]] = []
+        n_w = len(idxs)
+        w_cursor = c_start
+        for pos, w_idx in enumerate(idxs):
+            w_txt = raw_words[w_idx].upper()
+            if pos == n_w - 1:
+                w_end = c_end
+            else:
+                nxt_w_s = resolved_spans[idxs[pos + 1]][0]
+                est_end = max(w_cursor + 0.06, min(c_end - 0.05 * (n_w - 1 - pos), nxt_w_s))
+                w_end = est_end if est_end > w_cursor + 0.04 else min(c_end, w_cursor + (c_end - w_cursor) / max(1, n_w - pos))
+            word_entries.append({
+                "text": w_txt,
+                "start": round(w_cursor, 3),
+                "end": round(max(w_cursor + 0.04, w_end), 3),
+            })
+            w_cursor = word_entries[-1]["end"]
+
+        out.append({
+            "start": round(c_start, 3),
+            "end": round(c_end, 3),
+            "words": word_entries,
+        })
+        prev_end = c_end
+    return out
