@@ -167,16 +167,15 @@ class ViralClippingTests(unittest.TestCase):
         self.assertEqual(used_brolls, set(vc.OPUS_BROLL_IDS))
 
     def test_opus_broll_keyword_mapping_and_timeline_resolution(self):
-        self.assertEqual(len(vc.OPUS_BROLL_IDS), 10)
-        self.assertEqual(vc.match_opus_broll_for_text("patience and five years"), "broll_chess_patience")
-        self.assertEqual(vc.match_opus_broll_for_text("unshakable in the storm"), "broll_storm_lighthouse")
-        self.assertEqual(vc.match_opus_broll_for_text("wrong exit detour on the road"), "broll_highway_sunrise")
-        self.assertEqual(vc.match_opus_broll_for_text("train to surpass the teacher"), "broll_athlete_training")
+        self.assertEqual(len(vc.OPUS_BROLL_IDS), 4)
+        self.assertEqual(vc.match_opus_broll_for_text("9:30 NY open bell surge"), "broll_930_bell_surge")
+        self.assertEqual(vc.match_opus_broll_for_text("ruthless trading desk account loss"), "broll_ruthless_trading_desk")
+        self.assertEqual(vc.match_opus_broll_for_text("1% risk plan and stop discipline"), "broll_focused_risk_plan")
         self.assertEqual(vc.match_opus_broll_for_text("calm trading journal and stopwatch"), "broll_trading_journal")
-        tl = vc.build_opus_timeline(10.0, broll_cues=[(2.0, 5.0, "wrong exit detour", "whoosh")])
+        tl = vc.build_opus_timeline(10.0, broll_cues=[(2.0, 5.0, "9:30 NY open bell surge", "whoosh")])
         broll_segs = [s for s in tl if s["kind"] == "broll"]
         self.assertEqual(len(broll_segs), 1)
-        self.assertEqual(broll_segs[0]["broll_id"], "broll_highway_sunrise")
+        self.assertEqual(broll_segs[0]["broll_id"], "broll_930_bell_surge")
 
     def test_new_shirt_hook_captions_match_spoken_text_verbatim(self):
         new_shirts = {"burgundy", "heather", "slate"}
@@ -230,7 +229,7 @@ class ViralClippingTests(unittest.TestCase):
 
     def test_repo_opus_brolls_resolve_without_workspace_paths(self):
         brolls = vc._available_brolls()
-        self.assertGreaterEqual(len(brolls), 10)
+        self.assertGreaterEqual(len(brolls), 4)
         names = {p.name for p in brolls}
         for bid in vc.OPUS_BROLL_IDS:
             self.assertIn(f"{bid}.mp4", names)
@@ -255,7 +254,7 @@ class ViralClippingTests(unittest.TestCase):
 
     def test_inventory_finds_repo_broll_and_hooks_on_clean_checkout(self):
         report = vc.viral_asset_inventory()
-        self.assertGreaterEqual(report["opus_broll_count"], 10)
+        self.assertGreaterEqual(report["opus_broll_count"], 4)
         self.assertGreaterEqual(report["andres_hook_count"], 14)
         self.assertIsInstance(report["missing"], list)
         if not report["zuri_source_found"]:

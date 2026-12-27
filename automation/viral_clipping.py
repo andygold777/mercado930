@@ -46,31 +46,67 @@ EXPLORE_EVERY_N_DAYS = 5
 # Bias rotation toward Andres's favorite Format A (reaction) while rotating all 3 cleanly with zero consecutive repeats
 FORMAT_ROTATION: tuple[str, ...] = ("reaction", "pure_zuri", "reaction", "candle_breakdown")
 SHIRT_ORDER: tuple[str, ...] = ("charcoal", "olive", "cream", "navy", "burgundy", "heather", "slate")
-OPUS_BROLL_IDS: tuple[str, ...] = (
+
+# 5 approved tailored VG blazer ("gabán") looks rotated across ALL Shorts formats & thumbnails
+BLAZER_WARDROBE: tuple[str, ...] = (
+    "blazer_01_charcoal_white",
+    "blazer_02_navy_black_knit",
+    "blazer_03_espresso_lightblue",
+    "blazer_04_black_slate",
+    "blazer_05_olive_offwhite",
+)
+
+SHIRT_TO_BLAZER: dict[str, str] = {
+    "charcoal": "blazer_01_charcoal_white",
+    "navy": "blazer_02_navy_black_knit",
+    "burgundy": "blazer_03_espresso_lightblue",
+    "cream": "blazer_03_espresso_lightblue",
+    "slate": "blazer_04_black_slate",
+    "heather": "blazer_04_black_slate",
+    "olive": "blazer_05_olive_offwhite",
+}
+
+# Off-topic stock clips explicitly banned from Shorts B-roll and CTA backdrops
+BANNED_OFFTOPIC_BROLL_IDS: frozenset[str] = frozenset({
     "broll_free_throw_swish",
-    "broll_ruthless_trading_desk",
     "broll_bamboo_sunlight",
-    "broll_focused_risk_plan",
-    "broll_930_bell_surge",
     "broll_chess_patience",
+    "broll_athlete_training",
     "broll_storm_lighthouse",
     "broll_highway_sunrise",
-    "broll_athlete_training",
+})
+
+BANNED_BROLL_KEYWORDS: tuple[str, ...] = (
+    "bamboo", "bambú", "chess", "ajedrez", "basketball", "baloncesto",
+    "free throw", "tiro libre", "athlete", "atleta", "gym", "lighthouse",
+    "faro", "highway", "nature", "animal",
+)
+
+# Strictly on-theme trading / financial terminal / NY open B-rolls
+OPUS_BROLL_IDS: tuple[str, ...] = (
+    "broll_930_bell_surge",
+    "broll_ruthless_trading_desk",
+    "broll_focused_risk_plan",
     "broll_trading_journal",
 )
 
 OPUS_BROLL_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "broll_free_throw_swish": ("free throw", "tiro libre", "shot", "tiro", "swish", "basket", "reps"),
-    "broll_ruthless_trading_desk": ("ruthless", "duro", "loss", "pérdida", "cuenta", "account", "desk"),
-    "broll_bamboo_sunlight": ("bamboo", "bambú", "roots", "raíces", "grow", "crecer", "fifth year", "quinto año"),
-    "broll_focused_risk_plan": ("risk", "riesgo", "0.5%", "1%", "plan", "demo", "stop"),
-    "broll_930_bell_surge": ("9:30", "bell", "campana", "open", "apertura", "ny", "surge", "momentum"),
-    "broll_chess_patience": ("chess", "ajedrez", "patience", "paciencia", "wait", "espera", "five years", "cinco años", "strategy", "disciplina"),
-    "broll_storm_lighthouse": ("storm", "tormenta", "adversity", "adversidad", "calm", "calma", "lighthouse", "faro", "unshakable", "firme"),
-    "broll_highway_sunrise": ("detour", "desvío", "exit", "salida", "road", "camino", "miles", "millas", "destination", "destino", "highway"),
-    "broll_athlete_training": ("train", "entrenar", "athlete", "atleta", "surpass", "superar", "independent", "independiente", "gym", "practice"),
-    "broll_trading_journal": ("journal", "diario", "stopwatch", "reloj", "emotion", "emoción", "sizing", "lote", "notes", "notas", "peace", "paz"),
+    "broll_930_bell_surge": ("9:30", "bell", "campana", "open", "apertura", "ny", "surge", "momentum", "breakout", "sweep", "barrido"),
+    "broll_ruthless_trading_desk": ("ruthless", "duro", "loss", "pérdida", "cuenta", "account", "desk", "terminal", "chart", "gráfico", "candle", "vela"),
+    "broll_focused_risk_plan": ("risk", "riesgo", "0.5%", "1%", "plan", "demo", "stop", "invalidation", "invalidación", "capital", "disciplina", "discipline"),
+    "broll_trading_journal": ("journal", "diario", "stopwatch", "reloj", "emotion", "emoción", "sizing", "lote", "notes", "notas", "peace", "paz", "patience", "paciencia", "wait", "espera"),
 }
+
+# Preferred cinema night-city skyline bokeh & trading terminal clips for closing CTA backdrop
+CTA_BACKDROP_PRIORITY: tuple[str, ...] = (
+    "hf_rain_penthouse_skyline.mp4",
+    "hf_nyse_atrium_gold.mp4",
+    "hf_ny_open_wallstreet.mp4",
+    "hf_dual_screen_orderflow.mp4",
+    "hf_trader_charts_focus.mp4",
+    "broll_ruthless_trading_desk.mp4",
+    "broll_930_bell_surge.mp4",
+)
 
 CLOSING_DISCLAIMER = {
     "es": "Solo educativo.",
@@ -291,14 +327,17 @@ BREAKDOWN_SCRIPTS: dict[str, list[dict[str, Any]]] = {
             ),
             "cues": [
                 (0.0, 1.5, "A LAS 9:30", 2),
-                (1.5, 3.1, "BARRE EL MÍNIMO", 2),
-                (3.1, 4.7, "PARA SACAR STOPS.", 2),
-                (4.7, 6.4, "EL NOVATO VENDE", 2),
-                (6.4, 8.0, "EN PÁNICO.", 1),
-                (8.0, 9.8, "EL DISCIPLINADO", 1),
-                (9.8, 11.5, "ESPERA QUE LA VELA", 3),
-                (11.5, 13.3, "RECUPERE EL NIVEL", 0),
-                (13.3, 15.2, "CON CUERPO LIMPIO.", 1),
+                (1.5, 3.1, "EL PRECIO BARRE", 2),
+                (3.1, 4.4, "EL MÍNIMO PREVIO", 1),
+                (4.4, 5.8, "PARA SACAR STOPS DÉBILES.", 2),
+                (5.8, 7.2, "EL NOVATO VENDE", 2),
+                (7.2, 8.6, "EN PÁNICO JUSTO", 1),
+                (8.6, 9.8, "EN EL PISO.", 2),
+                (9.8, 11.2, "EL TRADER DISCIPLINADO", 2),
+                (11.2, 12.6, "ESPERA QUE LA VELA", 3),
+                (12.6, 14.0, "RECUPERE EL NIVEL", 0),
+                (14.0, 15.4, "CON CUERPO LIMPIO", 1),
+                (15.4, 16.5, "ANTES DE ACTUAR.", 2),
             ],
         },
         {
@@ -590,6 +629,18 @@ MIN_MEDIA_BYTES = 10_000
 ZURI_SOURCE_VIDEO_ID = "uoEznOQXQfI"
 CHART_SOURCE_VIDEO_ID = "Or3PKqruydQ"
 HIGGSFIELD_BROLL_NAMES = (
+    "hf_candlestick_momentum.mp4",
+    "hf_dual_screen_orderflow.mp4",
+    "hf_liquidity_wave_obsidian.mp4",
+    "hf_market_pulse_breakout.mp4",
+    "hf_trader_charts_focus.mp4",
+    "hf_risk_discipline_desk.mp4",
+    "hf_ny_open_wallstreet.mp4",
+    "hf_nyse_atrium_gold.mp4",
+    "hf_nyse_manhattan_dawn.mp4",
+    "hf_rain_penthouse_skyline.mp4",
+    "hf_bright_glass_trading_loft.mp4",
+    "hf_watch_930_discipline.mp4",
     "hf_morning_desk_sunlight.mp4",
     "hf_morning_coffee_journal.mp4",
 )
@@ -688,6 +739,27 @@ def ffprobe_duration(path: Path) -> float:
         "-of", "default=noprint_wrappers=1:nokey=1", str(path),
     ])
     return float(res.stdout.strip())
+
+
+def ffprobe_stream_duration(path: Path, stream_spec: str) -> float:
+    """Return exact duration of a single stream ('v:0' or 'a:0'), falling back to container duration."""
+    try:
+        res = _run([
+            "ffprobe", "-v", "error", "-select_streams", stream_spec,
+            "-show_entries", "stream=duration", "-of", "default=noprint_wrappers=1:nokey=1",
+            str(path),
+        ])
+        out = res.stdout.strip()
+        if out and out != "N/A":
+            return float(out)
+    except Exception:
+        pass
+    return ffprobe_duration(path)
+
+
+def blazer_for_shirt(shirt_key: str | None) -> str:
+    """Map an Andres shirt/hook key to one of the 5 approved VG blazer wardrobe IDs."""
+    return SHIRT_TO_BLAZER.get((shirt_key or "").strip().lower(), BLAZER_WARDROBE[0])
 
 
 def load_zuri_manifest(path: Path | None = None) -> dict[str, Any]:
@@ -842,6 +914,10 @@ def select_andres_hook(
 
 
 def resolve_opus_broll_path(broll_id: str) -> Path | None:
+    """Resolve an on-theme OpusClip semantic B-roll mp4 (banned off-topic clips return None)."""
+    stem = broll_id[:-4] if broll_id.endswith(".mp4") else broll_id
+    if stem in BANNED_OFFTOPIC_BROLL_IDS:
+        return None
     fname = broll_id if broll_id.endswith(".mp4") else f"{broll_id}.mp4"
     for d in opus_broll_search_dirs():
         cand = d / fname
@@ -1322,6 +1398,19 @@ def _available_brolls() -> list[Path]:
     return found
 
 
+def _select_cta_backdrop_clip() -> Path | None:
+    """Pick an on-theme night-city skyline bokeh or trading terminal clip for the closing CTA backdrop."""
+    brolls = _available_brolls()
+    by_name = {p.name: p for p in brolls}
+    for preferred in CTA_BACKDROP_PRIORITY:
+        if preferred in by_name:
+            return by_name[preferred]
+    for p in brolls:
+        if p.stem not in BANNED_OFFTOPIC_BROLL_IDS:
+            return p
+    return None
+
+
 def _available_chart_sources(manifest: dict[str, Any]) -> list[Path]:
     found: list[Path] = []
     seen: set[str] = set()
@@ -1440,8 +1529,10 @@ def _render_chart_montage(
     cut_len: float = 2.2,
     mix_broll: bool = False,
     broll_cues: list[tuple[float, float, str, str]] | None = None,
+    intro_blazer_clip: Path | None = None,
+    intro_blazer_dur: float = 0.0,
 ) -> Path:
-    """Build a crisp 1080x1920@30fps OpusClip-paced montage: semantic B-roll cutaways + zoomed live charts."""
+    """Build a crisp 1080x1920@30fps OpusClip-paced montage with optional VG blazer creator intro + on-theme charts/B-roll."""
     charts = _available_chart_sources(manifest)
     brolls = _available_brolls()
     if not charts and not brolls:
@@ -1449,12 +1540,43 @@ def _render_chart_montage(
 
     crop_keys = list(CHART_CROPS.keys())
     start_idx = crop_keys.index(primary_crop_key) if primary_crop_key in crop_keys else 0
-    timeline = build_opus_timeline(duration, broll_cues=broll_cues, cut_len=cut_len)
 
     seg_files: list[Path] = []
+    rem_start = 0.0
+    if intro_blazer_clip is not None and _usable_media(intro_blazer_clip) and intro_blazer_dur >= 0.6:
+        ib_dur = min(float(intro_blazer_dur), max(0.8, duration - 1.0))
+        ib_frames = max(2, int(round(ib_dur * FPS)))
+        ib_out = work / "chart_seg_intro_blazer.mp4"
+        _run([
+            "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(intro_blazer_clip),
+            "-t", f"{ib_dur:.3f}", "-an",
+            "-vf", (
+                f"scale=1134:2016:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop=1134:2016,"
+                f"zoompan=z='1.0+0.04*(on/{ib_frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
+                f"format=yuv420p"
+            ),
+            "-r", str(FPS),
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+            str(ib_out),
+        ])
+        seg_files.append(ib_out)
+        rem_start = ib_dur
+
+    rem_dur = max(0.4, duration - rem_start)
+    shifted_cues: list[tuple[float, float, str, str]] = []
+    for c in broll_cues or []:
+        cs = max(0.0, float(c[0]) - rem_start)
+        ce = max(0.0, float(c[1]) - rem_start)
+        if ce - cs >= 0.35:
+            shifted_cues.append((cs, ce, str(c[2]), str(c[3]) if len(c) > 3 else "whoosh"))
+
+    timeline = build_opus_timeline(rem_dur, broll_cues=shifted_cues or None, cut_len=cut_len)
+
     broll_use_counts: dict[str, int] = {}
     for seg_i, seg in enumerate(timeline):
-        seg_dur = max(0.1, float(seg["end"]) - float(seg["start"]))
+        is_last = seg_i == len(timeline) - 1
+        seg_dur = max(0.1, float(seg["end"]) - float(seg["start"])) + (0.25 if is_last else 0.0)
         seg_out = work / f"chart_seg_{seg_i:02d}.mp4"
         frames = max(2, int(round(seg_dur * FPS)))
 
@@ -1511,13 +1633,28 @@ def _render_chart_montage(
 
         seg_files.append(seg_out)
 
-    concat_txt = work / "chart_concat.txt"
-    concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in seg_files) + "\n", encoding="utf-8")
-    _run([
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt),
-        "-t", f"{duration:.3f}", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
-        "-r", str(FPS), "-pix_fmt", "yuv420p", "-an", str(out_mp4),
-    ])
+    if len(seg_files) == 1:
+        _run([
+            "ffmpeg", "-y", "-i", str(seg_files[0]),
+            "-vf", f"trim=0:{duration:.3f},setpts=PTS-STARTPTS,fps={FPS},format=yuv420p",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+            "-r", str(FPS), "-pix_fmt", "yuv420p", "-an", str(out_mp4),
+        ])
+    else:
+        fc_inputs: list[str] = []
+        fc_parts: list[str] = []
+        for idx, sf in enumerate(seg_files):
+            fc_inputs.extend(["-i", str(sf)])
+            fc_parts.append(f"[{idx}:v]scale={W}:{H},setsar=1,fps={FPS},format=yuv420p,setpts=PTS-STARTPTS[v{idx}]")
+        v_refs = "".join(f"[v{idx}]" for idx in range(len(seg_files)))
+        fc_parts.append(f"{v_refs}concat=n={len(seg_files)}:v=1:a=0,trim=0:{duration:.3f},setpts=PTS-STARTPTS[vout]")
+        _run([
+            "ffmpeg", "-y", *fc_inputs,
+            "-filter_complex", ";".join(fc_parts),
+            "-map", "[vout]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+            "-r", str(FPS), "-pix_fmt", "yuv420p", "-an", str(out_mp4),
+        ])
     return out_mp4
 
 
@@ -1575,7 +1712,7 @@ def _render_closing_clip(
 ) -> Path:
     """Render the sleek ~2.6s closing CTA clip with smooth fade/pop entrance over blurred moving B-roll."""
     overlay_png = render_minimal_closing_png(lang, work / "closing_overlay.png")
-    brolls = _available_brolls()
+    cta_backdrop = _select_cta_backdrop_clip()
     ov_chain = (
         f"[1:v]format=rgba,fade=t=in:st=0:d=0.28:alpha=1[ov];"
         f"[bg][ov]overlay=x=0:y='max(0,(1-t/0.28)*26)':shortest=1,format=yuv420p[v]"
@@ -1592,8 +1729,8 @@ def _render_closing_clip(
         audio_filter = ""
         audio_map = "2:a"
 
-    if brolls:
-        src = brolls[0]
+    if cta_backdrop is not None:
+        src = cta_backdrop
         frames = max(2, int(round(duration * FPS)))
         _run([
             "ffmpeg", "-y",
@@ -1664,6 +1801,66 @@ def _synthesize_tts(text: str, lang: str, out_mp3: Path, rate: str = "+8%") -> P
 
 def _escape_ass_path(p: Path) -> str:
     return str(p).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+
+
+def _concat_clips_seamless(
+    clips: list[Path],
+    out_mp4: Path,
+    *,
+    xfade_dur: float = 0.18,
+) -> Path:
+    """Join clips with exact video/audio stream alignment and smooth xfade dissolve (zero black-frame gaps)."""
+    if not clips:
+        raise ValueError("_concat_clips_seamless requires at least one clip")
+    if len(clips) == 1:
+        shutil.copy2(clips[0], out_mp4)
+        return out_mp4
+
+    durs: list[float] = []
+    for p in clips:
+        v_d = ffprobe_stream_duration(p, "v:0")
+        a_d = ffprobe_stream_duration(p, "a:0")
+        d = max(0.35, min(v_d, a_d) - 0.033)
+        durs.append(d)
+
+    xf = max(0.0, min(float(xfade_dur), min(durs) * 0.35))
+    inputs: list[str] = []
+    filters: list[str] = []
+    for i, (p, d) in enumerate(zip(clips, durs)):
+        inputs.extend(["-i", str(p)])
+        filters.append(
+            f"[{i}:v]trim=0:{d:.3f},setpts=PTS-STARTPTS,scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={W}:{H},setsar=1,fps={FPS},format=yuv420p[v{i}]"
+        )
+        filters.append(
+            f"[{i}:a]atrim=0:{d:.3f},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a{i}]"
+        )
+
+    if xf >= 0.05:
+        v_cur = "[v0]"
+        a_cur = "[a0]"
+        acc_dur = durs[0]
+        for i in range(1, len(clips)):
+            offset = max(0.05, acc_dur - xf)
+            v_next = f"[vx{i}]" if i < len(clips) - 1 else "[vout]"
+            a_next = f"[ax{i}]" if i < len(clips) - 1 else "[aout]"
+            filters.append(f"{v_cur}[v{i}]xfade=transition=fade:duration={xf:.3f}:offset={offset:.3f}{v_next}")
+            filters.append(f"{a_cur}[a{i}]acrossfade=d={xf:.3f}:c1=tri:c2=tri{a_next}")
+            v_cur, a_cur = v_next, a_next
+            acc_dur = offset + durs[i]
+    else:
+        refs = "".join(f"[v{i}][a{i}]" for i in range(len(clips)))
+        filters.append(f"{refs}concat=n={len(clips)}:v=1:a=1[vout][aout]")
+
+    _run([
+        "ffmpeg", "-y", *inputs,
+        "-filter_complex", ";".join(filters),
+        "-map", "[vout]", "-map", "[aout]",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS), "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        str(out_mp4),
+    ])
+    return out_mp4
 
 
 def _finalize_video_audio(raw_mp4: Path, out_mp4: Path) -> Path:
@@ -1835,17 +2032,8 @@ def render_viral_short(
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(zuri_out),
         ])
 
-        concat_list = work / "final_concat.txt"
-        concat_list.write_text(
-            f"file '{hook_out.as_posix()}'\nfile '{zuri_out.as_posix()}'\nfile '{closing_mp4.as_posix()}'\n",
-            encoding="utf-8",
-        )
         raw_out = work / "raw_final.mp4"
-        _run([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
-            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(raw_out),
-        ])
+        _concat_clips_seamless([hook_out, zuri_out, closing_mp4], raw_out, xfade_dur=0.18)
         _finalize_video_audio(raw_out, out_mp4)
 
         headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
@@ -1858,6 +2046,7 @@ def render_viral_short(
             "zuri_clip_id": zuri_clip["id"],
             "andres_hook_id": hook["id"],
             "andres_shirt": hook["shirt"],
+            "andres_blazer": blazer_for_shirt(hook["shirt"]),
             "slot": (package or {}).get("slot") or "",
             "utm_clip_id": zuri_clip["id"],
             "utm_shirt_key": hook["shirt"],
@@ -1885,11 +2074,14 @@ def render_viral_short(
             "-vn", "-af", f"highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=out:st={z_fade_st:.3f}:d=0.15",
             "-ar", "48000", "-ac", "2", str(zuri_audio),
         ])
+        hook = select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)
+        blazer_clip = resolve_andres_hook_path(hook["filename"])
         broll_cues = zuri_clip.get("broll_cues") or []
         chart_bg = _render_chart_montage(
             z_dur, work, work / "zuri_chart_bg.mp4",
             manifest=manifest, primary_crop_key=zuri_clip.get("chart_crop", "spx_mid"),
             cut_len=2.2, mix_broll=False, broll_cues=broll_cues,
+            intro_blazer_clip=blazer_clip, intro_blazer_dur=2.2,
         )
         headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
         validate_copy(headline, lang)
@@ -1913,17 +2105,8 @@ def render_viral_short(
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(zuri_out),
         ])
 
-        concat_list = work / "final_concat.txt"
-        concat_list.write_text(
-            f"file '{zuri_out.as_posix()}'\nfile '{closing_mp4.as_posix()}'\n",
-            encoding="utf-8",
-        )
         raw_out = work / "raw_final.mp4"
-        _run([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
-            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(raw_out),
-        ])
+        _concat_clips_seamless([zuri_out, closing_mp4], raw_out, xfade_dur=0.18)
         _finalize_video_audio(raw_out, out_mp4)
 
         return {
@@ -1932,8 +2115,9 @@ def render_viral_short(
             "lang": lang,
             "date": when.strftime("%Y-%m-%d"),
             "zuri_clip_id": zuri_clip["id"],
-            "andres_hook_id": None,
-            "andres_shirt": (package or {}).get("shirt") or select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)["shirt"],
+            "andres_hook_id": hook["id"],
+            "andres_shirt": hook["shirt"],
+            "andres_blazer": blazer_for_shirt(hook["shirt"]),
             "slot": (package or {}).get("slot") or "",
             "utm_clip_id": zuri_clip["id"],
             "utm_shirt_key": (package or {}).get("shirt") or shirt_override or "",
@@ -1959,13 +2143,19 @@ def render_viral_short(
     tts_dur = ffprobe_duration(tts_mp3)
     body_dur = max(16.0, min(21.5, tts_dur + 0.6))
 
-    # Voice-first alignment: anchor cues to real Edge-TTS WordBoundary timings (with proportional fallback)
-    scaled_cues = dc.align_cues_to_word_timings(script["cues"], word_timings, tts_dur)
+    # Verbatim voice-first captions: preserve 100% of spoken words synced to Edge-TTS WordBoundary timings
+    scaled_cues = dc.build_verbatim_cues_from_word_timings(
+        script["spoken"], word_timings, tts_dur, lang=lang
+    )
+
+    hook = select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)
+    blazer_clip = resolve_andres_hook_path(hook["filename"])
 
     chart_bg = _render_chart_montage(
         body_dur, work, work / "breakdown_bg.mp4",
         manifest=manifest, primary_crop_key="nas_low",
         cut_len=2.1, mix_broll=True,
+        intro_blazer_clip=blazer_clip, intro_blazer_dur=2.4,
     )
     head_png = render_top_headline_png(headline, work / "breakdown_head.png", accent_rgb=(52, 211, 153))
     bd_ass = build_viral_ass(scaled_cues, work / "breakdown.ass", accent_bgr="&H0047E0FF&", margin_v=510)
@@ -1986,17 +2176,8 @@ def render_viral_short(
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(body_out),
     ])
 
-    concat_list = work / "final_concat.txt"
-    concat_list.write_text(
-        f"file '{body_out.as_posix()}'\nfile '{closing_mp4.as_posix()}'\n",
-        encoding="utf-8",
-    )
     raw_out = work / "raw_final.mp4"
-    _run([
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
-        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(raw_out),
-    ])
+    _concat_clips_seamless([body_out, closing_mp4], raw_out, xfade_dur=0.18)
     _finalize_video_audio(raw_out, out_mp4)
 
     return {
@@ -2005,8 +2186,9 @@ def render_viral_short(
         "lang": lang,
         "date": when.strftime("%Y-%m-%d"),
         "zuri_clip_id": (package or {}).get("clip_id") or None,
-        "andres_hook_id": None,
-        "andres_shirt": (package or {}).get("shirt") or select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)["shirt"],
+        "andres_hook_id": hook["id"],
+        "andres_shirt": hook["shirt"],
+        "andres_blazer": blazer_for_shirt(hook["shirt"]),
         "slot": (package or {}).get("slot") or "",
         "utm_clip_id": (package or {}).get("clip_id") or script["id"],
         "utm_shirt_key": (package or {}).get("shirt") or shirt_override or "",
