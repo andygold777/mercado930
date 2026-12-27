@@ -44,6 +44,15 @@ on:
         type: choice
         options: [morning_open, midday_recap, evening_zuri]
         default: midday_recap
+      clip_trigger:
+        description: "Trigger mode: standard, early_finish (was_live), or live_moment (is_live DVR)"
+        type: choice
+        options: [standard, early_finish, live_moment]
+        default: standard
+      clip_window:
+        description: "Optional clip window start_sec-end_sec (e.g. 420.0-465.0)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -196,6 +205,8 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           SCHEDULED_MODE: ${{ inputs.scheduled_mode }}
           SLOT: ${{ inputs.slot }}
+          CLIP_TRIGGER: ${{ inputs.clip_trigger }}
+          CLIP_WINDOW: ${{ inputs.clip_window }}
         run: |
           args=(--mode "$MODE" --lang "$LANG_CODE")
           if [ -n "$VIDEO_URL" ]; then
@@ -209,6 +220,12 @@ jobs:
           fi
           if [ -n "$SLOT" ]; then
             args+=(--slot "$SLOT")
+          fi
+          if [ -n "$CLIP_TRIGGER" ] && [ "$CLIP_TRIGGER" != "standard" ]; then
+            args+=(--clip-trigger "$CLIP_TRIGGER")
+          fi
+          if [ -n "$CLIP_WINDOW" ]; then
+            args+=(--clip-window "$CLIP_WINDOW")
           fi
           python3 automation/shorts_engine.py "${args[@]}"
 

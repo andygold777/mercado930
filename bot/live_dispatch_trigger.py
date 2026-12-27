@@ -454,6 +454,16 @@ def run(argv=None, *, getter=None, poster=None) -> int:
     if not args.force and already_dispatched(state, date_str, "", slot=slot):
         log(f"skip: already dispatched {slot} for {date_str}")
         return 0
+    if not args.force and slot == "midday_recap":
+        viral_state = path.parent / f"viral_dispatch_{date_str}.json"
+        if viral_state.exists():
+            try:
+                vdata = json.loads(viral_state.read_text(encoding="utf-8"))
+                if isinstance(vdata, dict) and (vdata.get("dispatches") or []):
+                    log(f"skip: zuri_live_watcher already dispatched midday_recap for {date_str}")
+                    return 0
+            except Exception:
+                pass
 
     try:
         xml_text = getter(RSS_FEED.format(channel_id=channel_id))
