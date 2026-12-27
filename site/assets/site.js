@@ -137,7 +137,7 @@
     var es = document.documentElement.lang === "es";
     var state = sessionState(new Date());
     var labels = es ? {
-      pre: "PRE-MARKET NY",
+      pre: "PRE-MERCADO NY",
       open: "SESIÓN NY ABIERTA",
       closed: "CIERRE NY"
     } : {
@@ -188,6 +188,35 @@
     sync();
   }
 
+
+  function preserveUtms() {
+    var search = window.location && window.location.search;
+    if (!search) return;
+    var incoming = new URLSearchParams(search);
+    var keys = ["utm_source", "utm_medium", "utm_campaign", "utm_content"];
+    var carry = [];
+    keys.forEach(function (k) {
+      var v = incoming.get(k);
+      if (v) carry.push([k, v]);
+    });
+    if (!carry.length) return;
+    document.querySelectorAll("a[href]").forEach(function (el) {
+      var raw = el.getAttribute("href");
+      if (!raw || raw.charAt(0) === "#" || /^(mailto:|tel:|javascript:)/i.test(raw)) return;
+      try {
+        var url = new URL(raw, window.location.href);
+        if (url.origin !== window.location.origin) return;
+        carry.forEach(function (pair) {
+          if (!url.searchParams.has(pair[0])) url.searchParams.set(pair[0], pair[1]);
+        });
+        el.setAttribute("href", url.pathname + url.search + url.hash);
+      } catch (_err) {
+        /* ignore malformed href */
+      }
+    });
+  }
+
+  preserveUtms();
   fillDatePill();
   tickCountdown();
   fillSessionBadge();
