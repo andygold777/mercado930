@@ -5707,7 +5707,30 @@ def main(argv=None) -> int:
 
     v10_result = None
     engine_choice = getattr(args, "engine", "viral")
-    if engine_choice == "viral" and args.mode != "clip":
+    # When triggered by Coach Zuri watcher (early_finish / live_moment) with a target
+    # video_url, clip that live/finished stream directly via v9_renderer (honoring
+    # clip_window) instead of viral_clipping's pre-bundled clip library.
+    if clip_trigger in ("early_finish", "live_moment") and args.video_url and args.mode != "clip":
+        try:
+            import v9_renderer  # lazy: v9_renderer imports shorts_engine
+
+            v10_result = v9_renderer.render_v10_daily(
+                lang, sources, work, out_mp4,
+                video_meta=video_meta,
+                video_url=args.video_url,
+                format_mode=getattr(args, "v9_format", "auto") or "auto",
+                update_ledger=not args.dry_run,
+                is_todays_session=True,
+                preferred_window=clip_window,
+                now=now,
+            )
+            meta.update(v10_result)
+            mode_used = "recap"
+            log(f"Watcher {clip_trigger} v10 Studio render ok (window={clip_window or 'auto'}, topic={v10_result.get('topic')})")
+        except Exception as e:
+            v10_result = None
+            log(f"Watcher {clip_trigger} v10 Studio unavailable, falling back to default engine: {e}")
+    if v10_result is None and engine_choice == "viral" and args.mode != "clip":
         try:
             import viral_clipping
 
@@ -5762,6 +5785,7 @@ def main(argv=None) -> int:
                 format_mode=getattr(args, "v9_format", "auto") or "auto",
                 update_ledger=not args.dry_run,
                 is_todays_session=(True if (post_live_decision or {}).get("action") == "post_today" else None),
+                preferred_window=clip_window,
                 now=now,
             )
             meta.update(v10_result)

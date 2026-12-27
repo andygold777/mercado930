@@ -331,3 +331,80 @@ def test_systemd_units_and_workflow_inputs_present():
     assert "zuri_live_watcher.py" in service
     assert "clip_trigger:" in wf
     assert "clip_window:" in wf
+
+
+def test_parse_watch_metadata_login_required_relative_time_and_streams_duration():
+    """On VPS datacenter IPs, YouTube returns LOGIN_REQUIRED without startTimestamp/lengthSeconds,
+    using relative text like 'Streamed live 15 minutes ago' or 'Started streaming 25 minutes ago'."""
+    now = dt.datetime(2026, 12, 28, 10, 20, tzinfo=zw.NY_TZ)
+
+    html_finished = (
+        'var ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}};'
+        '{"publishDate":{"simpleText":"Streamed live 15 minutes ago"}}'
+    )
+    meta_fin = zw.parse_watch_metadata(
+        html_finished,
+        "finRel00001",
+        fallback_duration_sec=5377,
+        now=now,
+    )
+    assert meta_fin["live_status"] == "was_live"
+    assert meta_fin["ny_date"] == "2026-12-28"
+    assert meta_fin["duration_sec"] == 5377
+
+    html_live = (
+        'var ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}};'
+        '{"dateText":{"simpleText":"Started streaming 25 minutes ago"}}'
+    )
+    meta_live = zw.parse_watch_metadata(html_live, "livRel00001", now=now)
+    assert meta_live["live_status"] == "is_live"
+    assert meta_live["ny_date"] == "2026-12-28"
+    assert meta_live["start_timestamp"] != ""
+
+    streams_html = (
+        '{"url":"https://i.ytimg.com/vi/Or3PKqruydQ/hq720.jpg"}'
+        '{"thumbnailBadgeViewModel":{"text":"1:29:37","badgeStyle":"DEFAULT"}}'
+    )
+    durs = zw.extract_streams_durations(streams_html, ["Or3PKqruydQ"])
+    assert durs["Or3PKqruydQ"] == 5377
+
+
+def test_live_moment_probes_reserve_final_slot_for_early_finish():
+    """Empty live_moment probes while is_live must never starve early_finish when the stream ends."""
+    now = dt.datetime(2026, 12, 28, 10, 50, tzinfo=zw.NY_TZ)
+    state = zw.empty_daily_state("2026-12-28")
+    state["dispatches"] = [
+        {"at_ny": "2026-12-28T09:50:00-05:00", "video_id": "liveVid0001", "trigger_kind": "live_moment"},
+        {"at_ny": "2026-12-28T10:15:00-05:00", "video_id": "liveVid0001", "trigger_kind": "live_moment"},
+    ]
+    live_stream = [{
+        "video_id": "liveVid0001",
+        "title": "Coach Zuri Live",
+        "live_status": "is_live",
+        "duration_sec": None,
+        "ny_date": "2026-12-28",
+        "start_timestamp": "2026-12-28T09:30:00-05:00",
+    }]
+    # With max_daily_clips=3 and 2 live_moment probes already used, 3rd slot is reserved for early_finish
+    d_live = zw.decide_watch_action(now, streams=live_stream, state=state, max_daily_clips=3, cooldown_minutes=15)
+    assert d_live["action"] == "wait"
+    assert "reserved" in d_live["reason"]
+
+    # Once the stream finishes (was_live), early_finish uses the reserved 3rd slot!
+    finished_stream = [{**live_stream[0], "live_status": "was_live", "duration_sec": 3600}]
+    d_fin = zw.decide_watch_action(now, streams=finished_stream, state=state, max_daily_clips=3, cooldown_minutes=15)
+    assert d_fin["action"] == "dispatch"
+    assert d_fin["trigger_kind"] == "early_finish"
+
+
+def test_parse_preferred_window_and_service_memory_headroom():
+    import v9_renderer
+
+    assert v9_renderer.parse_preferred_window("420.0-465.0") == (420.0, 465.0)
+    assert v9_renderer.parse_preferred_window("") is None
+    assert v9_renderer.parse_preferred_window("bad") is None
+    assert v9_renderer.parse_preferred_window("500-400") is None
+
+    service = (REPO / "deploy" / "vultr" / "mercado930-zuri-watcher.service").read_text(encoding="utf-8")
+    assert "MemoryHigh=96M" in service
+    assert "MemoryMax=128M" in service
