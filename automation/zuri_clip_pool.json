@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "source_audio_video": "assets/zuri/uoEznOQXQfI.mp4",
   "source_audio_video_id": "uoEznOQXQfI",
   "chart_sources": [
@@ -1539,5 +1539,679 @@
       ]
     }
   ],
-  "opus_broll_dir": "assets/opus_broll"
+  "opus_broll_dir": "assets/opus_broll",
+  "live_stream_clips": [
+    {
+      "id": "live_nas_atm_risk_pullback",
+      "video_id": "Or3PKqruydQ",
+      "start_s": 2315,
+      "end_s": 2360.5,
+      "layout": "six_panel_split",
+      "top_panel": "nas_1m",
+      "bottom_panel": "spx_3m",
+      "fallback_video": "assets/class_clips/Or3PKqruydQ_nas_atm.mp4",
+      "headline_en": "ATM RANGE: DON'T OVER-RISK",
+      "headline_es": "RANGO ATM: NO ARRIESGUES DE MÁS",
+      "topic": "nas_atm_risk",
+      "cues_en": [
+        [
+          0,
+          3.8,
+          "We got a possible sell on NAS100.",
+          4
+        ],
+        [
+          3.8,
+          7.2,
+          "Watch for the pullback first.",
+          3
+        ],
+        [
+          7.2,
+          11.4,
+          "Understand how ATM works: bigger range.",
+          4
+        ],
+        [
+          11.4,
+          15.8,
+          "So do NOT risk an arm and a leg.",
+          2
+        ],
+        [
+          15.8,
+          20.5,
+          "Two minutes until our first sell setup.",
+          1
+        ],
+        [
+          20.5,
+          25.5,
+          "Wait for the confirmation, stay disciplined.",
+          3
+        ],
+        [
+          25.5,
+          29.8,
+          "Newest traders: watch out on NAS100.",
+          5
+        ],
+        [
+          29.8,
+          34.8,
+          "Accounts $500 to $1,000: play SPX instead.",
+          6
+        ],
+        [
+          34.8,
+          39.8,
+          "ONLY if this signal paints on the close.",
+          0
+        ],
+        [
+          39.8,
+          45.5,
+          "We wait for the timer, enter small, stay clean.",
+          4
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          3.8,
+          "Atentos: posible venta en NAS100.",
+          4
+        ],
+        [
+          3.8,
+          7.2,
+          "Primero espera el retroceso limpio.",
+          3
+        ],
+        [
+          7.2,
+          11.4,
+          "Entiende ATM: tiene un rango más amplio.",
+          1
+        ],
+        [
+          11.4,
+          15.8,
+          "Por eso NO arriesgues de más por operación.",
+          2
+        ],
+        [
+          15.8,
+          20.5,
+          "Faltan 2 minutos para la primera venta.",
+          1
+        ],
+        [
+          20.5,
+          25.5,
+          "Sigue el plan paso a paso con disciplina.",
+          6
+        ],
+        [
+          25.5,
+          29.8,
+          "Nuevos traders: mucho cuidado en NAS100.",
+          5
+        ],
+        [
+          29.8,
+          34.8,
+          "Cuentas de $500 a $1,000: operen SPX.",
+          6
+        ],
+        [
+          34.8,
+          39.8,
+          "SOLO si la señal cierra al terminar la vela.",
+          0
+        ],
+        [
+          39.8,
+          45.5,
+          "Esperamos el reloj, entramos pequeño y sin afán.",
+          4
+        ]
+      ]
+    },
+    {
+      "id": "live_spx_paired_accuracy",
+      "video_id": "Or3PKqruydQ",
+      "start_s": 2461,
+      "end_s": 2504,
+      "layout": "six_panel_split",
+      "top_panel": "spx_1m",
+      "bottom_panel": "spx_3m",
+      "fallback_video": "assets/class_clips/Or3PKqruydQ_spx_pair.mp4",
+      "headline_en": "WHY PAIR SPX WITH US30 & NAS100",
+      "headline_es": "¿POR QUÉ EMPAREJAR SPX?",
+      "topic": "spx_pairing",
+      "cues_en": [
+        [
+          0,
+          3.2,
+          "Coach, why did you take the SPX?",
+          6
+        ],
+        [
+          3.2,
+          7,
+          "Because I pair SPX with US30 or NAS100.",
+          3
+        ],
+        [
+          7,
+          11.5,
+          "ATM sell with ATM sell.",
+          1
+        ],
+        [
+          11.5,
+          15.2,
+          "ATM buy with ATM buy.",
+          1
+        ],
+        [
+          15.2,
+          18.5,
+          "VG buy with VG buy.",
+          1
+        ],
+        [
+          18.5,
+          22.8,
+          "SPX is really simple on that part.",
+          3
+        ],
+        [
+          22.8,
+          27.5,
+          "Can you trade it alone? Yes, you can.",
+          4
+        ],
+        [
+          27.5,
+          32,
+          "Way higher accuracy when it is PAIRED.",
+          6
+        ],
+        [
+          32,
+          37.5,
+          "SPX follows US30 sometimes and NAS100 sometimes.",
+          2
+        ],
+        [
+          37.5,
+          43,
+          "Pair it when both move in the same direction.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          3.2,
+          "Coach, ¿por qué tomaste esa entrada en SPX?",
+          6
+        ],
+        [
+          3.2,
+          7,
+          "Porque emparejo SPX con US30 o NAS100.",
+          2
+        ],
+        [
+          7,
+          11.5,
+          "Venta ATM confirmada con venta ATM.",
+          1
+        ],
+        [
+          11.5,
+          15.2,
+          "Compra ATM confirmada con compra ATM.",
+          1
+        ],
+        [
+          15.2,
+          18.5,
+          "Compra VG confirmada con compra VG.",
+          1
+        ],
+        [
+          18.5,
+          22.8,
+          "En esa parte SPX es súper directo.",
+          3
+        ],
+        [
+          22.8,
+          27.5,
+          "¿Puedes operarlo solo? Sí, pero sin filtro.",
+          3
+        ],
+        [
+          27.5,
+          32,
+          "La precisión sube muchísimo al EMPAREJARLO.",
+          5
+        ],
+        [
+          32,
+          37.5,
+          "A veces SPX sigue a US30 y a veces a NAS100.",
+          2
+        ],
+        [
+          37.5,
+          43,
+          "Empareja siempre cuando ambos confirman dirección.",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "live_demo_stop_risking_all",
+      "video_id": "Or3PKqruydQ",
+      "start_s": 1295,
+      "end_s": 1338,
+      "layout": "six_panel_split",
+      "top_panel": "us30_1m",
+      "bottom_panel": "nas_1m",
+      "fallback_video": "assets/class_clips/Or3PKqruydQ_nas_atm.mp4",
+      "headline_en": "STOP RISKING IT ALL ON ONE TRADE",
+      "headline_es": "DEJA DE ARRIESGARLO TODO",
+      "topic": "demo_discipline",
+      "cues_en": [
+        [
+          0,
+          4.5,
+          "Stop risking it all on one session.",
+          0
+        ],
+        [
+          4.5,
+          9.2,
+          "Use this time to PRACTICE with discipline.",
+          4
+        ],
+        [
+          9.2,
+          14,
+          "If you are on DEMO, stay on demo.",
+          4
+        ],
+        [
+          14,
+          19.5,
+          "Do not blow everything chasing holiday cash.",
+          3
+        ],
+        [
+          19.5,
+          24.5,
+          "Trying to force quick money today? STOP.",
+          6
+        ],
+        [
+          24.5,
+          29.5,
+          "You have a full year to build properly.",
+          5
+        ],
+        [
+          29.5,
+          35.5,
+          "I stay live so you trade WITH structure.",
+          6
+        ],
+        [
+          35.5,
+          43,
+          "Protect your account first. Practice beats ego.",
+          2
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          4.5,
+          "Deja de arriesgarlo todo en una sola sesión.",
+          3
+        ],
+        [
+          4.5,
+          9.2,
+          "Usa este tiempo para PRACTICAR con orden.",
+          4
+        ],
+        [
+          9.2,
+          14,
+          "Si estás en DEMO, quédate en demo.",
+          3
+        ],
+        [
+          14,
+          19.5,
+          "No quemes tu cuenta buscando dinero rápido.",
+          3
+        ],
+        [
+          19.5,
+          24.5,
+          "¿Forzando operaciones hoy sin plan? PARA.",
+          5
+        ],
+        [
+          24.5,
+          29.5,
+          "Tienes todo el año para construir con calma.",
+          5
+        ],
+        [
+          29.5,
+          35.5,
+          "Sigo en vivo para que operes CON estructura.",
+          6
+        ],
+        [
+          35.5,
+          43,
+          "Protege tu cuenta primero. Practicar vence al ego.",
+          2
+        ]
+      ]
+    },
+    {
+      "id": "live_survival_account_rules",
+      "video_id": "Or3PKqruydQ",
+      "start_s": 1599,
+      "end_s": 1642,
+      "layout": "six_panel_split",
+      "top_panel": "spx_1m",
+      "bottom_panel": "nas_1m",
+      "fallback_video": "assets/class_clips/Or3PKqruydQ_spx_pair.mp4",
+      "headline_en": "YOU ARE NOT A BAD TRADER",
+      "headline_es": "NO ERES UN MAL TRADER",
+      "topic": "account_survival",
+      "cues_en": [
+        [
+          0,
+          5.5,
+          "I built this to help you SURVIVE trading.",
+          6
+        ],
+        [
+          5.5,
+          11.5,
+          "The whole game is survival of your ACCOUNT.",
+          7
+        ],
+        [
+          11.5,
+          17.5,
+          "You feel like you fail because you blew it.",
+          8
+        ],
+        [
+          17.5,
+          23,
+          "You are NOT actually a bad trader.",
+          2
+        ],
+        [
+          23,
+          28.5,
+          "You just never learned how to survive.",
+          6
+        ],
+        [
+          28.5,
+          35.5,
+          "Track every stat inside your real journal.",
+          2
+        ],
+        [
+          35.5,
+          43,
+          "Control risk first and your account stays alive.",
+          1
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          5.5,
+          "Diseñé esto para ayudarte a SOBREVIVIR.",
+          5
+        ],
+        [
+          5.5,
+          11.5,
+          "Todo en el trading empieza por cuidar tu CUENTA.",
+          8
+        ],
+        [
+          11.5,
+          17.5,
+          "Sientes que fallas solo porque la quemaste.",
+          6
+        ],
+        [
+          17.5,
+          23,
+          "En realidad NO eres un mal trader.",
+          2
+        ],
+        [
+          23,
+          28.5,
+          "Solo te faltó aprender a proteger capital.",
+          5
+        ],
+        [
+          28.5,
+          35.5,
+          "Revisa tus métricas reales en cada sesión.",
+          2
+        ],
+        [
+          35.5,
+          43,
+          "Controla el riesgo al 1% y tu cuenta sobrevive.",
+          2
+        ]
+      ]
+    },
+    {
+      "id": "warroom_ruthless_risk_44s",
+      "video_id": "uoEznOQXQfI",
+      "start_s": 810.8,
+      "end_s": 854.8,
+      "layout": "single_frame",
+      "headline_en": "THE MARKET IS 10X MORE RUTHLESS",
+      "headline_es": "EL MERCADO NO PERDONA",
+      "topic": "ruthless_market",
+      "cues_en": [
+        [
+          0,
+          4.3,
+          "Some don't like my method. I know it WORKS.",
+          8
+        ],
+        [
+          4.3,
+          9.6,
+          "Think I'm ruthless? The market is 10X MORE.",
+          6
+        ],
+        [
+          9.6,
+          15.9,
+          "They take your account and ask you to fund again.",
+          3
+        ],
+        [
+          15.9,
+          22.5,
+          "No plan means the market drains every reserve.",
+          5
+        ],
+        [
+          22.5,
+          29.5,
+          "Respect your stop loss before you click.",
+          2
+        ],
+        [
+          29.5,
+          36.5,
+          "Risk 1% max so one loss never breaks you.",
+          1
+        ],
+        [
+          36.5,
+          44,
+          "Discipline protects what emotion destroys.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          4.3,
+          "A algunos no les gusta mi método, pero FUNCIONA.",
+          8
+        ],
+        [
+          4.3,
+          9.6,
+          "¿Crees que soy duro? El mercado es 10X PEOR.",
+          8
+        ],
+        [
+          9.6,
+          15.9,
+          "Te quita la cuenta y te pide fondearla otra vez.",
+          3
+        ],
+        [
+          15.9,
+          22.5,
+          "Sin plan, el mercado drena cada reserva.",
+          5
+        ],
+        [
+          22.5,
+          29.5,
+          "Respeta tu stop antes de hacer clic.",
+          2
+        ],
+        [
+          29.5,
+          36.5,
+          "Arriesga máximo 1% para seguir en juego.",
+          2
+        ],
+        [
+          36.5,
+          44,
+          "La disciplina protege lo que la emoción rompe.",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "warroom_barrier_rebuild_44s",
+      "video_id": "uoEznOQXQfI",
+      "start_s": 430,
+      "end_s": 474,
+      "layout": "single_frame",
+      "headline_en": "STOP CRASHING AT THE SAME BARRIER",
+      "headline_es": "DEJA DE CHOCAR CON LA MISMA BARRERA",
+      "topic": "barrier_discipline",
+      "cues_en": [
+        [
+          0,
+          6,
+          "You build your account up, then CRASH it.",
+          6
+        ],
+        [
+          6,
+          12.5,
+          "Hit the barrier, reset, and repeat the cycle.",
+          2
+        ],
+        [
+          12.5,
+          19.5,
+          "That is NOT a strategy problem. It is sizing.",
+          8
+        ],
+        [
+          19.5,
+          26.5,
+          "Over-leveraging turns one candle into a wipeout.",
+          0
+        ],
+        [
+          26.5,
+          34.5,
+          "Keep your lot size fixed to 1% risk.",
+          6
+        ],
+        [
+          34.5,
+          44,
+          "Break the barrier with patience, not bigger lots.",
+          2
+        ]
+      ],
+      "cues_es": [
+        [
+          0,
+          6,
+          "Subes tu cuenta y luego la DERRUMBAS.",
+          6
+        ],
+        [
+          6,
+          12.5,
+          "Chocas con la barrera, reinicias y repites.",
+          3
+        ],
+        [
+          12.5,
+          19.5,
+          "NO es falta de estrategia: es exceso de lote.",
+          0
+        ],
+        [
+          19.5,
+          26.5,
+          "Sobrelotear convierte una sola vela en desastre.",
+          0
+        ],
+        [
+          26.5,
+          34.5,
+          "Mantén tu lotaje fijo al 1% de riesgo.",
+          5
+        ],
+        [
+          34.5,
+          44,
+          "Rompe la barrera con paciencia, no con más lote.",
+          2
+        ]
+      ]
+    }
+  ]
 }
