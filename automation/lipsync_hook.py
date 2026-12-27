@@ -34,6 +34,12 @@ MAX_HOOK_S = 6.0
 DEFAULT_BREATH_PAUSE_S = 0.15
 MIN_MEDIA_BYTES = 10_000
 
+# Default Higgsfield models (Andres preference: Muse for video, Nano Banana unlimited for photos)
+HIGGSFIELD_VIDEO_MODEL = "muse_video_2_0"
+HIGGSFIELD_VIDEO_UNLIMITED = True
+HIGGSFIELD_PHOTO_MODEL = "nano_banana"
+HIGGSFIELD_PHOTO_UNLIMITED = True
+
 
 def _norm_token(token: str) -> str:
     return re.sub(r"[^a-z0-9áéíóúüñ]+", "", (token or "").lower())
@@ -281,7 +287,7 @@ def generate_lipsync_hook_via_api(
     prompt: str = "",
     timeout_s: int = 180,
 ) -> Path | None:
-    """Optionally generate a real AI lip-synced hook clip via Higgsfield Intone API.
+    """Optionally generate a real AI lip-synced hook clip via Higgsfield Muse Video 2.0 API.
 
     Requires HIGGSFIELD_API_KEY (and optional HIGGSFIELD_API_BASE) in the environment.
     Returns None cleanly whenever credentials are absent or the API is unavailable so
@@ -299,9 +305,11 @@ def generate_lipsync_hook_via_api(
         "Content-Type": "application/json",
     }
     payload = {
-        "model": os.environ.get("HIGGSFIELD_LIPSYNC_MODEL", "intone"),
+        "model": os.environ.get("HIGGSFIELD_LIPSYNC_MODEL", HIGGSFIELD_VIDEO_MODEL),
+        "mode": "generate",
+        "use_free_gens": HIGGSFIELD_VIDEO_UNLIMITED,
         "aspect_ratio": "9:16",
-        "resolution": "1080p",
+        "duration": 5,
         "prompt": prompt or (
             "Confident, calm trading creator speaking directly to camera with precise lip sync, "
             "subtle natural head nods, soft directional studio lighting, dark night-city bokeh."

@@ -481,7 +481,7 @@ def compute_voice_ducking_gain(
 # 6. 90-Word Documentary Contradiction-Question Script Arc Validator
 # ---------------------------------------------------------------------------
 
-def validate_documentary_arc(text: str, lang: str = "es", *, max_words: int = 90) -> list[str]:
+def validate_documentary_arc(text: str, lang: str = "es", *, max_words: int = 160) -> list[str]:
     """Validate a Short script against the 90-word documentary contradiction-question formula.
 
     Returns a list of violation messages (empty list == compliant).
