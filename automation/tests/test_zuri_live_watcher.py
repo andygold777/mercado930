@@ -408,3 +408,179 @@ def test_parse_preferred_window_and_service_memory_headroom():
     service = (REPO / "deploy" / "vultr" / "mercado930-zuri-watcher.service").read_text(encoding="utf-8")
     assert "MemoryHigh=96M" in service
     assert "MemoryMax=128M" in service
+
+
+def test_post_live_multi_moment_sequence_cooldown_and_cap():
+    """Post-live watcher dispatches early_finish (clip #1), then post_live_moment
+    for clips #2 (>=15m) and #3 (>=30m) respecting 15m cooldown, active GHA guard,
+    and MAX_DAILY_CLIPS=3."""
+    state = zw.empty_daily_state("2026-12-28")
+    # 45-minute finished stream (2700s >= 1800s)
+    fin = zw.parse_watch_metadata(WATCH_FINISHED_TODAY, "finToday001", now=_now(10, 20))
+
+    # 1st post-live tick -> early_finish
+    d1 = zw.decide_watch_action(_now(10, 20), streams=[fin], state=state, max_daily_clips=3, cooldown_minutes=15)
+    assert d1["action"] == "dispatch"
+    assert d1["trigger_kind"] == "early_finish"
+    assert d1["video_id"] == "finToday001"
+    state["dispatches"].append(
+        {"at_ny": _now(10, 20).isoformat(), "video_id": "finToday001", "trigger_kind": "early_finish"}
+    )
+
+    # 10 min later -> cooldown blocks clip #2
+    d_cool = zw.decide_watch_action(_now(10, 30), streams=[fin], state=state, max_daily_clips=3, cooldown_minutes=15)
+    assert d_cool["action"] == "wait"
+    assert "cooldown active" in d_cool["reason"]
+
+    # Active GHA run blocks clip #2 even after cooldown
+    d_gha = zw.decide_watch_action(
+        _now(10, 40), streams=[fin], state=state, max_daily_clips=3, cooldown_minutes=15, active_gha_run=True
+    )
+    assert d_gha["action"] == "wait"
+    assert "in_progress" in d_gha["reason"]
+
+    # 2nd post-live tick (20 min later, no active GHA run, dur=2700s >= 900s) -> post_live_moment (clip #2)
+    d2 = zw.decide_watch_action(_now(10, 40), streams=[fin], state=state, max_daily_clips=3, cooldown_minutes=15)
+    assert d2["action"] == "dispatch"
+    assert d2["trigger_kind"] == "post_live_moment"
+    assert d2["video_id"] == "finToday001"
+    assert "clip #2" in d2["reason"]
+    state["dispatches"].append(
+        {"at_ny": _now(10, 40).isoformat(), "video_id": "finToday001", "trigger_kind": "post_live_moment"}
+    )
+
+    # 3rd post-live tick (20 min later, dur=2700s >= 1800s) -> post_live_moment (clip #3)
+    d3 = zw.decide_watch_action(_now(11, 0), streams=[fin], state=state, max_daily_clips=3, cooldown_minutes=15)
+    assert d3["action"] == "dispatch"
+    assert d3["trigger_kind"] == "post_live_moment"
+    assert d3["video_id"] == "finToday001"
+    assert "clip #3" in d3["reason"]
+    state["dispatches"].append(
+        {"at_ny": _now(11, 0).isoformat(), "video_id": "finToday001", "trigger_kind": "post_live_moment"}
+    )
+
+    # 4th tick -> stops at MAX_DAILY_CLIPS=3
+    d4 = zw.decide_watch_action(_now(11, 20), streams=[fin], state=state, max_daily_clips=3, cooldown_minutes=15)
+    assert d4["action"] == "skip"
+    assert "daily cap reached" in d4["reason"]
+
+
+def test_post_live_duration_guards_short_medium_and_unknown_streams():
+    """Short streams (<15m) only get early_finish; medium streams (15m-29m) get
+    early_finish + 1 post_live_moment; unknown duration skips extra post_live_moment."""
+    # 8-minute stream (480s): >=300s glitch guard, <900s clip #2 threshold
+    short_stream = {
+        "video_id": "shortVod001",
+        "title": "Short Live",
+        "live_status": "was_live",
+        "duration_sec": 480,
+        "ny_date": "2026-12-28",
+        "start_timestamp": "2026-12-28T09:30:00-05:00",
+    }
+    state_short = zw.empty_daily_state("2026-12-28")
+    d1 = zw.decide_watch_action(_now(9, 45), streams=[short_stream], state=state_short, max_daily_clips=3)
+    assert d1["action"] == "dispatch"
+    assert d1["trigger_kind"] == "early_finish"
+    state_short["dispatches"].append(
+        {"at_ny": _now(9, 45).isoformat(), "video_id": "shortVod001", "trigger_kind": "early_finish"}
+    )
+    d2 = zw.decide_watch_action(_now(10, 5), streams=[short_stream], state=state_short, max_daily_clips=3)
+    assert d2["action"] == "skip"
+    assert "too short for post_live_moment clip #2" in d2["reason"]
+
+    # 20-minute stream (1200s): gets early_finish + clip #2, skips clip #3 (<1800s)
+    med_stream = {**short_stream, "video_id": "medVod00001", "duration_sec": 1200}
+    state_med = zw.empty_daily_state("2026-12-28")
+    state_med["dispatches"].append(
+        {"at_ny": _now(10, 0).isoformat(), "video_id": "medVod00001", "trigger_kind": "early_finish"}
+    )
+    dm2 = zw.decide_watch_action(_now(10, 20), streams=[med_stream], state=state_med, max_daily_clips=3)
+    assert dm2["action"] == "dispatch"
+    assert dm2["trigger_kind"] == "post_live_moment"
+    state_med["dispatches"].append(
+        {"at_ny": _now(10, 20).isoformat(), "video_id": "medVod00001", "trigger_kind": "post_live_moment"}
+    )
+    dm3 = zw.decide_watch_action(_now(10, 40), streams=[med_stream], state=state_med, max_daily_clips=3)
+    assert dm3["action"] == "skip"
+    assert "too short for post_live_moment clip #3" in dm3["reason"]
+
+    # Unknown duration (None): skips extra post_live_moment safely
+    unk_stream = {**short_stream, "video_id": "unkVod00001", "duration_sec": None}
+    state_unk = zw.empty_daily_state("2026-12-28")
+    state_unk["dispatches"].append(
+        {"at_ny": _now(10, 0).isoformat(), "video_id": "unkVod00001", "trigger_kind": "early_finish"}
+    )
+    du2 = zw.decide_watch_action(_now(10, 20), streams=[unk_stream], state=state_unk, max_daily_clips=3)
+    assert du2["action"] == "skip"
+    assert "dur=unknown" in du2["reason"]
+
+
+def test_post_live_moment_never_relaxes_anti_repeat_ledger(tmp_path, monkeypatch):
+    """When allow_repeat=False (used by post_live_moment), render_v10_daily must NOT
+    relax the ledger to repeat an already-used segment; shorts_engine skips cleanly."""
+    import shorts_engine as se
+    import v9_highlights as v9
+    import v9_renderer
+
+    cues = [
+        {"start": 60.0, "end": 110.0, "text": "SPX breakout 9:30 NY open risk management 1% stop loss setup"},
+    ]
+    calls: list[dict | None] = []
+
+    def fake_score(c, video_id="", ledger=None, **_kwargs):
+        calls.append(ledger)
+        return [] if ledger is not None else [{"start_s": 60.0, "end_s": 105.0, "topic": "spx_pairing", "score": 12.0}]
+
+    monkeypatch.setattr(v9_renderer, "_load_class_cues", lambda _url, _work: cues)
+    monkeypatch.setattr(v9, "score_highlight_windows", fake_score)
+    monkeypatch.setattr(v9, "load_ledger", lambda _p=None: {"used_segments": [{"video_id": "finToday001", "start_s": 60.0, "end_s": 105.0}]})
+
+    with pytest.raises(v9_renderer.NoUnusedHighlightsError):
+        v9_renderer.render_v10_daily(
+            "es",
+            {},
+            tmp_path / "work",
+            tmp_path / "out.mp4",
+            video_url="https://www.youtube.com/watch?v=finToday001",
+            update_ledger=False,
+            allow_repeat=False,
+        )
+    # Must have called score_highlight_windows ONLY with the real ledger, never ledger=None
+    assert len(calls) == 1
+    assert calls[0] is not None
+
+    # Verify shorts_engine skips cleanly with rc=0 without falling back to viral_clipping
+    viral_called = []
+    monkeypatch.setattr(se, "fetch_latest_video_meta", lambda _s, _u: {"video_id": "finToday001", "title": "Live", "url": _u})
+    import viral_clipping as vc
+    monkeypatch.setattr(vc, "render_viral_short", lambda *a, **kw: viral_called.append(True))
+
+    rc = se.main([
+        "--mode", "auto",
+        "--lang", "es",
+        "--video-url", "https://www.youtube.com/watch?v=finToday001",
+        "--clip-trigger", "post_live_moment",
+        "--dry-run",
+        "--out-dir", str(tmp_path / "out"),
+    ])
+    assert rc == 0
+    assert viral_called == []
+
+
+def test_workflow_clip_trigger_options_match_all_emitted_payloads():
+    """Every clip_trigger value emitted by build_dispatch_payload() must be listed in
+    shorts-autopost.yml inputs.clip_trigger.options and accepted by shorts_engine.py."""
+    import re
+    import shorts_engine as se
+
+    wf = (REPO / ".github" / "workflows" / "shorts-autopost.yml").read_text(encoding="utf-8")
+    m = re.search(r"clip_trigger:.*?options:\s*\[([^\]]+)\]", wf, re.S)
+    assert m is not None, "clip_trigger options block not found in shorts-autopost.yml"
+    wf_options = {opt.strip() for opt in m.group(1).split(",") if opt.strip()}
+
+    for kind in ("early_finish", "live_moment", "post_live_moment", "multi_moment"):
+        payload = zw.build_dispatch_payload({"video_id": "finToday001", "trigger_kind": kind})
+        emitted = payload["inputs"]["clip_trigger"]
+        assert emitted in wf_options, f"{emitted!r} missing from workflow options {wf_options}"
+        parsed = se.parse_args(["--clip-trigger", emitted])
+        assert parsed.clip_trigger == emitted

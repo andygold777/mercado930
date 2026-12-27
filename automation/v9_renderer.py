@@ -2500,6 +2500,10 @@ def parse_preferred_window(raw: str) -> tuple[float, float] | None:
     return (round(start_s, 1), round(end_s, 1))
 
 
+class NoUnusedHighlightsError(RuntimeError):
+    """Raised when allow_repeat=False and no unused highlight windows remain."""
+
+
 def render_v10_daily(
     lang: str,
     sources: dict[str, Any],
@@ -2513,6 +2517,7 @@ def render_v10_daily(
     update_ledger: bool = True,
     is_todays_session: bool | None = None,
     preferred_window: str = "",
+    allow_repeat: bool = True,
     now: dt.datetime | None = None,
 ) -> dict[str, Any]:
     work = Path(work)
@@ -2538,6 +2543,8 @@ def render_v10_daily(
 
     cues = _load_class_cues(url, work)
     if not cues:
+        if not allow_repeat:
+            raise NoUnusedHighlightsError(f"v10: no transcript for {vid}")
         import whisper_transcript as wt
 
         cached_id, cached_cues = wt.latest_cached_class()
@@ -2553,6 +2560,10 @@ def render_v10_daily(
             raise RuntimeError(f"v10: no transcript for {vid}")
     windows = v9.score_highlight_windows(cues, video_id=vid, ledger=ledger)
     if not windows:
+        if not allow_repeat:
+            raise NoUnusedHighlightsError(
+                f"v10: no unused high-score teaching highlights left in {vid}"
+            )
         # Every strong window was used recently: relax the anti-repeat filter.
         windows = v9.score_highlight_windows(cues, video_id=vid, ledger=None)
     if not windows:

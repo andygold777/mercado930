@@ -5562,8 +5562,8 @@ def parse_args(argv=None):
     p.add_argument(
         "--clip-trigger",
         default="standard",
-        choices=["standard", "early_finish", "live_moment"],
-        help="Trigger source: standard, early_finish (was_live), or live_moment (is_live DVR scan)",
+        choices=["standard", "early_finish", "live_moment", "post_live_moment"],
+        help="Trigger source: standard, early_finish (was_live), live_moment (is_live DVR scan), or post_live_moment (extra clip from finished VOD)",
     )
     p.add_argument(
         "--clip-window",
@@ -5707,13 +5707,13 @@ def main(argv=None) -> int:
 
     v10_result = None
     engine_choice = getattr(args, "engine", "viral")
-    # When triggered by Coach Zuri watcher (early_finish / live_moment) with a target
-    # video_url, clip that live/finished stream directly via v9_renderer (honoring
-    # clip_window) instead of viral_clipping's pre-bundled clip library.
-    if clip_trigger in ("early_finish", "live_moment") and args.video_url and args.mode != "clip":
-        try:
-            import v9_renderer  # lazy: v9_renderer imports shorts_engine
+    # When triggered by Coach Zuri watcher (early_finish / live_moment / post_live_moment)
+    # with a target video_url, clip that live/finished stream directly via v9_renderer
+    # (honoring clip_window) instead of viral_clipping's pre-bundled clip library.
+    if clip_trigger in ("early_finish", "live_moment", "post_live_moment") and args.video_url and args.mode != "clip":
+        import v9_renderer  # lazy: v9_renderer imports shorts_engine
 
+        try:
             v10_result = v9_renderer.render_v10_daily(
                 lang, sources, work, out_mp4,
                 video_meta=video_meta,
@@ -5722,12 +5722,19 @@ def main(argv=None) -> int:
                 update_ledger=not args.dry_run,
                 is_todays_session=True,
                 preferred_window=clip_window,
+                allow_repeat=(clip_trigger != "post_live_moment"),
                 now=now,
             )
             meta.update(v10_result)
             mode_used = "recap"
             log(f"Watcher {clip_trigger} v10 Studio render ok (window={clip_window or 'auto'}, topic={v10_result.get('topic')})")
+        except v9_renderer.NoUnusedHighlightsError as e:
+            log(f"Watcher {clip_trigger}: no unused distinct moment left ({e}); skipping cleanly without publishing")
+            return 0
         except Exception as e:
+            if clip_trigger == "post_live_moment":
+                log(f"Watcher post_live_moment unavailable ({e}); skipping cleanly without fallback")
+                return 0
             v10_result = None
             log(f"Watcher {clip_trigger} v10 Studio unavailable, falling back to default engine: {e}")
     if v10_result is None and engine_choice == "viral" and args.mode != "clip":
