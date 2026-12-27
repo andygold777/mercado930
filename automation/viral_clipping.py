@@ -46,6 +46,10 @@ DEFAULT_SLOT = "midday_recap"
 EXPLORE_EVERY_N_DAYS = 5
 # Bias rotation toward Andres's favorite Format A (reaction) while rotating all 3 cleanly with zero consecutive repeats
 FORMAT_ROTATION: tuple[str, ...] = ("reaction", "pure_zuri", "reaction", "candle_breakdown")
+
+# Target vertical Short duration window: fuller 40-55s breakdown, strictly under 60s (1 min max)
+SHORT_TARGET_MIN_S: float = 38.0
+SHORT_TARGET_MAX_S: float = 59.0
 SHIRT_ORDER: tuple[str, ...] = ("charcoal", "olive", "cream", "navy", "burgundy", "heather", "slate")
 
 # 5 approved tailored VG blazer ("gabán") looks rotated across ALL Shorts formats & thumbnails
@@ -314,157 +318,118 @@ ANDRES_HOOKS: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
-# 6 distinct punchy scripts per language for Format C (candle_breakdown) — zero infomercials!
+# 7 rich step-by-step scripts per language for Format C (candle_breakdown) — 40-55s (strictly <60s)
 BREAKDOWN_SCRIPTS: dict[str, list[dict[str, Any]]] = {
     "es": [
         {
             "id": "es_liquidity_sweep",
             "headline": "BARRIDO DE LIQUIDEZ 9:30",
             "topic": "liquidity_sweep",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
                 "A las nueve y media el precio barre el mínimo previo para sacar stops débiles. "
-                "El novato vende en pánico justo en el piso. "
-                "El trader disciplinado espera que la vela recupere el nivel con cuerpo limpio antes de actuar."
+                "¿Por qué tantos traders venden en pánico justo cuando el piso empieza a absorber órdenes? "
+                "Mira la estructura paso a paso en SPX y NAS100: primero se acumula liquidez debajo del bajo de premercado. "
+                "Cuando suena la campana de Nueva York, la primera vela perfora ese nivel con mecha rápida y dispara las salidas automáticas de los impacientes. "
+                "Como enseña Coach Zuri, una mecha por sí sola nunca es señal de entrada. "
+                "El trader disciplinado espera que la siguiente vela cierre de vuelta sobre el nivel con cuerpo limpio, define su invalidación exacta y limita el riesgo máximo al uno por ciento por operación. "
+                "Tienes el recuento completo en el perfil. ¿Tú vendes el barrido o esperas el cierre?"
             ),
-            "cues": [
-                (0.0, 1.5, "A LAS 9:30", 2),
-                (1.5, 3.1, "EL PRECIO BARRE", 2),
-                (3.1, 4.4, "EL MÍNIMO PREVIO", 1),
-                (4.4, 5.8, "PARA SACAR STOPS DÉBILES.", 2),
-                (5.8, 7.2, "EL NOVATO VENDE", 2),
-                (7.2, 8.6, "EN PÁNICO JUSTO", 1),
-                (8.6, 9.8, "EN EL PISO.", 2),
-                (9.8, 11.2, "EL TRADER DISCIPLINADO", 2),
-                (11.2, 12.6, "ESPERA QUE LA VELA", 3),
-                (12.6, 14.0, "RECUPERE EL NIVEL", 0),
-                (14.0, 15.4, "CON CUERPO LIMPIO", 1),
-                (15.4, 16.5, "ANTES DE ACTUAR.", 2),
-            ],
+            "cues": [],
         },
         {
             "id": "es_fakeout_930",
             "headline": "LA TRAMPA DE LAS 9:30",
             "topic": "fakeout_930",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
                 "La primera vela de Nueva York casi siempre amaga hacia un lado para atrapar impacientes. "
-                "Si persigues el primer impulso sin cierre confirmado, entras tarde y con stop caro. "
-                "Deja que el ruido pase y lee la estructura real."
+                "¿Por qué tantos operadores compran el primer impulso verde justo antes de que el precio se dé la vuelta? "
+                "En SPX y US30, los primeros noventa segundos descargan órdenes pendientes de la noche y crean rupturas falsas sobre el máximo previo. "
+                "Si persigues ese empuje sin cierre confirmado, terminas entrando tarde y con un stop demasiado ancho. "
+                "El método de Coach Zuri es directo: deja pasar el ruido inicial, observa si el cuerpo sostiene la ruptura en el retroceso hacia zona ATM y define tu punto de salida antes de hacer clic. "
+                "Nunca arriesgues más del uno por ciento del capital en la apertura. "
+                "Revisa el plan diario en el perfil. ¿Persigues el primer amague o lees la estructura?"
             ),
-            "cues": [
-                (0.0, 1.7, "LA PRIMERA VELA", 2),
-                (1.7, 3.4, "AMAGA A UN LADO", 0),
-                (3.4, 5.1, "PARA ATRAPAR.", 1),
-                (5.1, 6.9, "SI PERSIGUES", 1),
-                (6.9, 8.7, "SIN CONFIRMACIÓN,", 1),
-                (8.7, 10.5, "ENTRAS TARDE.", 1),
-                (10.5, 12.4, "DEJA PASAR", 1),
-                (12.4, 14.2, "EL RUIDO INICIAL.", 1),
-                (14.2, 16.0, "LEE LA ESTRUCTURA.", 2),
-            ],
+            "cues": [],
         },
         {
             "id": "es_confirmation_patience",
             "headline": "ESPERA EL CIERRE",
             "topic": "confirmation_patience",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
-                "Una mecha larga no es confirmación. "
-                "Muchos entran a mitad de vela porque temen quedarse fuera del movimiento. "
-                "Esperar diez segundos al cierre te ahorra las entradas impulsivas que destruyen la semana."
+                "Una mecha larga a las nueve y media nunca es confirmación real de dirección. "
+                "¿Por qué tantos traders entran a mitad de vela si saben que en diez segundos puede cerrarse en contra? "
+                "Porque el miedo a quedarse fuera pesa más que el plan cuando NAS100 y SPX se aceleran en la campana. "
+                "Observa cómo cambia todo cuando esperas el cierre completo: la mecha muestra dónde hubo rechazo, pero solo el cuerpo confirma quién controla el nivel. "
+                "Coach Zuri repite esta regla todos los días: espera confirmación limpia, respeta tu zona ATM y mantén el riesgo estricto en uno por ciento máximo. "
+                "Esos segundos de paciencia te ahorran las entradas impulsivas que arruinan la semana. "
+                "Guarda la guía paso a paso en el perfil. ¿Entras con la mecha o esperas el cierre?"
             ),
-            "cues": [
-                (0.0, 1.7, "UNA MECHA LARGA", 1),
-                (1.7, 3.2, "NO ES SEÑAL.", 0),
-                (3.2, 5.0, "MUCHOS ENTRAN", 1),
-                (5.0, 6.8, "A MITAD DE VELA", 3),
-                (6.8, 8.5, "POR ANSIEDAD.", 1),
-                (8.5, 10.4, "ESPERA EL CIERRE", 2),
-                (10.4, 12.3, "Y EVITA ENTRADAS", 2),
-                (12.3, 14.5, "IMPULSIVAS.", 0),
-            ],
+            "cues": [],
         },
         {
             "id": "es_invalidation_first",
             "headline": "INVALIDACIÓN PRIMERO",
             "topic": "invalidation_first",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
-                "Antes de pensar cuánto puede subir una vela, marca exactamente dónde tu idea queda inválida. "
-                "Si no sabes dónde sales con pérdida pequeña, no tienes un plan, estás adivinando. "
-                "Protege el capital primero."
+                "Antes de imaginar cuánto puede correr una vela, marca exactamente dónde tu idea queda inválida. "
+                "¿Por qué tantos traders calculan su objetivo primero y deciden el stop cuando ya están en pérdida? "
+                "Sin un punto claro de invalidación en SPX, NAS100 o US30, no estás ejecutando un plan, estás improvisando bajo presión. "
+                "Hazlo al revés antes de las nueve y media: ubica el nivel estructural que invalida tu lectura, calcula el tamaño exacto de posición para arriesgar máximo uno por ciento y acepta ese escenario desde antes de entrar. "
+                "Como insiste Coach Zuri, proteger el capital te mantiene en el juego para la siguiente sesión limpia. "
+                "Tienes la guía de gestión de riesgo en el perfil. ¿Defines tu salida antes de entrar o improvisas en vivo?"
             ),
-            "cues": [
-                (0.0, 1.8, "ANTES DE ENTRAR,", 2),
-                (1.8, 3.6, "MARCA TU PUNTO", 2),
-                (3.6, 5.3, "DE INVALIDACIÓN.", 1),
-                (5.3, 7.2, "SI NO SABES", 2),
-                (7.2, 9.0, "DÓNDE SALES,", 1),
-                (9.0, 10.8, "NO TIENES PLAN.", 2),
-                (10.8, 12.6, "ESTÁS ADIVINANDO.", 1),
-                (12.6, 14.8, "PROTEGE TU CAPITAL.", 2),
-            ],
+            "cues": [],
         },
         {
             "id": "es_premarket_levels",
             "headline": "NIVELES ANTES DE 9:30",
             "topic": "premarket_levels",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
-                "Los mejores trades de la apertura se preparan diez minutos antes de la campana. "
-                "Marca el alto y el bajo del premercado y deja de improvisar en vivo. "
-                "Cuando el precio llega a tu zona, solo ejecutas."
+                "Las mejores ejecuciones de la apertura se preparan diez minutos antes de que suene la campana. "
+                "¿Por qué tantos operadores abren el gráfico a las nueve veintinueve y pretenden reaccionar con calma? "
+                "Cuando llegas tarde frente a SPX y NAS100, cada vela rápida parece urgente y terminas persiguiendo ruido. "
+                "Construye una rutina simple antes de las nueve y media: marca el alto y el bajo del premercado, señala el cierre del día anterior y define qué confirmación de cuerpo necesitas en tu zona ATM. "
+                "Con esos niveles trazados y un límite estricto del uno por ciento de riesgo, como enseña Coach Zuri, solo esperas que el precio llegue a ti. "
+                "Encuentra el resumen diario en el perfil. ¿Llegas preparado a las nueve y media o improvisas?"
             ),
-            "cues": [
-                (0.0, 1.8, "SE PREPARAN", 1),
-                (1.8, 3.6, "ANTES DE LA CAMPANA.", 3),
-                (3.6, 5.4, "MARCA ALTO Y BAJO", 1),
-                (5.4, 7.2, "DEL PREMERCADO.", 1),
-                (7.2, 9.1, "DEJA DE IMPROVISAR", 2),
-                (9.1, 10.9, "EN VIVO.", 1),
-                (10.9, 12.8, "LLEGA A TU ZONA,", 3),
-                (12.8, 14.8, "SOLO EJECUTAS.", 1),
-            ],
+            "cues": [],
         },
         {
             "id": "es_first_candle_trap",
             "headline": "NO PERSIGAS VELAS",
             "topic": "first_candle_trap",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
-                "Cuando ves una vela verde gigante a las nueve treinta y uno, el movimiento ya ocurrió. "
-                "Comprar en el pico te deja sin espacio para respirar en el retroceso. "
-                "La paciencia paga más que la prisa."
+                "Cuando ves una vela verde gigante a las nueve treinta y uno, el movimiento fácil ya ocurrió. "
+                "¿Por qué tantos traders compran en el extremo superior justo cuando empieza el retroceso normal? "
+                "Porque confunden impulso rápido con buena relación riesgo beneficio en SPX y US30. "
+                "Si compras en el pico de la expansión, tu stop lógico queda demasiado lejos y cualquier pausa natural te saca antes de continuar. "
+                "Aplica la disciplina que enseña Coach Zuri: deja que la primera vela termine su recorrido, espera el retroceso ordenado hacia zona ATM con rechazo claro y limita cada intento al uno por ciento máximo de riesgo. "
+                "La paciencia paga más que la prisa en la apertura. "
+                "Consulta el mapa de niveles en el perfil. ¿Persigues la vela gigante o esperas el retroceso?"
             ),
-            "cues": [
-                (0.0, 1.8, "VELA GIGANTE", 1),
-                (1.8, 3.6, "A LAS 9:31:", 2),
-                (3.6, 5.3, "YA OCURRIÓ.", 1),
-                (5.3, 7.2, "COMPRAR EN EL PICO", 3),
-                (7.2, 9.1, "TE DEJA ATRAPADO", 2),
-                (9.1, 11.0, "EN EL RETROCESO.", 2),
-                (11.0, 13.0, "LA PACIENCIA PAGA", 1),
-                (13.0, 14.8, "MÁS QUE LA PRISA.", 3),
-            ],
+            "cues": [],
         },
         {
             "id": "es_paradoja_primera_vela",
             "headline": "LA PARADOJA 9:30",
             "topic": "first_candle_trap",
-            "narrative_arc": "contradiction_question_90w",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
                 "La vela más grande de las nueve y media parece la más obvia, pero es la que más stops limpia. "
-                "¿Por qué tantos traders entran justo cuando el movimiento ya corrió? "
-                "Porque confunden velocidad con confirmación en SPX. "
-                "Quien espera el retroceso a zona ATM con riesgo máximo del uno por ciento opera con estructura, no con impulso. "
-                "¿Y tú persigues la campana o esperas tu zona?"
+                "¿Por qué tantos traders entran justo cuando el movimiento inicial ya recorrió casi todo su rango? "
+                "Porque confunden velocidad con confirmación real en SPX y NAS100. "
+                "Mira la paradoja con calma: mientras los impacientes persiguen el pico de la primera expansión, el precio retrocede para probar el nivel roto y barrer stops mal ubicados. "
+                "Quien aplica el enfoque de Coach Zuri espera ese retroceso a zona ATM, verifica el cierre con cuerpo limpio y mantiene un riesgo máximo del uno por ciento por operación. "
+                "Así operas estructura y no impulso emocional. "
+                "Tienes el resumen completo en el perfil. ¿Y tú persigues la campana o esperas tu zona?"
             ),
-            "cues": [
-                (0.0, 2.0, "LA VELA MÁS GRANDE", 2),
-                (2.0, 4.0, "LIMPIA MÁS STOPS.", 2),
-                (4.0, 6.2, "¿POR QUÉ ENTRAN", 2),
-                (6.2, 8.2, "CUANDO YA CORRIÓ?", 2),
-                (8.2, 10.2, "VELOCIDAD NO ES", 0),
-                (10.2, 12.2, "CONFIRMACIÓN EN SPX.", 0),
-                (12.2, 14.6, "ESPERA ZONA ATM", 1),
-                (14.6, 17.0, "CON RIESGO DEL 1%.", 3),
-                (17.0, 19.2, "¿PERSIGUES O ESPERAS?", 0),
-            ],
+            "cues": [],
         },
     ],
     "en": [
@@ -472,145 +437,111 @@ BREAKDOWN_SCRIPTS: dict[str, list[dict[str, Any]]] = {
             "id": "en_liquidity_sweep",
             "headline": "THE 9:30 LIQUIDITY SWEEP",
             "topic": "liquidity_sweep",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
-                "At nine thirty sharp, price sweeps the prior low to clear weak stops. "
-                "Impatient traders panic sell right at the bottom. "
-                "Wait for the candle to reclaim the level with a clean body before you act."
+                "At nine thirty sharp, price sweeps the prior low to clear weak stops before choosing direction. "
+                "Why do so many traders panic sell right at the bottom just as buyers start absorbing orders? "
+                "Walk through the structure step by step on SPX and NAS100: liquidity builds right beneath the premarket low. "
+                "When the New York bell rings, the opening candle stabs below that level with a fast wick and triggers impatient stops. "
+                "As Coach Zuri teaches, a wick alone is never an entry signal. "
+                "A disciplined trader waits for the next candle to close back above the level with a clean body, marks exact invalidation, and caps risk strictly at one percent per trade. "
+                "Full breakdown is linked on the profile. Do you sell the sweep or wait for the reclaim?"
             ),
-            "cues": [
-                (0.0, 1.5, "AT 9:30 SHARP,", 1),
-                (1.5, 3.2, "PRICE SWEEPS", 1),
-                (3.2, 4.8, "THE PRIOR LOW.", 2),
-                (4.8, 6.5, "RETAIL PANIC SELLS", 1),
-                (6.5, 8.1, "AT THE BOTTOM.", 2),
-                (8.1, 9.9, "WAIT FOR RECLAIM", 2),
-                (9.9, 11.8, "WITH A CLEAN BODY", 2),
-                (11.8, 13.8, "BEFORE YOU ACT.", 2),
-            ],
+            "cues": [],
         },
         {
             "id": "en_fakeout_930",
-            "headline": "THE 9:30 FAKEOUT",
+            "headline": "THE 9:30 FAKEOUT TRAP",
             "topic": "fakeout_930",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
-                "The opening bell candle loves to fake one direction just to trap fast fingers. "
-                "Chasing the first spike without a closed candle gives you the worst entry and widest stop. "
-                "Let the noise settle and read real structure."
+                "The first New York candle almost always fakes one direction to trap impatient entries. "
+                "Why do so many traders buy the very first green surge right before price snaps back into range? "
+                "On SPX and US30, the opening ninety seconds clear overnight order flow and create false breakouts above the premarket high. "
+                "Chasing that burst without a confirmed close leaves you entering late with an expensive stop. "
+                "Coach Zuri keeps the rule simple: let the initial noise settle, watch whether a clean body holds the pullback into your ATM zone, and define your exit before clicking. "
+                "Keep risk capped at one percent maximum on every open. "
+                "Daily notes are on the profile. Do you chase the fakeout or read the structure?"
             ),
-            "cues": [
-                (0.0, 1.7, "THE OPENING CANDLE", 2),
-                (1.7, 3.4, "FAKES ONE WAY", 0),
-                (3.4, 5.1, "TO TRAP YOU.", 1),
-                (5.1, 6.9, "CHASING THE SPIKE", 2),
-                (6.9, 8.7, "WITHOUT A CLOSE", 2),
-                (8.7, 10.5, "WIDENS YOUR STOP.", 2),
-                (10.5, 12.4, "LET NOISE SETTLE.", 1),
-                (12.4, 14.4, "READ REAL STRUCTURE.", 2),
-            ],
+            "cues": [],
         },
         {
             "id": "en_confirmation_patience",
             "headline": "WAIT FOR THE CLOSE",
             "topic": "confirmation_patience",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
-                "A fast wick is not confirmation. "
-                "Most traders jump mid-candle because they hate missing a move. "
-                "Waiting ten extra seconds for the close filters out the impulsive trades that wreck your week."
+                "A long wick at nine thirty is never real confirmation of trend direction. "
+                "Why do so many traders enter mid-candle when ten seconds can flip the entire bar against them? "
+                "Because fear of missing out feels louder than the plan when NAS100 and SPX accelerate at the bell. "
+                "Watch what changes when you wait for the full close: the wick shows where rejection appeared, while the body confirms who actually controls the level. "
+                "Coach Zuri repeats this discipline every session: wait for clean confirmation, respect your ATM zone, and enforce a strict one percent risk limit. "
+                "Those few patient seconds save you from impulsive entries that ruin the week. "
+                "Check the step-by-step guide on the profile. Do you click the wick or wait for the close?"
             ),
-            "cues": [
-                (0.0, 1.6, "A FAST WICK", 2),
-                (1.6, 3.2, "IS NOT CONFIRMATION.", 2),
-                (3.2, 5.0, "MOST JUMP IN", 1),
-                (5.0, 6.8, "MID-CANDLE", 0),
-                (6.8, 8.6, "OUT OF FOMO.", 2),
-                (8.6, 10.5, "WAIT 10 SECONDS", 1),
-                (10.5, 12.4, "FOR THE CLOSE.", 2),
-                (12.4, 14.4, "PROTECT YOUR WEEK.", 2),
-            ],
+            "cues": [],
         },
         {
             "id": "en_invalidation_first",
             "headline": "INVALIDATION FIRST",
             "topic": "invalidation_first",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
                 "Before you imagine how far a candle can run, mark the exact price that proves you wrong. "
-                "If you don't know your exit before clicking, you're not trading a plan, you're guessing. "
-                "Define risk first."
+                "Why do so many traders calculate upside first and only think about their stop once they are underwater? "
+                "Without a clear invalidation point on SPX, NAS100, or US30, you are not executing a plan, you are guessing under pressure. "
+                "Flip the sequence before nine thirty: mark the structural level that invalidates your read, size your position so maximum loss stays at one percent, and accept that exit before entering. "
+                "As Coach Zuri emphasizes, protecting capital keeps you sharp for the next clean setup. "
+                "See the risk sizing guide on the profile. Do you define invalidation first or improvise live?"
             ),
-            "cues": [
-                (0.0, 1.8, "BEFORE YOU CLICK,", 2),
-                (1.8, 3.6, "MARK WHERE YOU'RE", 2),
-                (3.6, 5.3, "PROVEN WRONG.", 1),
-                (5.3, 7.1, "NO DEFINED EXIT", 2),
-                (7.1, 8.9, "MEANS NO PLAN.", 2),
-                (8.9, 10.8, "YOU'RE GUESSING.", 1),
-                (10.8, 12.6, "DEFINE YOUR RISK", 2),
-                (12.6, 14.4, "FIRST.", 0),
-            ],
+            "cues": [],
         },
         {
             "id": "en_premarket_levels",
             "headline": "MARK LEVELS PRE-OPEN",
             "topic": "premarket_levels",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
-                "Your cleanest open setups are mapped ten minutes before the bell rings. "
-                "Mark the premarket high and low so you never improvise under pressure. "
-                "When price reaches your zone, you simply execute."
+                "Your cleanest opening setups are mapped ten minutes before the New York bell rings. "
+                "Why do so many traders open their charts at nine twenty nine and expect calm decision making? "
+                "When you arrive late to SPX and NAS100, every fast candle feels urgent and pulls you into random noise. "
+                "Build a repeatable pre-open routine: mark the premarket high and low, highlight the prior session close, and decide what candle body confirmation you need inside your ATM zone. "
+                "With levels set and risk capped strictly at one percent, as Coach Zuri teaches, you simply wait for price to reach your zone. "
+                "Full daily recap is on the profile. Do you map levels early or wing it at the bell?"
             ),
-            "cues": [
-                (0.0, 1.8, "CLEANEST SETUPS", 1),
-                (1.8, 3.6, "ARE MAPPED EARLY.", 2),
-                (3.6, 5.4, "MARK PREMARKET", 1),
-                (5.4, 7.2, "HIGH AND LOW.", 0),
-                (7.2, 9.1, "STOP IMPROVISING", 1),
-                (9.1, 10.9, "UNDER PRESSURE.", 1),
-                (10.9, 12.7, "PRICE HITS ZONE,", 2),
-                (12.7, 14.5, "SIMPLY EXECUTE.", 1),
-            ],
+            "cues": [],
         },
         {
             "id": "en_first_candle_trap",
             "headline": "STOP CHASING CANDLES",
             "topic": "first_candle_trap",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
                 "When you see a giant green candle at nine thirty one, the easy part already happened. "
-                "Buying the top leaves zero breathing room on the normal pullback. "
-                "Patience beats speed at the open."
+                "Why do so many traders buy the extreme top right before the normal pullback begins? "
+                "Because they confuse fast momentum with clean risk-to-reward on SPX and US30. "
+                "Buying the peak of expansion puts your logical stop too far away, so any routine pause shakes you out before continuation. "
+                "Follow the patience Coach Zuri preaches: let the opening expansion finish, wait for an orderly pullback into your ATM zone with clear rejection, and cap every attempt at one percent risk. "
+                "Patience pays far more than speed at the open. "
+                "See the level map on the profile. Do you chase the giant candle or wait for the pullback?"
             ),
-            "cues": [
-                (0.0, 1.8, "GIANT GREEN CANDLE", 2),
-                (1.8, 3.6, "AT 9:31 OPEN:", 1),
-                (3.6, 5.4, "IT ALREADY MOVED.", 2),
-                (5.4, 7.2, "BUYING THE TOP", 2),
-                (7.2, 9.1, "GETS SHAKEN OUT", 1),
-                (9.1, 11.0, "ON THE PULLBACK.", 2),
-                (11.0, 12.8, "PATIENCE BEATS", 0),
-                (12.8, 14.5, "SPEED EVERY TIME.", 0),
-            ],
+            "cues": [],
         },
         {
             "id": "en_first_candle_paradox",
             "headline": "THE 9:30 PARADOX",
             "topic": "first_candle_trap",
-            "narrative_arc": "contradiction_question_90w",
+            "narrative_arc": "contradiction_question_1min",
             "spoken": (
                 "The biggest candle at nine thirty looks like the safest breakout, yet it sweeps the most stops. "
-                "Why do so many traders click right after the move already happened? "
-                "Because they mistake speed for structure on SPX. "
-                "Waiting for the ATM pullback with a strict one percent risk cap lets you trade a plan instead of noise. "
-                "Do you chase the bell or wait for your zone?"
+                "Why do so many traders click right after the opening move has already traveled most of its range? "
+                "Because they mistake raw speed for confirmed structure on SPX and NAS100. "
+                "Look closely at the paradox: while impatient buyers chase the peak of the first surge, price pulls back to retest the broken level and clear tight stops. "
+                "Following Coach Zuri's discipline means waiting for that ATM zone pullback, confirming a clean candle close, and keeping risk strictly capped at one percent. "
+                "That turns morning noise into structured execution. "
+                "Full notes are on the profile. Do you chase the bell or wait for your zone?"
             ),
-            "cues": [
-                (0.0, 2.0, "THE BIGGEST CANDLE", 1),
-                (2.0, 4.0, "SWEEPS THE MOST STOPS.", 3),
-                (4.0, 6.2, "WHY CLICK AFTER", 1),
-                (6.2, 8.2, "IT ALREADY MOVED?", 2),
-                (8.2, 10.2, "SPEED IS NOT", 0),
-                (10.2, 12.2, "STRUCTURE ON SPX.", 0),
-                (12.2, 14.6, "WAIT FOR ATM ZONE", 2),
-                (14.6, 17.0, "AT 1% MAX RISK.", 1),
-                (17.0, 19.2, "CHASE OR WAIT?", 0),
-            ],
+            "cues": [],
         },
     ],
 }
@@ -1996,7 +1927,7 @@ def render_viral_short(
 
         zuri_clip = select_zuri_clip_for_date(lang, when, manifest=manifest, clip_id=clip_id)
         z_start = float(zuri_clip["start_s"])
-        z_dur = min(20.0, float(zuri_clip["end_s"]) - z_start)
+        z_dur = min(max(12.0, SHORT_TARGET_MAX_S - hook_dur - closing_dur), float(zuri_clip["end_s"]) - z_start)
 
         # 1) Hook clip with subtle dynamic zoom + captions
         hook_ass = build_viral_ass(hook["cues"], work / "hook.ass", margin_v=dc.safe_ass_margin_v(500))
@@ -2085,7 +2016,7 @@ def render_viral_short(
         # Format B: Instant cold open straight into Coach Zuri's real voice (OpusClip / Hormozi)
         zuri_clip = select_zuri_clip_for_date(lang, when, manifest=manifest, clip_id=clip_id)
         z_start = float(zuri_clip["start_s"])
-        z_dur = min(20.0, float(zuri_clip["end_s"]) - z_start)
+        z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), float(zuri_clip["end_s"]) - z_start)
 
         zuri_audio = work / "zuri_voice.wav"
         z_fade_st = max(0.0, z_dur - 0.15)
@@ -2203,7 +2134,7 @@ def render_viral_short(
             rest_spoken, lang, work / "breakdown_rest_tts.mp3", rate="+8%"
         )
         rest_tts_dur = ffprobe_duration(rest_mp3)
-        rest_dur = max(8.0, min(17.0, rest_tts_dur + 0.55))
+        rest_dur = max(10.0, min(max(10.0, SHORT_TARGET_MAX_S - hook_dur - closing_dur), rest_tts_dur + 0.55))
         rest_cues = dc.build_verbatim_cues_from_word_timings(
             rest_spoken, rest_timings, rest_tts_dur, lang=lang
         )
@@ -2238,7 +2169,7 @@ def render_viral_short(
             script["spoken"], lang, work / "breakdown_tts.mp3", rate="+8%"
         )
         tts_dur = ffprobe_duration(tts_mp3)
-        body_dur = max(16.0, min(21.5, tts_dur + 0.6))
+        body_dur = max(16.0, min(max(16.0, SHORT_TARGET_MAX_S - closing_dur), tts_dur + 0.6))
         hook_dur = lh.compute_first_sentence_hook_duration(
             script["spoken"], word_timings, tts_dur
         )
