@@ -82,7 +82,7 @@ REACT_CAPTION_MARGIN_L = 352  # strictly right of PiP (36 + 290 = 326)
 REACT_CAPTION_MARGIN_R = 128  # strictly left of mobile UI right-edge buttons
 REACT_CAPTION_MARGIN_V = 360  # vertically centered inside y=1280..1620
 REACT_CAPTION_FONT_SIZE = 54
-DEFAULT_AUDIO_FADE_OUT_S = 0.18
+DEFAULT_AUDIO_FADE_OUT_S = 0.35
 
 AVATARS_DIR = REPO_ROOT / "assets" / "avatars"
 CANONICAL_WARDROBE_DIR = Path("/workspace/andres-reference/blazer_wardrobe")
@@ -448,7 +448,7 @@ def snap_clip_end_to_clean_boundary(
     cues: list[tuple[Any, ...]] | None = None,
     min_dur_s: float = 28.0,
     max_dur_s: float = 46.0,
-    search_window_s: float = 4.0,
+    search_window_s: float = 4.5,
 ) -> float:
     """Snap Coach Zuri's clip duration strictly to a clean sentence boundary or speech pause.
 
@@ -573,6 +573,43 @@ def resolve_reaction_pip_clip(
         if info["has_video"] and info["duration"] >= 2.0:
             return cand
     return None
+
+
+def measure_video_motion(
+    path: Path,
+    sample_times: list[float] | None = None,
+    *,
+    crop: str | None = None,
+) -> list[float]:
+    """Return consecutive frame-to-frame mean absolute RGB pixel differences (0-255)."""
+    info = probe_streams(path)
+    dur = float(info.get("duration") or 0.0)
+    if not info.get("has_video") or dur < 0.8:
+        return []
+    if sample_times is None:
+        step = max(0.5, (dur - 0.6) / 4.0)
+        sample_times = [round(min(dur - 0.2, 0.3 + i * step), 3) for i in range(5)]
+    vf = f"crop={crop},scale=120:-2" if crop else "scale=120:-2"
+    frames: list[bytes] = []
+    for t in sample_times:
+        if t < 0 or t >= dur:
+            continue
+        cmd = [
+            "ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(path),
+            "-vframes", "1", "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ]
+        proc = subprocess.run(cmd, capture_output=True, timeout=30)
+        if proc.returncode == 0 and proc.stdout:
+            frames.append(proc.stdout)
+    diffs: list[float] = []
+    for i in range(len(frames) - 1):
+        a, b = frames[i], frames[i + 1]
+        n = min(len(a), len(b))
+        if n == 0:
+            continue
+        total = sum(abs(a[k] - b[k]) for k in range(n))
+        diffs.append(round(total / n, 3))
+    return diffs
 
 
 def prepare_reaction_pip_video(
@@ -998,7 +1035,7 @@ def render_zuri_six_panel_split(
 ) -> Path:
     """Render 1080x1920 9:16 split-screen of Coach Zuri's REAL live 6-panel stream (optional Andres Reaction PiP)."""
     a_start = start_s if audio_start_s is None else audio_start_s
-    fade_d = max(0.15, min(0.25, float(fade_out_s)))
+    fade_d = max(0.20, min(0.45, float(fade_out_s)))
     fade_st = max(0.0, dur_s - fade_d)
     top_crop = _panel_crop_expr(top_panel)
     bot_crop = _panel_crop_expr(bottom_panel)
@@ -1028,7 +1065,7 @@ def render_zuri_six_panel_split(
     next_idx = 3
     pip_idx: int | None = None
     if use_pip:
-        cmd.extend(["-stream_loop", "-1", "-i", str(reaction_pip_video)])
+        cmd.extend(["-an", "-stream_loop", "-1", "-i", str(reaction_pip_video)])
         pip_idx = next_idx
         next_idx += 1
 
@@ -1101,7 +1138,7 @@ def render_zuri_single_frame(
     fade_out_s: float = DEFAULT_AUDIO_FADE_OUT_S,
 ) -> Path:
     """Render 1080x1920 9:16 real Coach Zuri video (single-frame/webcam/War Room) with ZERO B-roll."""
-    fade_d = max(0.15, min(0.25, float(fade_out_s)))
+    fade_d = max(0.20, min(0.45, float(fade_out_s)))
     fade_st = max(0.0, dur_s - fade_d)
     v_info = probe_streams(video_src)
     v_seek = start_s if v_info["duration"] > start_s + 5.0 else 0.0
@@ -1116,7 +1153,7 @@ def render_zuri_single_frame(
     next_idx = 2
     pip_idx: int | None = None
     if use_pip:
-        cmd.extend(["-stream_loop", "-1", "-i", str(reaction_pip_video)])
+        cmd.extend(["-an", "-stream_loop", "-1", "-i", str(reaction_pip_video)])
         pip_idx = next_idx
         next_idx += 1
 

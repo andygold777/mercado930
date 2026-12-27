@@ -203,6 +203,7 @@ class ZuriLiveClippingTests(unittest.TestCase):
                     mock.patch.object(vc, "_render_closing_clip", return_value=Path(td) / "closing.mp4"),
                     mock.patch.object(vc, "_render_host_ab_segment", return_value=(fake_seg, 5.0, "real_ai_lipsync_clip")),
                     mock.patch.object(zlc, "download_youtube_segment", return_value=None),
+                    mock.patch.object(vc, "resolve_chart_source_path", return_value=None),
                 ):
                     with self.assertRaises(RuntimeError) as ctx:
                         vc.render_viral_short(
@@ -210,6 +211,110 @@ class ZuriLiveClippingTests(unittest.TestCase):
                         )
                     self.assertIn("refusing to substitute generic B-roll", str(ctx.exception))
 
+
+    def test_repo_reaction_pip_is_muted_and_genuinely_animated(self):
+        pip = zlc.resolve_reaction_pip_clip("blazer_01_charcoal_white")
+        self.assertIsNotNone(pip)
+        info = zlc.probe_streams(pip)
+        self.assertTrue(info["has_video"])
+        self.assertFalse(info["has_audio"], "Reaction PiP asset MUST be muted (-an) to prevent audio bleed")
+        diffs = zlc.measure_video_motion(pip, [0.5, 2.5, 5.0, 7.5, 9.0])
+        self.assertGreaterEqual(len(diffs), 3)
+        self.assertGreater(min(diffs), 2.0, f"Reaction PiP looks frozen/static: diffs={diffs}")
+
+    def test_render_zuri_six_panel_split_strips_pip_audio_and_applies_smooth_fade(self):
+        captured = {}
+        def fake_run(cmd, **_kw):
+            captured["cmd"] = list(cmd)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+        with tempfile.TemporaryDirectory() as td:
+            v = Path(td) / "zuri.mp4"
+            f = Path(td) / "frame.png"
+            a = Path(td) / "caps.ass"
+            p = Path(td) / "pip.mp4"
+            out = Path(td) / "out.mp4"
+            for x in (v, f, a, p):
+                x.write_bytes(b"0" * 16)
+            with (
+                mock.patch.object(zlc, "probe_streams", return_value={"has_video": True, "has_audio": True, "duration": 45.0}),
+                mock.patch.object(zlc, "_run", side_effect=fake_run),
+            ):
+                zlc.render_zuri_six_panel_split(
+                    video_src=v,
+                    audio_src=v,
+                    start_s=0.0,
+                    dur_s=38.0,
+                    top_panel="nas_1m",
+                    bottom_panel="spx_3m",
+                    frame_png=f,
+                    ass_path=a,
+                    out_mp4=out,
+                    reaction_pip_video=p,
+                )
+        cmd = captured["cmd"]
+        pip_pos = cmd.index(str(p))
+        self.assertEqual(cmd[pip_pos - 4:pip_pos], ["-an", "-stream_loop", "-1", "-i"])
+        fc = cmd[cmd.index("-filter_complex") + 1]
+        self.assertIn("[1:a]atrim=", fc)
+        self.assertNotIn("[3:a]", fc)
+        self.assertIn("afade=t=out:st=37.650:d=0.350", fc)
+
+    def test_fallback_class_clips_carry_real_zuri_audio_when_present(self):
+        for fname in ("Or3PKqruydQ_nas_atm.mp4", "Or3PKqruydQ_spx_pair.mp4"):
+            p = zlc.REPO_ROOT / "assets" / "class_clips" / fname
+            if not p.is_file():
+                continue  # gitignored local cache in CI
+            info = zlc.probe_streams(p)
+            self.assertTrue(info["has_video"], f"{fname} missing video")
+            self.assertTrue(info["has_audio"], f"{fname} missing Coach Zuri audio stream")
+            self.assertGreaterEqual(info["duration"], 40.0)
+
+    def test_six_panel_fallback_prefers_native_clip_audio_over_unrelated_paired_audio(self):
+        captured = {}
+        def fake_six_panel(**kw):
+            captured["video_src"] = kw["video_src"]
+            captured["audio_src"] = kw["audio_src"]
+            Path(kw["out_mp4"]).write_bytes(b"0" * 20000)
+            return kw["out_mp4"]
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            fb_vid = td_p / "Or3PKqruydQ_nas_atm.mp4"
+            bad_paired = td_p / "wrong_prestream_rap.mp4"
+            fake_seg = td_p / "fake_host.mp4"
+            fake_pip = td_p / "fake_pip.mp4"
+            for f in (fb_vid, bad_paired, fake_seg, fake_pip):
+                f.write_bytes(b"0" * 20000)
+            work = td_p / "work"
+            out_mp4 = td_p / "short.mp4"
+            with (
+                mock.patch.object(vc, "prepare_viral_manifest", return_value={
+                    "source_audio_video": "/nonexistent/zuri.mp4",
+                    "source_audio_video_id": "uoEznOQXQfI",
+                    "chart_sources": [],
+                    "live_stream_clips": vc.load_zuri_manifest()["live_stream_clips"],
+                    "clips": vc.load_zuri_manifest()["clips"],
+                }),
+                mock.patch.object(vc, "_render_closing_clip", return_value=td_p / "closing.mp4"),
+                mock.patch.object(vc, "_render_host_ab_segment", return_value=(fake_seg, 5.0, "real_ai_lipsync_clip")),
+                mock.patch.object(zlc, "download_youtube_segment", return_value=None),
+                mock.patch.object(vc, "resolve_chart_source_path", return_value=fb_vid),
+                mock.patch.object(zlc, "probe_streams", return_value={"has_video": True, "has_audio": True, "duration": 47.0}),
+                mock.patch.object(zlc, "snap_clip_end_to_clean_boundary", return_value=38.0),
+                mock.patch.object(zlc, "prepare_reaction_pip_video", return_value=(fake_pip, "muse_animated_reaction_pip")),
+                mock.patch.object(zlc, "render_zuri_six_panel_split", side_effect=fake_six_panel),
+                mock.patch.object(vc, "_concat_clips_seamless", side_effect=lambda parts, out, **_kw: Path(out).write_bytes(b"0" * 20000)),
+                mock.patch.object(vc, "_finalize_video_audio", side_effect=lambda src, dst: Path(dst).write_bytes(b"0" * 20000)),
+                mock.patch.object(vc, "ffprobe_duration", return_value=48.0),
+            ):
+                vc.render_viral_short(
+                    "es", work, out_mp4,
+                    format_override="host_zuri_clip",
+                    clip_id="live_nas_atm_risk_pullback",
+                    paired_audio_path=bad_paired,
+                    record_history=False,
+                )
+            self.assertEqual(captured["video_src"], fb_vid)
+            self.assertEqual(captured["audio_src"], fb_vid)
 
 if __name__ == "__main__":
     unittest.main()

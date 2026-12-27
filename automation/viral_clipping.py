@@ -2586,7 +2586,13 @@ def render_viral_short(
             else:
                 fb_raw = str(zuri_clip.get("fallback_video") or "")
                 fb_vid = resolve_chart_source_path(fb_raw) if fb_raw else None
-                if fb_vid is not None and paired_audio_path is not None and _usable_media(paired_audio_path):
+                fb_info = zlc.probe_streams(fb_vid) if fb_vid is not None else {"has_video": False, "has_audio": False}
+                if fb_vid is not None and fb_info["has_video"] and fb_info["has_audio"]:
+                    clip_video_src = fb_vid
+                    clip_audio_src = fb_vid
+                    clip_v_start = 0.0
+                    clip_a_start = 0.0
+                elif fb_vid is not None and paired_audio_path is not None and _usable_media(paired_audio_path):
                     clip_video_src = fb_vid
                     clip_audio_src = Path(paired_audio_path)
                     clip_v_start = 0.0
