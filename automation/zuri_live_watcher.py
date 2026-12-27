@@ -212,6 +212,17 @@ def parse_rss_entries(xml_text: str) -> list[dict[str, Any]]:
     return entries
 
 
+def _parse_duration_hms(raw: str) -> int | None:
+    """Parse H:MM:SS or MM:SS duration badge text into seconds."""
+    text = (raw or "").strip()
+    if not re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?", text):
+        return None
+    parts = [int(p) for p in text.split(":")]
+    if len(parts) == 3:
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+    return parts[0] * 60 + parts[1]
+
+
 def extract_streams_video_ids(html_text: str, *, limit: int = 5) -> list[str]:
     """Extract newest unique video IDs from /@handle/streams HTML."""
     found = re.findall(r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"', html_text or "")
@@ -222,6 +233,30 @@ def extract_streams_video_ids(html_text: str, *, limit: int = 5) -> list[str]:
         if len(unique) >= limit:
             break
     return unique
+
+
+def extract_streams_durations(html_text: str, video_ids: list[str]) -> dict[str, int]:
+    """Extract H:MM:SS / MM:SS durations from /@handle/streams lockupViewModel badges."""
+    text = html_text or ""
+    durations: dict[str, int] = {}
+    for vid in video_ids:
+        idx = text.find(f"/vi/{vid}/")
+        if idx < 0:
+            idx = text.find(f'"{vid}"')
+        if idx < 0:
+            continue
+        window = text[idx : idx + 2500]
+        m = re.search(
+            r'"thumbnailBadgeViewModel"\s*:\s*\{\s*"text"\s*:\s*"(\d{1,2}:\d{2}(?::\d{2})?)"',
+            window,
+        )
+        if not m:
+            m = re.search(r'"lengthText"\s*:\s*\{[^}]*"simpleText"\s*:\s*"(\d{1,2}:\d{2}(?::\d{2})?)"', window)
+        if m:
+            secs = _parse_duration_hms(m.group(1))
+            if secs is not None:
+                durations[vid] = secs
+    return durations
 
 
 def extract_canonical_video_id(html_text: str) -> str:
@@ -240,22 +275,61 @@ def _regex_json_str(html_text: str, key: str) -> str:
     return m.group(1).strip() if m else ""
 
 
-def _parse_streamed_live_date(html_text: str, reference_year: int) -> dt.date | None:
-    """Parse fallback display text like 'Streamed live on Dec 28, 2026' or 'Dec 28'."""
+def _parse_relative_stream_delta(html_text: str) -> tuple[dt.timedelta | None, bool]:
+    """Parse relative YouTube live/stream timestamps like 'Streamed live 15 minutes ago'
+    or 'Started streaming 25 minutes ago'. Returns (delta, is_started_streaming)."""
+    text = html_text or ""
+    m_just = re.search(r"(Started streaming|Streamed(?:\s+live)?)\s+just\s+now", text, flags=re.IGNORECASE)
+    if m_just:
+        return dt.timedelta(seconds=0), m_just.group(1).lower().startswith("started")
     m = re.search(
-        r"Streamed live on ([A-Z][a-z]{2}\s+\d{1,2}(?:,\s*\d{4})?)",
-        html_text or "",
+        r"(Started streaming|Streamed(?:\s+live)?)\s+(\d+)\s+(second|minute|hour|day)s?\s+ago",
+        text,
+        flags=re.IGNORECASE,
     )
     if not m:
-        return None
-    raw = m.group(1).strip()
-    for fmt in ("%b %d, %Y", "%b %d"):
-        try:
-            parsed = dt.datetime.strptime(raw, fmt)
-            year = parsed.year if "%Y" in fmt else reference_year
-            return dt.date(year, parsed.month, parsed.day)
-        except ValueError:
-            continue
+        return None, False
+    qty = int(m.group(2))
+    unit = m.group(3).lower()
+    is_started = m.group(1).lower().startswith("started")
+    if unit == "second":
+        return dt.timedelta(seconds=qty), is_started
+    if unit == "minute":
+        return dt.timedelta(minutes=qty), is_started
+    if unit == "hour":
+        return dt.timedelta(hours=qty), is_started
+    if unit == "day":
+        return dt.timedelta(days=qty), is_started
+    return None, False
+
+
+def _parse_streamed_live_date(html_text: str, reference: int | dt.datetime) -> dt.date | None:
+    """Parse fallback display text like 'Streamed live on Dec 28, 2026', 'Streamed live 15 minutes ago',
+    or 'Started streaming 25 minutes ago' (critical on VPS IPs where watch pages return LOGIN_REQUIRED)."""
+    now_ref = ny_now(reference) if isinstance(reference, dt.datetime) else None
+    ref_year = now_ref.year if now_ref is not None else int(reference)
+
+    # 1. Explicit date: 'Streamed live on Dec 28, 2026' or 'Started streaming on Dec 28, 2026'
+    m = re.search(
+        r"(?:Streamed live|Started streaming) on ([A-Z][a-z]{2}\s+\d{1,2}(?:,\s*\d{4})?)",
+        html_text or "",
+    )
+    if m:
+        raw = m.group(1).strip()
+        for fmt in ("%b %d, %Y", "%b %d"):
+            try:
+                parsed = dt.datetime.strptime(raw, fmt)
+                year = parsed.year if "%Y" in fmt else ref_year
+                return dt.date(year, parsed.month, parsed.day)
+            except ValueError:
+                continue
+
+    # 2. Relative display text for streams happening or finished today ('X minutes/hours ago')
+    delta, _ = _parse_relative_stream_delta(html_text)
+    if delta is not None:
+        anchor = now_ref if now_ref is not None else ny_now(None)
+        return (anchor - delta).date()
+
     return None
 
 
@@ -265,11 +339,15 @@ def parse_watch_metadata(
     *,
     fallback_title: str = "",
     fallback_published: str = "",
+    fallback_duration_sec: int | None = None,
     now: dt.datetime | None = None,
 ) -> dict[str, Any]:
     """Parse live_status, duration, title, and timestamps from a YouTube watch page."""
     text = html_text or ""
     lower = text.lower()
+    now_ref = ny_now(now)
+
+    rel_delta, rel_is_started = _parse_relative_stream_delta(text)
 
     # Determine live_status
     is_upcoming = (
@@ -280,7 +358,8 @@ def parse_watch_metadata(
     is_live_now = (
         '"isLiveNow":true' in text
         or '"isLiveNow": true' in text
-        or ("watching now" in lower and ('"isLive":true' in text or '"isLive": true' in text))
+        or ("watching now" in lower and ('"isLive":true' in text or '"isLive": true' in text or "started streaming" in lower))
+        or (rel_is_started and "streamed live" not in lower)
     )
     is_was_live = (
         '"isLiveNow":false' in text
@@ -300,7 +379,7 @@ def parse_watch_metadata(
     else:
         live_status = "unknown"
 
-    # Duration in seconds (if exposed on page)
+    # Duration in seconds (watch page lengthSeconds, else /streams badge fallback)
     duration_sec: int | None = None
     m_len = re.search(r'"lengthSeconds"\s*:\s*"?(\d+)"?', text)
     if m_len:
@@ -308,6 +387,8 @@ def parse_watch_metadata(
             duration_sec = int(m_len.group(1))
         except ValueError:
             duration_sec = None
+    if duration_sec is None and fallback_duration_sec is not None:
+        duration_sec = int(fallback_duration_sec)
 
     # Title
     title = fallback_title
@@ -318,6 +399,8 @@ def parse_watch_metadata(
 
     # Timestamps
     start_ts = _regex_json_str(text, "startTimestamp")
+    if not start_ts and rel_is_started and rel_delta is not None:
+        start_ts = (now_ref - rel_delta).isoformat()
     end_ts = _regex_json_str(text, "endTimestamp")
     publish_date_raw = (
         start_ts
@@ -329,8 +412,7 @@ def parse_watch_metadata(
 
     ny_date: dt.date | None = published_ny.date() if published_ny else None
     if ny_date is None:
-        ref_year = ny_now(now).year
-        ny_date = _parse_streamed_live_date(text, ref_year)
+        ny_date = _parse_streamed_live_date(text, now_ref)
 
     is_dvr_enabled = '"isLiveDvrEnabled":true' in text or '"isLiveDvrEnabled": true' in text
 
@@ -359,8 +441,9 @@ def fetch_channel_streams_metadata(
 ) -> list[dict[str, Any]]:
     """Fetch metadata for the newest stream/video candidates using RSS + /live + /streams."""
     get = getter or http_get
-    candidates: list[dict[str, str]] = []
+    candidates: list[dict[str, Any]] = []
     seen: set[str] = set()
+    streams_durations: dict[str, int] = {}
 
     def _add(vid: str, title: str = "", published: str = "") -> None:
         if not vid or vid in seen:
@@ -389,7 +472,9 @@ def fetch_channel_streams_metadata(
     if len(candidates) < max_candidates:
         try:
             streams_html = get(STREAMS_TAB_URL.format(handle=handle))
-            for vid in extract_streams_video_ids(streams_html, limit=max_candidates):
+            stream_vids = extract_streams_video_ids(streams_html, limit=max_candidates)
+            streams_durations = extract_streams_durations(streams_html, stream_vids)
+            for vid in stream_vids:
                 _add(vid)
         except Exception as exc:
             log(f"/streams fallback fetch failed: {exc}")
@@ -407,6 +492,7 @@ def fetch_channel_streams_metadata(
             vid,
             fallback_title=cand.get("title") or "",
             fallback_published=cand.get("published") or "",
+            fallback_duration_sec=streams_durations.get(vid),
             now=now,
         )
         results.append(meta)
@@ -745,6 +831,23 @@ def decide_watch_action(
                     "reason": (
                         f"live special moment in {vid} "
                         f"[{best['start_sec']}-{best['end_sec']}s] score={best['score']}"
+                    ),
+                }
+            # Reserve at least 1 daily slot for early_finish once the stream ends
+            # so empty live_moment GHA probes cannot exhaust the daily cap.
+            live_probes_today = sum(
+                1 for d in dispatches if str(d.get("trigger_kind") or "") == "live_moment"
+            )
+            max_live_probes = max(1, max_daily_clips - 1) if max_daily_clips >= 2 else max_daily_clips
+            if not force and live_probes_today >= max_live_probes:
+                return {
+                    "action": "wait",
+                    "trigger_kind": "none",
+                    "video_id": vid,
+                    "title": title,
+                    "reason": (
+                        f"stream {vid} is_live; reserved final slot for early_finish "
+                        f"({live_probes_today}/{max_live_probes} live probes used)"
                     ),
                 }
             # Lightweight VPS mode: delegate DVR/caption moment scan to GHA runner

@@ -2484,6 +2484,22 @@ def render_v12_daily_es_recap(
     return res
 
 
+def parse_preferred_window(raw: str) -> tuple[float, float] | None:
+    """Parse 'start_sec-end_sec' (e.g. '420.0-465.0') into (start_s, end_s)."""
+    text = (raw or "").strip()
+    if not text or "-" not in text:
+        return None
+    parts = text.split("-", 1)
+    try:
+        start_s = float(parts[0].strip())
+        end_s = float(parts[1].strip())
+    except ValueError:
+        return None
+    if start_s < 0.0 or end_s <= start_s:
+        return None
+    return (round(start_s, 1), round(end_s, 1))
+
+
 def render_v10_daily(
     lang: str,
     sources: dict[str, Any],
@@ -2496,6 +2512,7 @@ def render_v10_daily(
     ledger_path: Path | None = None,
     update_ledger: bool = True,
     is_todays_session: bool | None = None,
+    preferred_window: str = "",
     now: dt.datetime | None = None,
 ) -> dict[str, Any]:
     work = Path(work)
@@ -2540,11 +2557,30 @@ def render_v10_daily(
         windows = v9.score_highlight_windows(cues, video_id=vid, ledger=None)
     if not windows:
         raise RuntimeError(f"v10: no teaching highlights found in {vid}")
-    win_a = windows[0]
-    topic = str(win_a.get("topic") or "spx_pairing")
-    win_b = next((w for w in windows[1:] if w.get("topic") == topic), None) or (
-        windows[1] if len(windows) > 1 else win_a
-    )
+    parsed_pref = parse_preferred_window(preferred_window)
+    if parsed_pref is not None:
+        pref_start, pref_end = parsed_pref
+        matched = next(
+            (w for w in windows if abs(float(w.get("start_s", -9999)) - pref_start) <= 15.0),
+            None,
+        )
+        base_win = matched or windows[0]
+        win_a = {
+            **base_win,
+            "start_s": pref_start,
+            "end_s": pref_end,
+        }
+        topic = str(win_a.get("topic") or "spx_pairing")
+        win_b = next(
+            (w for w in windows if abs(float(w.get("start_s", 0.0)) - pref_start) >= 60.0),
+            windows[0],
+        )
+    else:
+        win_a = windows[0]
+        topic = str(win_a.get("topic") or "spx_pairing")
+        win_b = next((w for w in windows[1:] if w.get("topic") == topic), None) or (
+            windows[1] if len(windows) > 1 else win_a
+        )
     asset = str(win_a.get("asset") or "SPX")
     panels = v9.TOPIC_DEFAULT_PANELS.get(topic) or ("paired_spx_nas", "nas100_3m")
 
