@@ -316,5 +316,150 @@ class ZuriLiveClippingTests(unittest.TestCase):
             self.assertEqual(captured["video_src"], fb_vid)
             self.assertEqual(captured["audio_src"], fb_vid)
 
+    def test_render_host_ab_segment_ken_burns_fallback_en_and_es_captions(self):
+        """Regression test: Priority 3 fallback in _render_host_ab_segment must build ASS chunks via dc.build_word_by_word_chunks without NameError for EN & ES."""
+        import lipsync_hook as lh
+
+        for lang in ("en", "es"):
+            for word_timings_case in (
+                [
+                    {"word": "Wait", "start": 0.0, "end": 0.4},
+                    {"word": "before", "start": 0.4, "end": 0.9},
+                    {"word": "you", "start": 0.9, "end": 1.2},
+                    {"word": "trade", "start": 1.2, "end": 1.8},
+                ],
+                [],
+            ):
+                with tempfile.TemporaryDirectory() as td:
+                    td_p = Path(td)
+                    overlay = td_p / "overlay.png"
+                    Image.new("RGBA", (1080, 1920), (0, 0, 0, 0)).save(overlay)
+                    portrait = td_p / "blazer.png"
+                    Image.new("RGB", (1080, 1920), (20, 24, 34)).save(portrait)
+
+                    def fake_tts(text, l, out_mp3, rate="+4%"):
+                        Path(out_mp3).write_bytes(b"ID3" + b"\x00" * 1024)
+                        return Path(out_mp3), list(word_timings_case)
+
+                    def fake_kb(img, dur, out_mp4, width=1080, height=1920, fps=30):
+                        Path(out_mp4).write_bytes(b"0" * 4096)
+                        return Path(out_mp4)
+
+                    ffmpeg_cmds: list[list[str]] = []
+
+                    def fake_run(cmd):
+                        ffmpeg_cmds.append(list(cmd))
+                        Path(cmd[-1]).write_bytes(b"0" * 8192)
+
+                    with (
+                        mock.patch.dict("os.environ", {"MERCADO930_CREATOR_INTRO_CLIP": "", "MERCADO930_CREATOR_OUTRO_CLIP": ""}, clear=False),
+                        mock.patch.object(lh, "validate_creator_hook_clip", return_value=None),
+                        mock.patch.object(lh, "resolve_blazer_portrait_path", return_value=portrait),
+                        mock.patch.object(lh, "has_lipsync_api_credentials", return_value=False),
+                        mock.patch.object(lh, "render_closed_mouth_ken_burns_hook", side_effect=fake_kb),
+                        mock.patch.object(vc, "_synthesize_tts_with_timings", side_effect=fake_tts),
+                        mock.patch.object(vc, "ffprobe_duration", return_value=4.2),
+                        mock.patch.object(vc, "_run", side_effect=fake_run),
+                    ):
+                        intro_mp4, intro_dur, intro_mode = vc._render_host_ab_segment(
+                            role="intro",
+                            lang=lang,
+                            spoken_text=vc.HOST_ZURI_INTRO_COPY[lang],
+                            blazer_id="blazer_test",
+                            overlay_png=overlay,
+                            work=td_p,
+                            out_mp4=td_p / "intro.mp4",
+                            explicit_clip=None,
+                            show_captions=True,
+                        )
+                        outro_mp4, outro_dur, outro_mode = vc._render_host_ab_segment(
+                            role="outro",
+                            lang=lang,
+                            spoken_text=vc.HOST_ZURI_OUTRO_COPY[lang],
+                            blazer_id="blazer_test",
+                            overlay_png=overlay,
+                            work=td_p,
+                            out_mp4=td_p / "outro.mp4",
+                            explicit_clip=None,
+                            show_captions=False,
+                        )
+
+                    self.assertEqual(intro_mode, "closed_mouth_ken_burns_tts")
+                    self.assertEqual(outro_mode, "closed_mouth_ken_burns_tts")
+                    self.assertTrue(intro_mp4.exists())
+                    self.assertTrue(outro_mp4.exists())
+                    self.assertGreaterEqual(intro_dur, 3.8)
+                    self.assertGreaterEqual(outro_dur, 3.8)
+
+                    ass_file = td_p / "host_intro.ass"
+                    self.assertTrue(ass_file.exists(), f"Expected ASS captions for lang={lang}")
+                    ass_text = ass_file.read_text(encoding="utf-8")
+                    self.assertIn("Dialogue:", ass_text)
+                    self.assertFalse((td_p / "host_outro.ass").exists())
+
+                    self.assertEqual(len(ffmpeg_cmds), 2)
+                    intro_fc = ffmpeg_cmds[0][ffmpeg_cmds[0].index("-filter_complex") + 1]
+                    outro_fc = ffmpeg_cmds[1][ffmpeg_cmds[1].index("-filter_complex") + 1]
+                    self.assertIn(",ass='", intro_fc)
+                    self.assertNotIn(",ass='", outro_fc)
+
+    def test_host_zuri_clip_en_and_es_without_prerendered_creator_clips_runs_fallback(self):
+        """End-to-end regression: render_viral_short(format='host_zuri_clip') works for EN and ES without pre-rendered creator clips."""
+        import lipsync_hook as lh
+
+        for lang in ("en", "es"):
+            with tempfile.TemporaryDirectory() as td:
+                td_p = Path(td)
+                work = td_p / "work"
+                out_mp4 = td_p / f"short_{lang}.mp4"
+                fb_vid = td_p / "zuri_fallback.mp4"
+                fb_vid.write_bytes(b"0" * 16000)
+                fake_pip = td_p / "pip.mp4"
+                fake_pip.write_bytes(b"0" * 8000)
+                portrait = td_p / "blazer.png"
+                Image.new("RGB", (1080, 1920), (20, 24, 34)).save(portrait)
+
+                def fake_tts(text, l, out_mp3, rate="+4%"):
+                    Path(out_mp3).write_bytes(b"ID3" + b"\x00" * 1024)
+                    return Path(out_mp3), [{"word": "Coach", "start": 0.0, "end": 0.5}, {"word": "Zuri", "start": 0.5, "end": 1.0}]
+
+                def fake_kb(img, dur, out_path, width=1080, height=1920, fps=30):
+                    Path(out_path).write_bytes(b"0" * 4096)
+                    return Path(out_path)
+
+                def fake_run(cmd):
+                    Path(cmd[-1]).write_bytes(b"0" * 8192)
+
+                with (
+                    mock.patch.dict("os.environ", {"MERCADO930_CREATOR_INTRO_CLIP": "", "MERCADO930_CREATOR_OUTRO_CLIP": ""}, clear=False),
+                    mock.patch.object(lh, "validate_creator_hook_clip", return_value=None),
+                    mock.patch.object(lh, "resolve_blazer_portrait_path", return_value=portrait),
+                    mock.patch.object(lh, "has_lipsync_api_credentials", return_value=False),
+                    mock.patch.object(lh, "render_closed_mouth_ken_burns_hook", side_effect=fake_kb),
+                    mock.patch.object(vc, "_synthesize_tts_with_timings", side_effect=fake_tts),
+                    mock.patch.object(vc, "_run", side_effect=fake_run),
+                    mock.patch.object(zlc, "download_youtube_segment", return_value=None),
+                    mock.patch.object(vc, "resolve_chart_source_path", return_value=fb_vid),
+                    mock.patch.object(zlc, "probe_streams", return_value={"has_video": True, "has_audio": True, "duration": 47.0}),
+                    mock.patch.object(zlc, "snap_clip_end_to_clean_boundary", return_value=38.0),
+                    mock.patch.object(zlc, "prepare_reaction_pip_video", return_value=(fake_pip, "muse_animated_reaction_pip")),
+                    mock.patch.object(zlc, "render_zuri_six_panel_split", side_effect=lambda **kw: Path(kw["out_mp4"]).write_bytes(b"0" * 16000)),
+                    mock.patch.object(vc, "_concat_clips_seamless", side_effect=lambda parts, out, **_kw: Path(out).write_bytes(b"0" * 20000)),
+                    mock.patch.object(vc, "_finalize_video_audio", side_effect=lambda src, dst: Path(dst).write_bytes(b"0" * 20000)),
+                    mock.patch.object(vc, "ffprobe_duration", return_value=4.3),
+                ):
+                    meta = vc.render_viral_short(
+                        lang, work, out_mp4,
+                        format_override="host_zuri_clip",
+                        clip_id="live_nas_atm_risk_pullback",
+                        record_history=False,
+                    )
+
+                self.assertEqual(meta["format_used"], "host_zuri_clip")
+                self.assertEqual(meta["lipsync_intro_mode"], "closed_mouth_ken_burns_tts")
+                self.assertEqual(meta["lipsync_outro_mode"], "closed_mouth_ken_burns_tts")
+                self.assertTrue((work / "host_intro.ass").exists())
+                self.assertTrue(out_mp4.exists())
+
 if __name__ == "__main__":
     unittest.main()
