@@ -18,7 +18,26 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCENES_DIR = REPO_ROOT / "assets" / "thumbnails" / "scenes"
+BLAZERS_DIR = REPO_ROOT / "assets" / "thumbnails" / "blazers"
 BUNDLED_FONT = REPO_ROOT / "assets" / "thumbnails" / "fonts" / "OpenSauceSans-Black.ttf"
+
+BLAZER_LOOKS: tuple[str, ...] = (
+    "blazer_01_charcoal_white",
+    "blazer_02_navy_black_knit",
+    "blazer_03_espresso_lightblue",
+    "blazer_04_black_slate",
+    "blazer_05_olive_offwhite",
+)
+
+SHIRT_TO_BLAZER: dict[str, str] = {
+    "charcoal": "blazer_01_charcoal_white",
+    "navy": "blazer_02_navy_black_knit",
+    "burgundy": "blazer_03_espresso_lightblue",
+    "cream": "blazer_03_espresso_lightblue",
+    "slate": "blazer_04_black_slate",
+    "heather": "blazer_04_black_slate",
+    "olive": "blazer_05_olive_offwhite",
+}
 
 TARGET_SIZE = (1080, 1920)
 MAX_YOUTUBE_THUMB_BYTES = 2 * 1024 * 1024  # YouTube thumbnails.set 2 MB limit
@@ -143,6 +162,32 @@ def select_scene(
     seed = f"{date_str}|{slot}|{video_id}|{title}".encode("utf-8", errors="ignore")
     idx = int(hashlib.sha256(seed).hexdigest()[:8], 16) % len(tied)
     return tied[idx]
+
+
+def select_blazer_look(
+    *,
+    blazer_override: str = "",
+    shirt_key: str = "",
+    format_used: str = "",
+    video_id: str = "",
+    slot: str = "",
+    date_str: str = "",
+    title: str = "",
+    used_blazers_today: Iterable[str] | None = None,
+) -> str:
+    """Select one of the 5 approved VG blazer looks deterministically across all formats."""
+    used = {b for b in (used_blazers_today or ()) if b in BLAZER_LOOKS}
+    if blazer_override in BLAZER_LOOKS and blazer_override not in used:
+        return blazer_override
+    if blazer_override in BLAZER_LOOKS:
+        return blazer_override
+    mapped = SHIRT_TO_BLAZER.get((shirt_key or "").strip().lower(), "")
+    if mapped in BLAZER_LOOKS and mapped not in used:
+        return mapped
+    pool = [b for b in BLAZER_LOOKS if b not in used] or list(BLAZER_LOOKS)
+    seed = f"{date_str}|{slot}|{format_used}|{video_id}|{title}".encode("utf-8", errors="ignore")
+    idx = int(hashlib.sha256(seed).hexdigest()[:8], 16) % len(pool)
+    return pool[idx]
 
 
 
@@ -505,15 +550,30 @@ def render_thumbnail(
     out_path: Path,
     *,
     scenes_dir: Path | None = None,
+    blazer_look: str = "",
+    blazers_dir: Path | None = None,
+    use_blazer: bool = True,
 ) -> Path:
-    """Render a 1080x1920 cinema-grade JPEG thumbnail onto scene_name."""
-    base_dir = Path(scenes_dir) if scenes_dir else SCENES_DIR
-    scene_path = base_dir / f"{scene_name}.jpg"
-    if not scene_path.exists():
-        fallback = next((base_dir / f"{s}.jpg" for s in SCENES if (base_dir / f"{s}.jpg").exists()), None)
-        if fallback is None:
-            raise FileNotFoundError(f"No thumbnail base scene found in {base_dir}")
-        scene_path = fallback
+    """Render a 1080x1920 cinema-grade JPEG thumbnail onto an approved VG blazer look."""
+    scene_path: Path | None = None
+    if use_blazer and scenes_dir is None:
+        b_dir = Path(blazers_dir) if blazers_dir else BLAZERS_DIR
+        if b_dir.is_dir():
+            chosen = blazer_look if blazer_look in BLAZER_LOOKS else select_blazer_look(title=f"{scene_name}|{headline}")
+            cand = b_dir / f"{chosen}.jpg"
+            if cand.exists():
+                scene_path = cand
+            else:
+                scene_path = next((b_dir / f"{b}.jpg" for b in BLAZER_LOOKS if (b_dir / f"{b}.jpg").exists()), None)
+
+    if scene_path is None:
+        base_dir = Path(scenes_dir) if scenes_dir else SCENES_DIR
+        scene_path = base_dir / f"{scene_name}.jpg"
+        if not scene_path.exists():
+            fallback = next((base_dir / f"{s}.jpg" for s in SCENES if (base_dir / f"{s}.jpg").exists()), None)
+            if fallback is None:
+                raise FileNotFoundError(f"No thumbnail base scene found in {base_dir}")
+            scene_path = fallback
 
     img = Image.open(scene_path).convert("RGBA")
     if img.size != TARGET_SIZE:
@@ -605,8 +665,13 @@ def compose_short_thumbnail(
     story_angle: str = "",
     scene_override: str = "",
     enforce_continuation: bool = False,
+    blazer_override: str = "",
+    shirt_key: str = "",
+    used_blazers_today: Iterable[str] | None = None,
+    blazers_dir: Path | None = None,
+    use_blazer: bool = True,
 ) -> dict[str, str]:
-    """Select scene, derive per-video headline, and render JPEG thumbnail."""
+    """Select scene + rotating VG blazer look, derive per-video headline, and render JPEG thumbnail."""
     scene = select_scene(
         title=title,
         topic=topic,
@@ -620,6 +685,16 @@ def compose_short_thumbnail(
         story_angle=story_angle,
         scene_override=scene_override,
     )
+    blazer_look = select_blazer_look(
+        blazer_override=blazer_override,
+        shirt_key=shirt_key,
+        format_used=format_used,
+        video_id=video_id,
+        slot=slot,
+        date_str=date_str,
+        title=title,
+        used_blazers_today=used_blazers_today,
+    )
     headline = derive_headline(
         title=title,
         topic=topic,
@@ -629,10 +704,19 @@ def compose_short_thumbnail(
         story_angle=story_angle,
         enforce_continuation=enforce_continuation,
     )
-    saved = render_thumbnail(scene, headline, out_path, scenes_dir=scenes_dir)
+    saved = render_thumbnail(
+        scene,
+        headline,
+        out_path,
+        scenes_dir=scenes_dir,
+        blazer_look=blazer_look,
+        blazers_dir=blazers_dir,
+        use_blazer=use_blazer,
+    )
     return {
         "thumbnail_path": str(saved),
         "thumbnail_scene": scene,
+        "thumbnail_blazer": blazer_look,
         "thumbnail_headline": headline,
     }
 

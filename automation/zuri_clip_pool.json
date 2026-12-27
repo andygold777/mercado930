@@ -591,7 +591,7 @@
         [
           2.25,
           5.15,
-          "broll_free_throw_swish",
+          "broll_930_bell_surge",
           "whoosh"
         ],
         [
@@ -603,7 +603,7 @@
         [
           10.75,
           12.75,
-          "broll_free_throw_swish",
+          "broll_930_bell_surge",
           "whoosh"
         ]
       ]
@@ -738,7 +738,7 @@
         [
           13.1,
           16.25,
-          "broll_bamboo_sunlight",
+          "broll_focused_risk_plan",
           "whoosh"
         ]
       ]
@@ -879,7 +879,7 @@
         [
           0,
           2.7,
-          "broll_free_throw_swish",
+          "broll_930_bell_surge",
           "whoosh"
         ],
         [
@@ -891,7 +891,7 @@
         [
           12.6,
           15.1,
-          "broll_free_throw_swish",
+          "broll_930_bell_surge",
           "whoosh"
         ]
       ]
@@ -1002,7 +1002,7 @@
         [
           8.2,
           12.4,
-          "broll_bamboo_sunlight",
+          "broll_focused_risk_plan",
           "pop"
         ]
       ]
@@ -1107,13 +1107,13 @@
         [
           0,
           4.2,
-          "broll_highway_sunrise",
+          "broll_focused_risk_plan",
           "whoosh"
         ],
         [
           8.2,
           12.7,
-          "broll_highway_sunrise",
+          "broll_focused_risk_plan",
           "pop"
         ]
       ]
@@ -1194,7 +1194,7 @@
         [
           2.3,
           5.4,
-          "broll_chess_patience",
+          "broll_trading_journal",
           "whoosh"
         ],
         [
@@ -1317,7 +1317,7 @@
         [
           3.5,
           7.2,
-          "broll_chess_patience",
+          "broll_trading_journal",
           "whoosh"
         ],
         [
@@ -1416,13 +1416,13 @@
         [
           0,
           4.2,
-          "broll_storm_lighthouse",
+          "broll_ruthless_trading_desk",
           "whoosh"
         ],
         [
           9.8,
           13.5,
-          "broll_storm_lighthouse",
+          "broll_ruthless_trading_desk",
           "pop"
         ]
       ]
@@ -1527,13 +1527,13 @@
         [
           0,
           4.2,
-          "broll_athlete_training",
+          "broll_ruthless_trading_desk",
           "whoosh"
         ],
         [
           7.8,
           12.6,
-          "broll_athlete_training",
+          "broll_ruthless_trading_desk",
           "pop"
         ]
       ]

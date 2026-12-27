@@ -5901,6 +5901,8 @@ def main(argv=None) -> int:
             story_angle=str(meta.get("story_angle") or story_angle or ""),
             scene_override=adaptive_scene,
             enforce_continuation=True,
+            blazer_override=str(meta.get("andres_blazer") or ""),
+            shirt_key=str(meta.get("andres_shirt") or ""),
         )
         meta.update(thumb_info)
         thumb_path_for_upload = Path(thumb_info["thumbnail_path"])

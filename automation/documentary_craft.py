@@ -280,6 +280,154 @@ def align_cues_to_word_timings(
     return cleaned
 
 
+def build_verbatim_cues_from_word_timings(
+    spoken_text: str,
+    word_timings: list[dict[str, Any]] | None,
+    audio_dur: float,
+    *,
+    lang: str = "es",
+    max_words_per_cue: int = 3,
+    max_chars_per_cue: int = 22,
+) -> list[tuple[float, float, str, int]]:
+    """Build exact word-for-word synced kinetic caption cues with zero dropped words.
+
+    Every spoken word from `spoken_text` is preserved in order, chunked into
+    tight 2-4 word OpusClip lines (respecting sentence punctuation boundaries),
+    and anchored to real Edge-TTS WordBoundary timestamps when available.
+    """
+    raw_words = [w for w in str(spoken_text or "").strip().split() if w]
+    if not raw_words:
+        return []
+
+    dur = max(0.5, float(audio_dur))
+    wt_clean = [
+        {
+            "tok": _normalize_word_token(w.get("text", "")),
+            "start": float(w.get("start", 0.0)),
+            "end": float(w.get("end", 0.0)),
+        }
+        for w in (word_timings or [])
+        if _normalize_word_token(w.get("text", ""))
+    ]
+
+    # Map each spoken word to a (start, end) interval using monotonic matching against WordBoundary stream
+    word_spans: list[tuple[float, float] | None] = [None] * len(raw_words)
+    if wt_clean:
+        cursor = 0
+        n_wt = len(wt_clean)
+        for idx, raw_w in enumerate(raw_words):
+            norm = _normalize_word_token(raw_w)
+            if not norm:
+                continue
+            window_end = min(n_wt, cursor + 8)
+            for j in range(cursor, window_end):
+                wt_tok = wt_clean[j]["tok"]
+                if wt_tok == norm or (
+                    len(norm) >= 4
+                    and (wt_tok.startswith(norm[:4]) or norm.startswith(wt_tok[:4]))
+                ):
+                    word_spans[idx] = (
+                        max(0.0, wt_clean[j]["start"]),
+                        min(dur, max(wt_clean[j]["start"] + 0.06, wt_clean[j]["end"])),
+                    )
+                    cursor = j + 1
+                    break
+
+    # Interpolate any unmatched words smoothly between matched neighbors (or proportionally by char weight)
+    char_weights = [max(1, len(_normalize_word_token(w)) or len(w)) for w in raw_words]
+    total_chars = float(sum(char_weights))
+    cum = 0.0
+    fallback_spans: list[tuple[float, float]] = []
+    for cw in char_weights:
+        s_fb = dur * (cum / total_chars)
+        cum += cw
+        e_fb = dur * (cum / total_chars)
+        fallback_spans.append((s_fb, max(s_fb + 0.08, e_fb)))
+
+    resolved_spans: list[tuple[float, float]] = []
+    n_words = len(raw_words)
+    for i in range(n_words):
+        if word_spans[i] is not None:
+            resolved_spans.append(word_spans[i])  # type: ignore[arg-type]
+        else:
+            # Find nearest matched left and right bounds for smooth interpolation
+            l_idx = next((k for k in range(i - 1, -1, -1) if word_spans[k] is not None), None)
+            r_idx = next((k for k in range(i + 1, n_words) if word_spans[k] is not None), None)
+            if l_idx is not None and r_idx is not None:
+                l_end = word_spans[l_idx][1]  # type: ignore[index]
+                r_start = max(l_end + 0.05, word_spans[r_idx][0])  # type: ignore[index]
+                gap_words = r_idx - l_idx - 1
+                pos = i - l_idx - 1
+                step = (r_start - l_end) / max(1, gap_words)
+                resolved_spans.append((l_end + pos * step, l_end + (pos + 1) * step))
+            elif l_idx is not None:
+                l_end = word_spans[l_idx][1]  # type: ignore[index]
+                rem_words = n_words - l_idx - 1
+                pos = i - l_idx - 1
+                step = max(0.08, (dur - l_end) / max(1, rem_words))
+                resolved_spans.append((min(dur - 0.05, l_end + pos * step), min(dur, l_end + (pos + 1) * step)))
+            else:
+                resolved_spans.append(fallback_spans[i])
+
+    # Chunk spoken words into crisp 2-4 word cues without ever dropping a single word
+    chunks: list[list[int]] = []
+    cur_chunk: list[int] = []
+    cur_len = 0
+    for idx, w in enumerate(raw_words):
+        add_len = len(w) + (1 if cur_chunk else 0)
+        if cur_chunk and (len(cur_chunk) >= max_words_per_cue or cur_len + add_len > max_chars_per_cue):
+            chunks.append(cur_chunk)
+            cur_chunk = [idx]
+            cur_len = len(w)
+        else:
+            cur_chunk.append(idx)
+            cur_len += add_len
+        if w.endswith((".", "!", "?", ";", ":")):
+            chunks.append(cur_chunk)
+            cur_chunk = []
+            cur_len = 0
+    if cur_chunk:
+        chunks.append(cur_chunk)
+
+    # Avoid awkward 1-word trailing orphans when mergeable within 4 words
+    if len(chunks) >= 2 and len(chunks[-1]) == 1 and len(chunks[-2]) <= max_words_per_cue:
+        prev_txt = " ".join(raw_words[i] for i in chunks[-2])
+        if not prev_txt.endswith((".", "!", "?")):
+            chunks[-2].extend(chunks[-1])
+            chunks.pop()
+
+    cues: list[tuple[float, float, str, int]] = []
+    prev_end = 0.0
+    for c_i, idxs in enumerate(chunks):
+        words_chunk = [raw_words[i] for i in idxs]
+        text = " ".join(words_chunk).upper()
+        c_start = max(prev_end, resolved_spans[idxs[0]][0])
+        raw_end = resolved_spans[idxs[-1]][1] + 0.08
+        if c_i + 1 < len(chunks):
+            nxt_start = resolved_spans[chunks[c_i + 1][0]][0]
+            c_end = min(dur, max(c_start + 0.22, min(raw_end, nxt_start) if nxt_start > c_start + 0.22 else raw_end))
+        else:
+            c_end = min(dur, max(c_start + 0.25, dur))
+        if c_end <= c_start:
+            c_end = min(dur, c_start + 0.20)
+
+        # Pick highlight word index: prefer trading/editorial highlight word, else longest content word
+        hl_idx = 0
+        found_hl = False
+        for w_i, tok in enumerate(words_chunk):
+            if is_highlight_word(tok, lang=lang):
+                hl_idx = w_i
+                found_hl = True
+                break
+        if not found_hl:
+            hl_idx = max(range(len(words_chunk)), key=lambda k: len(_normalize_word_token(words_chunk[k])))
+
+        cues.append((round(c_start, 3), round(c_end, 3), text, int(hl_idx)))
+        prev_end = c_end
+
+    return cues
+
+
 # ---------------------------------------------------------------------------
 # 5. Smooth Voice-Envelope Ducking for Ambient Pad
 # ---------------------------------------------------------------------------
