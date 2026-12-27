@@ -229,16 +229,19 @@ class ViralClippingTests(unittest.TestCase):
 
     def test_repo_opus_brolls_resolve_without_workspace_paths(self):
         brolls = vc._available_brolls()
-        self.assertGreaterEqual(len(brolls), 4)
+        self.assertGreaterEqual(len(brolls), 8)
         names = {p.name for p in brolls}
         for bid in vc.OPUS_BROLL_IDS:
-            self.assertIn(f"{bid}.mp4", names)
+            resolved = vc.resolve_opus_broll_path(bid)
+            self.assertIsNotNone(resolved, f"Semantic B-roll {bid} failed to resolve")
+            self.assertIn(resolved.name, names)
             resolved = vc.resolve_opus_broll_path(bid)
             self.assertIsNotNone(resolved)
             self.assertTrue(resolved.is_file())
             self.assertGreater(resolved.stat().st_size, 10_000)
             self.assertTrue(
                 "assets/opus_broll" in resolved.as_posix()
+                or "assets/broll_higgsfield" in resolved.as_posix()
                 or resolved.as_posix().startswith("/workspace/v9-assets/opus_broll")
             )
 

@@ -71,7 +71,7 @@ SHIRT_TO_BLAZER: dict[str, str] = {
     "olive": "blazer_05_olive_offwhite",
 }
 
-# Off-topic stock clips explicitly banned from Shorts B-roll and CTA backdrops
+# Off-topic and bright/clashing stock clips explicitly banned from Shorts B-roll and CTA backdrops
 BANNED_OFFTOPIC_BROLL_IDS: frozenset[str] = frozenset({
     "broll_free_throw_swish",
     "broll_bamboo_sunlight",
@@ -79,7 +79,19 @@ BANNED_OFFTOPIC_BROLL_IDS: frozenset[str] = frozenset({
     "broll_athlete_training",
     "broll_storm_lighthouse",
     "broll_highway_sunrise",
+    "hf_bright_glass_trading_loft",
+    "hf_morning_coffee_journal",
+    "hf_morning_desk_sunlight",
+    "hf_ny_morning_blue_sky",
+    "hf_nyse_atrium_gold",
 })
+
+# Map semantic OpusClip IDs whose raw stock files are bright/daylight to cohesive dark moody clips
+DARK_OPUS_BROLL_OVERRIDES: dict[str, str] = {
+    "broll_focused_risk_plan": "hf_risk_discipline_desk.mp4",
+    "broll_trading_journal": "hf_watch_930_discipline.mp4",
+    "broll_930_bell_surge": "hf_ny_open_wallstreet.mp4",
+}
 
 BANNED_BROLL_KEYWORDS: tuple[str, ...] = (
     "bamboo", "bambú", "chess", "ajedrez", "basketball", "baloncesto",
@@ -102,15 +114,14 @@ OPUS_BROLL_KEYWORDS: dict[str, tuple[str, ...]] = {
     "broll_trading_journal": ("journal", "diario", "stopwatch", "reloj", "emotion", "emoción", "sizing", "lote", "notes", "notas", "peace", "paz", "patience", "paciencia", "wait", "espera"),
 }
 
-# Preferred cinema night-city skyline bokeh & trading terminal clips for closing CTA backdrop
+# Preferred cinema night-city skyline bokeh & dark trading terminal clips for closing CTA backdrop
 CTA_BACKDROP_PRIORITY: tuple[str, ...] = (
     "hf_rain_penthouse_skyline.mp4",
-    "hf_nyse_atrium_gold.mp4",
     "hf_ny_open_wallstreet.mp4",
     "hf_dual_screen_orderflow.mp4",
     "hf_trader_charts_focus.mp4",
     "broll_ruthless_trading_desk.mp4",
-    "broll_930_bell_surge.mp4",
+    "hf_nyse_manhattan_dawn.mp4",
 )
 
 CLOSING_DISCLAIMER = {
@@ -546,20 +557,42 @@ BREAKDOWN_SCRIPTS: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
-# Clean 9:16 crop regions inside 1920x1080 Coach Zuri TradingView multi-chart recordings
-# (avoids right-side Discord/QR clutter and shows crisp live candlestick action).
+# Exact single-panel ~9:16 crop regions inside 1920x1080 Coach Zuri multi-chart recordings.
+# Each box isolates ONE single candlestick chart panel (zero 3-chart stacking, zero taskbars,
+# zero QR codes, zero YouTube chat clutter) so candles and wicks are huge and legible on mobile.
 CHART_CROPS: dict[str, tuple[int, int, int, int]] = {
-    "nas_top": (540, 960, 70, 90),
-    "nas_mid": (540, 960, 560, 90),
-    "nas_low": (540, 960, 840, 90),
-    "spx_top": (540, 960, 140, 110),
-    "spx_mid": (540, 960, 620, 110),
-    "spx_low": (540, 960, 820, 110),
+    "nas_top": (112, 198, 560, 648),   # NAS100 1m 9:30 NY session sweep candles
+    "nas_mid": (112, 198, 120, 648),   # NAS100 1m structure lows
+    "nas_low": (112, 198, 920, 648),   # NAS100 3m confirmation panel (left of chat)
+    "spx_top": (118, 210, 540, 412),   # SPX 1m 9:30 NY open zone
+    "spx_mid": (118, 210, 1040, 412),  # SPX 3m ATM SELL + 9:30 NY session band
+    "spx_low": (118, 210, 1460, 180),  # US30 3m 9:30 confirmation breakout
 }
+
+# Exact 9:16 vertical crops (276x492 -> 0.5610 vs 9/16=0.5625) for 1080x492 single-panel
+# dark TradingView chart recordings (automation/assets/broll/chart_01..06.mp4).
+SINGLE_PANEL_CHART_CROPS: tuple[tuple[int, int, int, int], ...] = (
+    (276, 492, 460, 0),  # primary sweep / breakout candle zone
+    (276, 492, 540, 0),  # confirmation close zone
+    (276, 492, 300, 0),  # prior structure / liquidity pool
+    (276, 492, 660, 0),  # follow-through / continuation zone
+    (276, 492, 180, 0),  # pre-open buildup zone
+)
+
+SINGLE_PANEL_CHART_NAMES: tuple[str, ...] = (
+    "chart_01.mp4",
+    "chart_02.mp4",
+    "chart_03.mp4",
+    "chart_04.mp4",
+    "chart_05.mp4",
+    "chart_06.mp4",
+)
 
 MIN_MEDIA_BYTES = 10_000
 ZURI_SOURCE_VIDEO_ID = "uoEznOQXQfI"
 CHART_SOURCE_VIDEO_ID = "Or3PKqruydQ"
+# Strictly cohesive dark moody cinema/trading/night-NYC Higgsfield B-rolls only
+# (zero bright/sunny desks, zero espresso, zero potted plants, zero empty lobbies).
 HIGGSFIELD_BROLL_NAMES = (
     "hf_candlestick_momentum.mp4",
     "hf_dual_screen_orderflow.mp4",
@@ -567,14 +600,11 @@ HIGGSFIELD_BROLL_NAMES = (
     "hf_market_pulse_breakout.mp4",
     "hf_trader_charts_focus.mp4",
     "hf_risk_discipline_desk.mp4",
+    "hf_watch_930_discipline.mp4",
+    "hf_precision_chronometer_gears.mp4",
     "hf_ny_open_wallstreet.mp4",
-    "hf_nyse_atrium_gold.mp4",
     "hf_nyse_manhattan_dawn.mp4",
     "hf_rain_penthouse_skyline.mp4",
-    "hf_bright_glass_trading_loft.mp4",
-    "hf_watch_930_discipline.mp4",
-    "hf_morning_desk_sunlight.mp4",
-    "hf_morning_coffee_journal.mp4",
 )
 
 
@@ -846,10 +876,16 @@ def select_andres_hook(
 
 
 def resolve_opus_broll_path(broll_id: str) -> Path | None:
-    """Resolve an on-theme OpusClip semantic B-roll mp4 (banned off-topic clips return None)."""
+    """Resolve an on-theme dark moody B-roll mp4 (banned/bright off-topic clips return None or dark override)."""
     stem = broll_id[:-4] if broll_id.endswith(".mp4") else broll_id
     if stem in BANNED_OFFTOPIC_BROLL_IDS:
         return None
+    dark_override = DARK_OPUS_BROLL_OVERRIDES.get(stem)
+    if dark_override:
+        for d in higgsfield_broll_search_dirs():
+            cand = d / dark_override
+            if _usable_media(cand):
+                return cand
     fname = broll_id if broll_id.endswith(".mp4") else f"{broll_id}.mp4"
     for d in opus_broll_search_dirs():
         cand = d / fname
@@ -1082,12 +1118,13 @@ def build_viral_ass(
     out_ass: Path,
     *,
     time_offset: float = 0.0,
-    accent_bgr: str = "&H0047E0FF&",  # bright yellow (#FFE047) in ASS BGR
-    margin_v: int = 500,
+    accent_bgr: str = "&H0047E0FF&",  # bright gold-amber (#FFE047) in ASS BGR
+    margin_v: int = 390,
 ) -> Path:
-    """Generate Hormozi / OpusClip style kinetic captions with balanced 2-line wrapping and active-word highlight.
+    """Generate Hormozi / OpusClip style kinetic captions in the lower safe zone (y~1370-1530px).
 
-    Never emits any disclaimer text in the ASS track.
+    Keeps central candlestick price action completely unobstructed while staying safely above
+    the bottom YouTube Shorts UI bar (y>=1580). Never emits any disclaimer text in the ASS track.
     """
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -1098,7 +1135,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Viral,DejaVu Sans,74,&H00FFFFFF&,&H0047E0FF&,&H00000000&,&H80000000&,-1,0,0,0,100,100,1,0,1,7,3,2,80,80,{margin_v},1
+Style: Viral,DejaVu Sans,68,&H00FFFFFF&,&H0047E0FF&,&H00000000&,&H90000000&,-1,0,0,0,100,100,1,0,1,6,3,2,80,80,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -1307,17 +1344,23 @@ def generate_sfx_wav(kind: str, out_wav: Path, duration: float = 0.45, sr: int =
 
 
 def _available_brolls() -> list[Path]:
+    """Return ONLY cohesive dark moody trading/night-NYC B-roll clips (zero bright/clashing/off-topic)."""
     found: list[Path] = []
     seen: set[str] = set()
     for bid in OPUS_BROLL_IDS:
         path = resolve_opus_broll_path(bid)
-        if path is None:
+        if path is None or path.stem in BANNED_OFFTOPIC_BROLL_IDS:
+            continue
+        if path.stem in DARK_OPUS_BROLL_OVERRIDES:
             continue
         key = str(path.resolve())
         if key not in seen:
             found.append(path)
             seen.add(key)
     for name in HIGGSFIELD_BROLL_NAMES:
+        stem = name[:-4] if name.endswith(".mp4") else name
+        if stem in BANNED_OFFTOPIC_BROLL_IDS:
+            continue
         for folder in higgsfield_broll_search_dirs():
             cand = folder / name
             if not _usable_media(cand):
@@ -1331,7 +1374,7 @@ def _available_brolls() -> list[Path]:
 
 
 def _select_cta_backdrop_clip() -> Path | None:
-    """Pick an on-theme night-city skyline bokeh or trading terminal clip for the closing CTA backdrop."""
+    """Pick an on-theme night-city skyline bokeh or dark trading terminal clip for the closing CTA backdrop."""
     brolls = _available_brolls()
     by_name = {p.name: p for p in brolls}
     for preferred in CTA_BACKDROP_PRIORITY:
@@ -1344,8 +1387,21 @@ def _select_cta_backdrop_clip() -> Path | None:
 
 
 def _available_chart_sources(manifest: dict[str, Any]) -> list[Path]:
-    found: list[Path] = []
+    """Return crisp single-panel dark TradingView charts interleaved with live Coach Zuri chart recordings."""
+    single_panel: list[Path] = []
+    multi_panel: list[Path] = []
     seen: set[str] = set()
+
+    for name in SINGLE_PANEL_CHART_NAMES:
+        for folder in (HERE / "assets" / "broll", REPO_ROOT / "automation" / "assets" / "broll"):
+            cand = folder / name
+            if _usable_media(cand):
+                key = str(cand.resolve())
+                if key not in seen:
+                    single_panel.append(cand)
+                    seen.add(key)
+                break
+
     for raw in manifest.get("chart_sources", []) or []:
         path = resolve_chart_source_path(str(raw))
         if path is None and _usable_media(raw):
@@ -1354,9 +1410,52 @@ def _available_chart_sources(manifest: dict[str, Any]) -> list[Path]:
             continue
         key = str(path.resolve())
         if key not in seen:
-            found.append(path)
+            multi_panel.append(path)
             seen.add(key)
+
+    # Interleave razor-sharp single-panel charts (first!) with Coach Zuri live class panels
+    found: list[Path] = []
+    max_len = max(len(single_panel), len(multi_panel))
+    for i in range(max_len):
+        if i < len(single_panel):
+            found.append(single_panel[i])
+        if i < len(multi_panel):
+            found.append(multi_panel[i])
     return found
+
+
+def _select_chart_crop_for_source(
+    src: Path,
+    crop_key: str,
+    seg_idx: int,
+) -> tuple[int, int, int, int] | None:
+    """Compute a true ~9:16 single-panel crop box for any chart source (zero 16:9 letterboxing)."""
+    width, height = ffprobe_video_size(src)
+    if width <= 0 or height <= 0:
+        return None
+    # 1920x1080 Coach Zuri multi-chart desktop recording -> isolate ONE single candle panel
+    if width >= 1900 and height >= 1000:
+        crop = CHART_CROPS.get(crop_key) or CHART_CROPS["nas_top"]
+        cw, ch, cx, cy = crop
+        if width >= cx + cw and height >= cy + ch:
+            return crop
+    # 1080x492 single-panel dark TradingView chart -> exact 9:16 vertical window around active candles
+    if width >= 900 and 400 <= height <= 600:
+        crop = SINGLE_PANEL_CHART_CROPS[seg_idx % len(SINGLE_PANEL_CHART_CROPS)]
+        cw, ch, cx, cy = crop
+        if width >= cx + cw and height >= cy + ch:
+            return crop
+    # Generic landscape chart fallback -> dynamic centered 9:16 vertical crop (never letterbox)
+    if width > height:
+        ch = height - (height % 2)
+        cw = max(64, int(round(ch * 9.0 / 16.0)) // 2 * 2)
+        cw = min(cw, width - (width % 2))
+        max_x = max(0, width - cw)
+        # Vary horizontal window smoothly across segments
+        frac = (0.28, 0.50, 0.65, 0.38, 0.58)[seg_idx % 5]
+        cx = int(round(max_x * frac)) // 2 * 2
+        return (cw, ch, cx, 0)
+    return None
 
 
 def ffprobe_video_size(path: Path) -> tuple[int, int]:
@@ -1406,13 +1505,59 @@ def match_opus_broll_for_text(text: str, default: str = "broll_focused_risk_plan
     return best_bid
 
 
+def _extract_beat_boundaries(
+    spoken: str,
+    word_timings: list[dict[str, Any]],
+    total_dur: float,
+) -> list[float]:
+    """Extract natural sentence/clause end timestamps from WordBoundary timings for non-robotic visual cuts."""
+    if not spoken or not word_timings:
+        return []
+    tokens = spoken.split()
+    boundaries: list[float] = []
+    n = min(len(tokens), len(word_timings))
+    for i in range(n):
+        tok = tokens[i].strip()
+        if tok and tok[-1] in ".?!…":
+            t_end = float(word_timings[i].get("end", 0.0)) + 0.12
+            if 1.8 < t_end < total_dur - 1.5:
+                if not boundaries or (t_end - boundaries[-1]) >= 2.0:
+                    boundaries.append(round(t_end, 3))
+    return boundaries
+
+
+def _pick_unused_dark_broll(
+    preferred: Path | None,
+    pool: list[Path],
+    used_stems: set[str],
+) -> Path | None:
+    """Strictly enforce anti-repeat across a single Short: never show the same B-roll clip twice."""
+    if (
+        preferred is not None
+        and _usable_media(preferred)
+        and preferred.stem not in BANNED_OFFTOPIC_BROLL_IDS
+        and preferred.stem not in used_stems
+    ):
+        used_stems.add(preferred.stem)
+        return preferred
+    for cand in pool:
+        if cand.stem in BANNED_OFFTOPIC_BROLL_IDS or cand.stem in used_stems:
+            continue
+        if _usable_media(cand):
+            used_stems.add(cand.stem)
+            return cand
+    return None
+
+
 def build_opus_timeline(
     duration: float,
     broll_cues: list[tuple[float, float, str, str]] | None = None,
     *,
     cut_len: float = 2.2,
+    beat_boundaries: list[float] | None = None,
+    mix_broll: bool = False,
 ) -> list[dict[str, Any]]:
-    """Build an exact non-overlapping visual timeline mixing semantic B-roll cutaways and 1.8-2.5s chart cuts."""
+    """Build an exact non-overlapping visual timeline with natural varied pacing (zero robotic 4s/2s loops)."""
     clean_cues: list[tuple[float, float, str, str]] = []
     for raw in broll_cues or []:
         s = max(0.0, min(duration, float(raw[0])))
@@ -1427,17 +1572,64 @@ def build_opus_timeline(
                 continue
         clean_cues.append((s, e, broll_id, sfx))
 
-    segments: list[dict[str, Any]] = []
+    if mix_broll and not clean_cues:
+        # Natural varied editorial rhythm synced to script sentence beats (never a fixed 4s/2s metronome).
+        # Pattern alternates chart focus shots (2.8-5.0s) with crisp dark moody B-roll accents (2.1-2.6s)
+        # at varied intervals (2 charts -> 1 B-roll -> 1 chart -> 1 B-roll -> 2 charts -> 1 B-roll ...).
+        varied_chart_durs = (4.4, 3.2, 4.8, 3.6, 2.9, 4.5, 3.4, 4.2, 3.1)
+        varied_broll_durs = (2.2, 2.6, 2.1, 2.5, 2.3, 2.7, 2.2, 2.4)
+        broll_after_charts = (2, 1, 2, 1, 2, 1, 2)
+        beats = sorted(b for b in (beat_boundaries or []) if 1.8 < b < duration - 1.5)
+
+        segments: list[dict[str, Any]] = []
+        cursor = 0.0
+        chart_idx = 0
+        broll_idx = 0
+        charts_since_broll = 0
+        interval_idx = 0
+
+        while duration - cursor > 0.08:
+            rem = duration - cursor
+            want_broll = (
+                charts_since_broll >= broll_after_charts[interval_idx % len(broll_after_charts)]
+                and rem >= 4.2
+            )
+            if want_broll:
+                target = varied_broll_durs[broll_idx % len(varied_broll_durs)]
+                seg_d = min(rem, target)
+                segments.append({"kind": "broll", "start": cursor, "end": cursor + seg_d, "broll_id": None, "sfx": "whoosh"})
+                cursor += seg_d
+                broll_idx += 1
+                charts_since_broll = 0
+                interval_idx += 1
+            else:
+                target = varied_chart_durs[chart_idx % len(varied_chart_durs)]
+                # Snap to a nearby sentence boundary when within +-1.1s for editorial beat sync
+                snap = next((b for b in beats if (cursor + 2.2) <= b <= (cursor + target + 1.1)), None)
+                if snap is not None and (duration - snap) >= 1.6:
+                    seg_d = snap - cursor
+                else:
+                    seg_d = rem if rem <= target + 1.1 else target
+                segments.append({"kind": "chart", "start": cursor, "end": cursor + seg_d, "broll_id": None, "sfx": None})
+                cursor += seg_d
+                chart_idx += 1
+                charts_since_broll += 1
+        return segments
+
+    segments = []
     cursor = 0.0
 
     def _fill_charts(start_t: float, end_t: float) -> None:
         cur = start_t
+        step = 0
         while end_t - cur > 0.08:
             rem = end_t - cur
-            # Avoid tiny <0.9s sliver at the end of a gap by absorbing it into the last cut
-            seg_d = rem if rem <= cut_len + 0.7 else cut_len
+            # Subtle organic variation around cut_len instead of identical metronomic cuts
+            varied = cut_len * (1.15 if step % 3 == 0 else (0.92 if step % 3 == 1 else 1.05))
+            seg_d = rem if rem <= varied + 0.75 else varied
             segments.append({"kind": "chart", "start": cur, "end": cur + seg_d, "broll_id": None, "sfx": None})
             cur += seg_d
+            step += 1
 
     for s, e, bid, sfx in clean_cues:
         if s - cursor > 0.08:
@@ -1461,11 +1653,16 @@ def _render_chart_montage(
     cut_len: float = 2.2,
     mix_broll: bool = False,
     broll_cues: list[tuple[float, float, str, str]] | None = None,
+    beat_boundaries: list[float] | None = None,
     intro_blazer_clip: Path | None = None,
     intro_blazer_portrait: Path | None = None,
     intro_blazer_dur: float = 0.0,
 ) -> Path:
-    """Build a crisp 1080x1920@30fps OpusClip-paced montage with optional VG blazer creator intro + on-theme charts/B-roll."""
+    """Build a crisp 1080x1920@30fps full-bleed 9:16 chart & dark moody B-roll montage.
+
+    Never renders a frozen static portrait photo as a speaking host in unattended runs;
+    strictly enforces zero B-roll repetition within the same Short.
+    """
     charts = _available_chart_sources(manifest)
     brolls = _available_brolls()
     if not charts and not brolls:
@@ -1495,14 +1692,6 @@ def _render_chart_montage(
         ])
         seg_files.append(ib_out)
         rem_start = ib_dur
-    elif intro_blazer_portrait is not None and _usable_media(intro_blazer_portrait) and intro_blazer_dur >= 0.6:
-        ib_dur = min(float(intro_blazer_dur), max(0.8, duration - 1.0))
-        ib_out = work / "chart_seg_intro_blazer_kb.mp4"
-        lh.render_closed_mouth_ken_burns_hook(
-            intro_blazer_portrait, ib_dur, ib_out, width=W, height=H, fps=FPS
-        )
-        seg_files.append(ib_out)
-        rem_start = ib_dur
 
     rem_dur = max(0.4, duration - rem_start)
     shifted_cues: list[tuple[float, float, str, str]] = []
@@ -1512,61 +1701,62 @@ def _render_chart_montage(
         if ce - cs >= 0.35:
             shifted_cues.append((cs, ce, str(c[2]), str(c[3]) if len(c) > 3 else "whoosh"))
 
-    timeline = build_opus_timeline(rem_dur, broll_cues=shifted_cues or None, cut_len=cut_len)
+    shifted_beats = [b - rem_start for b in (beat_boundaries or []) if (b - rem_start) > 1.8]
+    timeline = build_opus_timeline(
+        rem_dur,
+        broll_cues=shifted_cues or None,
+        cut_len=cut_len,
+        beat_boundaries=shifted_beats or None,
+        mix_broll=mix_broll,
+    )
 
-    broll_use_counts: dict[str, int] = {}
+    used_broll_stems: set[str] = set()
+    chart_seg_count = 0
     for seg_i, seg in enumerate(timeline):
         is_last = seg_i == len(timeline) - 1
         seg_dur = max(0.1, float(seg["end"]) - float(seg["start"])) + (0.25 if is_last else 0.0)
         seg_out = work / f"chart_seg_{seg_i:02d}.mp4"
         frames = max(2, int(round(seg_dur * FPS)))
 
-        semantic_src: Path | None = None
-        if seg["kind"] == "broll" and seg["broll_id"]:
-            semantic_src = resolve_opus_broll_path(seg["broll_id"])
+        chosen_broll: Path | None = None
+        if seg["kind"] == "broll":
+            preferred = resolve_opus_broll_path(seg["broll_id"]) if seg["broll_id"] else None
+            chosen_broll = _pick_unused_dark_broll(preferred, brolls, used_broll_stems)
 
-        use_generic_broll = (
-            semantic_src is None
-            and mix_broll
-            and bool(brolls)
-            and (seg_i % 3 == 2)
-        )
-
-        if semantic_src is not None or use_generic_broll:
-            src = semantic_src if semantic_src is not None else brolls[seg_i % len(brolls)]
-            key = src.name
-            use_n = broll_use_counts.get(key, 0)
-            broll_use_counts[key] = use_n + 1
-            src_dur = max(1.0, ffprobe_duration(src))
-            # Vary offset cleanly if the same semantic B-roll appears twice in one clip
-            ss = ((use_n * 1.35) % max(0.3, src_dur - seg_dur - 0.1)) if src_dur > seg_dur + 0.25 else 0.0
+        if chosen_broll is not None:
+            src_dur = max(1.0, ffprobe_duration(chosen_broll))
+            ss = 0.25 if src_dur > seg_dur + 0.4 else 0.0
             vf = _broll_fill_vf(frames)
             _run([
-                "ffmpeg", "-y", "-ss", f"{ss:.2f}", "-i", str(src), "-t", f"{seg_dur:.3f}",
+                "ffmpeg", "-y", "-ss", f"{ss:.2f}", "-i", str(chosen_broll), "-t", f"{seg_dur:.3f}",
                 "-an", "-vf", vf, "-r", str(FPS),
                 "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
                 str(seg_out),
             ])
         else:
-            src = charts[seg_i % len(charts)] if charts else brolls[seg_i % len(brolls)]
+            src = charts[chart_seg_count % len(charts)] if charts else brolls[seg_i % len(brolls)]
             src_dur = max(1.0, ffprobe_duration(src))
-            ss = (seg_i * 4.5 + 2.0) % max(1.0, src_dur - seg_dur - 0.2) if src_dur > seg_dur + 0.4 else 0.0
-            ck = crop_keys[(start_idx + seg_i) % len(crop_keys)]
-            crop = CHART_CROPS[ck]
-            if charts and _chart_crop_fits(src, crop):
+            ss = (chart_seg_count * 1.15) % max(0.3, src_dur - seg_dur - 0.1) if src_dur > seg_dur + 0.35 else 0.0
+            ck = crop_keys[(start_idx + chart_seg_count) % len(crop_keys)]
+            crop = _select_chart_crop_for_source(src, ck, chart_seg_count) if charts else None
+            chart_seg_count += 1
+            if crop is not None:
                 cw, ch, cx, cy = crop
+                # Alternate subtle smooth zoom-in and gentle zoom-in + pan for dynamic visual polish
+                zoom_expr = f"1.0+0.07*(on/{frames})" if chart_seg_count % 2 == 1 else f"1.06-0.05*(on/{frames})"
                 vf = (
                     f"crop={cw}:{ch}:{cx}:{cy},"
                     f"scale=1160:2062:flags=lanczos,"
-                    f"zoompan=z='1.0+0.07*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
-                    f"eq=contrast=1.12:saturation=1.18:brightness=0.03,"
-                    f"vignette=PI/4.5,format=yuv420p"
+                    f"unsharp=5:5:0.6:3:3:0.3,"
+                    f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
+                    f"eq=contrast=1.14:saturation=1.18:brightness=0.02,"
+                    f"vignette=PI/5.0,format=yuv420p"
                 )
             else:
-                # Repo OpusClip B-rolls are already 1080x1920; the 1920x1080 chart crop box does not apply.
                 vf = _broll_fill_vf(frames)
+            loop_args = ["-stream_loop", "-1"] if src_dur < seg_dur + 0.15 else []
             _run([
-                "ffmpeg", "-y", "-ss", f"{ss:.2f}", "-i", str(src), "-t", f"{seg_dur:.3f}",
+                "ffmpeg", "-y", *loop_args, "-ss", f"{ss:.2f}", "-i", str(src), "-t", f"{seg_dur:.3f}",
                 "-an", "-vf", vf, "-r", str(FPS),
                 "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
                 str(seg_out),
@@ -1967,7 +2157,7 @@ def render_viral_short(
         )
         cues_raw = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
         zuri_cues = [(float(s), min(z_dur, float(e)), str(t), int(hl)) for s, e, t, hl in cues_raw if float(s) < z_dur]
-        zuri_ass = build_viral_ass(zuri_cues, work / "zuri.ass", margin_v=510)
+        zuri_ass = build_viral_ass(zuri_cues, work / "zuri.ass", margin_v=390)
         pill_png = render_live_pill_png(LIVE_PILL[lang], work / "live_pill.png")
 
         zuri_out = work / "part_zuri.mp4"
@@ -2037,15 +2227,15 @@ def render_viral_short(
             manifest=manifest, primary_crop_key=zuri_clip.get("chart_crop", "spx_mid"),
             cut_len=2.2, mix_broll=False, broll_cues=broll_cues,
             intro_blazer_clip=valid_custom_hook,
-            intro_blazer_portrait=(None if valid_custom_hook is not None else blazer_portrait),
-            intro_blazer_dur=zuri_hook_dur,
+            intro_blazer_portrait=None,
+            intro_blazer_dur=(zuri_hook_dur if valid_custom_hook is not None else 0.0),
         )
         headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
         validate_copy(headline, lang)
         head_png = render_top_headline_png(headline, work / "cold_open_head.png")
         cues_raw = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
         zuri_cues = [(float(s), min(z_dur, float(e)), str(t), int(hl)) for s, e, t, hl in cues_raw if float(s) < z_dur]
-        zuri_ass = build_viral_ass(zuri_cues, work / "zuri_pure.ass", accent_bgr="&H0099D334&", margin_v=520)
+        zuri_ass = build_viral_ass(zuri_cues, work / "zuri_pure.ass", accent_bgr="&H0099D334&", margin_v=390)
 
         zuri_out = work / "part_pure_zuri.mp4"
         _run([
@@ -2101,7 +2291,7 @@ def render_viral_short(
     head_png = render_top_headline_png(headline, work / "breakdown_head.png", accent_rgb=(52, 211, 153))
 
     first_sentence, rest_spoken = lh.split_first_sentence(script["spoken"])
-    hook_mode = "ken_burns_portrait"
+    hook_mode = "live_chart_cold_open"
     hook_dur = 4.5
 
     if valid_custom_hook is not None and lh.clip_has_audio(valid_custom_hook) and rest_spoken:
@@ -2112,7 +2302,7 @@ def render_viral_short(
         hook_cues = dc.build_verbatim_cues_from_word_timings(
             first_sentence, [], hook_speech_dur, lang=lang
         )
-        hook_ass = build_viral_ass(hook_cues, work / "breakdown_hook.ass", accent_bgr="&H0047E0FF&", margin_v=510)
+        hook_ass = build_viral_ass(hook_cues, work / "breakdown_hook.ass", accent_bgr="&H0047E0FF&", margin_v=390)
         hook_part = work / "part_breakdown_hook.mp4"
         _run([
             "ffmpeg", "-y",
@@ -2138,11 +2328,12 @@ def render_viral_short(
         rest_cues = dc.build_verbatim_cues_from_word_timings(
             rest_spoken, rest_timings, rest_tts_dur, lang=lang
         )
-        rest_ass = build_viral_ass(rest_cues, work / "breakdown_rest.ass", accent_bgr="&H0047E0FF&", margin_v=510)
+        rest_ass = build_viral_ass(rest_cues, work / "breakdown_rest.ass", accent_bgr="&H0047E0FF&", margin_v=390)
+        rest_beats = _extract_beat_boundaries(rest_spoken, rest_timings, rest_dur)
         rest_bg = _render_chart_montage(
             rest_dur, work, work / "breakdown_rest_bg.mp4",
             manifest=manifest, primary_crop_key="nas_low",
-            cut_len=2.1, mix_broll=True,
+            cut_len=2.1, mix_broll=True, beat_boundaries=rest_beats,
         )
         rest_out = work / "part_breakdown_rest.mp4"
         _run([
@@ -2195,18 +2386,20 @@ def render_viral_short(
             if lipsync_clip is not None:
                 hook_mode = "lipsync_api"
 
-        # CRITICAL FALLBACK RULE: NEVER play an out-of-sync pre-rendered moving-mouth MP4!
-        # Without a real lip-synced clip, fall back to a closed-mouth subtle Ken Burns push-in
-        # on the matching clean VG blazer portrait JPG for the full first-sentence duration.
+        # CRITICAL VISUAL RULE: NEVER render a frozen static portrait photo as a speaking host!
+        # When a real moving lip-synced MP4 is available, use it; otherwise open directly on
+        # high-impact full-bleed 9:16 live candlestick chart motion + bold cold-open headline.
+        beats = _extract_beat_boundaries(script["spoken"], word_timings, body_dur)
         chart_bg = _render_chart_montage(
             body_dur, work, work / "breakdown_bg.mp4",
-            manifest=manifest, primary_crop_key="nas_low",
+            manifest=manifest, primary_crop_key="nas_top",
             cut_len=2.1, mix_broll=True,
+            beat_boundaries=beats,
             intro_blazer_clip=lipsync_clip,
-            intro_blazer_portrait=(None if lipsync_clip is not None else blazer_portrait),
-            intro_blazer_dur=hook_dur,
+            intro_blazer_portrait=None,
+            intro_blazer_dur=(hook_dur if lipsync_clip is not None else 0.0),
         )
-        bd_ass = build_viral_ass(scaled_cues, work / "breakdown.ass", accent_bgr="&H0047E0FF&", margin_v=510)
+        bd_ass = build_viral_ass(scaled_cues, work / "breakdown.ass", accent_bgr="&H0047E0FF&", margin_v=390)
 
         body_out = work / "part_breakdown.mp4"
         _run([
