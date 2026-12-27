@@ -28,6 +28,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
@@ -35,6 +36,7 @@ REPO_ROOT = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import audio_fx as afx
 import chart_renderer as cr
 import documentary_craft as dc
 import lipsync_hook as lh
@@ -1115,18 +1117,67 @@ def _format_ass_ts(sec: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
+CINEMA_GOLD_BGR = "&H002EB8F5&"      # #F5B82E in ASS BGR
+CINEMA_EMERALD_BGR = "&H0084C716&"   # #16C784 in ASS BGR
+
+POWER_WORDS_EMERALD: frozenset[str] = frozenset({
+    "BARRIDO", "LIQUIDEZ", "STOPS", "STOP", "PÁNICO", "PANICO", "CIERRE",
+    "CONFIRMACIÓN", "CONFIRMACION", "INVALIDACIÓN", "INVALIDACION", "1%",
+    "SPX", "NAS100", "US30", "ATM", "RECAP", "SWEEP", "LIQUIDITY", "CLOSE",
+    "RECLAIM", "CONFIRMATION", "INVALIDATION", "PANIC",
+})
+
+
+def prepare_tts_text(text: str, lang: str) -> str:
+    """Normalize ticker pronunciation for Edge-TTS so NAS100 is never spoken as 'na cien'."""
+    out = str(text or "")
+    if str(lang).lower().startswith("es"):
+        out = re.sub(r"\bNAS\s*100\b", "Nasdaq cien", out, flags=re.IGNORECASE)
+        out = re.sub(r"\bNasdaq\s+100\b", "Nasdaq cien", out, flags=re.IGNORECASE)
+        out = re.sub(r"\bUS\s*30\b", "U S treinta", out, flags=re.IGNORECASE)
+    else:
+        out = re.sub(r"\bNAS\s*100\b", "Nasdaq one hundred", out, flags=re.IGNORECASE)
+        out = re.sub(r"\bUS\s*30\b", "U S thirty", out, flags=re.IGNORECASE)
+    return out
+
+
+def _is_emerald_power_word(word: str) -> bool:
+    clean = re.sub(r"^[^A-Z0-9%ÁÉÍÓÚÜÑ]+|[^A-Z0-9%ÁÉÍÓÚÜÑ]+$", "", word.upper())
+    return clean in POWER_WORDS_EMERALD
+
+
+def _format_ass_balanced_lines(words: list[str], styled_words: list[str]) -> str:
+    clean = " ".join(words)
+    if len(clean) > 16 and len(styled_words) >= 2:
+        mid = len(clean) / 2.0
+        best_split = 1
+        best_diff = 1e9
+        acc = 0
+        for i in range(1, len(words)):
+            acc += len(words[i - 1]) + (1 if i > 1 else 0)
+            diff = abs(acc - mid)
+            if diff < best_diff:
+                best_diff = diff
+                best_split = i
+        return " ".join(styled_words[:best_split]) + "\\N" + " ".join(styled_words[best_split:])
+    return " ".join(styled_words)
+
+
 def build_viral_ass(
     cues: list[tuple[float, float, str, int]],
     out_ass: Path,
     *,
     time_offset: float = 0.0,
-    accent_bgr: str = "&H0047E0FF&",  # bright gold-amber (#FFE047) in ASS BGR
+    accent_bgr: str = "&H0047E0FF&",
+    emerald_bgr: str = CINEMA_EMERALD_BGR,
     margin_v: int = 390,
+    word_chunks: list[dict[str, Any]] | None = None,
 ) -> Path:
-    """Generate Hormozi / OpusClip style kinetic captions in the lower safe zone (y~1370-1530px).
+    """Generate true Hormozi / OpusClip word-by-word kinetic captions in the lower safe zone (y~1370-1530px).
 
-    Keeps central candlestick price action completely unobstructed while staying safely above
-    the bottom YouTube Shorts UI bar (y>=1580). Never emits any disclaimer text in the ASS track.
+    When word_chunks is provided, highlights each word in real time as it is spoken (white inactive words,
+    vibrant cinema gold or emerald on active trading power words) with a crisp \t pop-in on chunk entrance.
+    Never emits any disclaimer text in the ASS track and never splits NAS100 into 'NA 100'.
     """
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -1137,44 +1188,62 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Viral,DejaVu Sans,68,&H00FFFFFF&,&H0047E0FF&,&H00000000&,&H90000000&,-1,0,0,0,100,100,1,0,1,6,3,2,80,80,{margin_v},1
+Style: Viral,DejaVu Sans,70,&H00FFFFFF&,{accent_bgr},&H00000000&,&HA0000000&,-1,0,0,0,100,100,1,0,1,7,4,2,80,80,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = [header]
-    for start, end, text, hl_idx in cues:
-        clean = text.strip().upper()
-        if not clean:
-            continue
-        # Guard against accidentally duplicating disclaimers in kinetic captions
-        if "SOLO EDUCATIVO" in clean or "EDUCATIONAL ONLY" in clean:
-            continue
-        words = clean.split()
-        styled_words = []
-        for idx, w in enumerate(words):
-            if idx == hl_idx:
-                styled_words.append(f"{{\\c{accent_bgr}\\fscx108\\fscy108}}{w}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
-            else:
-                styled_words.append(w)
-        # Balance long lines into 2 clean OpusClip lines (<=16 chars per line target) so text never clips edges
-        if len(clean) > 16 and len(styled_words) >= 2:
-            mid = len(clean) / 2.0
-            best_split = 1
-            best_diff = 1e9
-            acc = 0
-            for i in range(1, len(words)):
-                acc += len(words[i - 1]) + (1 if i > 1 else 0)
-                diff = abs(acc - mid)
-                if diff < best_diff:
-                    best_diff = diff
-                    best_split = i
-            body = " ".join(styled_words[:best_split]) + "\\N" + " ".join(styled_words[best_split:])
-        else:
-            body = " ".join(styled_words)
-        t0 = _format_ass_ts(start + time_offset)
-        t1 = _format_ass_ts(end + time_offset)
-        lines.append(f"Dialogue: 0,{t0},{t1},Viral,,0,0,0,,{{\\fad(45,45)}}{body}")
+
+    if word_chunks:
+        if accent_bgr == "&H0047E0FF&":
+            accent_bgr = CINEMA_GOLD_BGR
+        for chunk in word_chunks:
+            w_entries = chunk.get("words") or []
+            if not w_entries:
+                continue
+            words = [dc.normalize_caption_display(str(w["text"])).strip().upper() for w in w_entries]
+            joined = " ".join(words)
+            if not joined or "SOLO EDUCATIVO" in joined or "EDUCATIONAL ONLY" in joined:
+                continue
+            for active_i, w_entry in enumerate(w_entries):
+                w_start = float(w_entry["start"])
+                w_end = float(w_entry["end"])
+                if w_end <= w_start:
+                    w_end = w_start + 0.05
+                styled_words: list[str] = []
+                for idx, w in enumerate(words):
+                    if idx == active_i:
+                        color = emerald_bgr if _is_emerald_power_word(w) else accent_bgr
+                        styled_words.append(f"{{\\c{color}\\fscx109\\fscy109}}{w}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
+                    else:
+                        styled_words.append(w)
+                body = _format_ass_balanced_lines(words, styled_words)
+                t0 = _format_ass_ts(w_start + time_offset)
+                t1 = _format_ass_ts(w_end + time_offset)
+                # Subtle kinetic pop-in on chunk entrance (first word), crisp instant swap for subsequent words
+                anim = "{\\fscx92\\fscy92\\t(0,95,\\fscx100\\fscy100)}" if active_i == 0 else ""
+                lines.append(f"Dialogue: 0,{t0},{t1},Viral,,0,0,0,,{anim}{body}")
+    else:
+        for start, end, text, hl_idx in cues:
+            clean = dc.normalize_caption_display(text).strip().upper()
+            if not clean:
+                continue
+            if "SOLO EDUCATIVO" in clean or "EDUCATIONAL ONLY" in clean:
+                continue
+            words = clean.split()
+            styled_words = []
+            for idx, w in enumerate(words):
+                if idx == hl_idx:
+                    color = emerald_bgr if _is_emerald_power_word(w) else accent_bgr
+                    styled_words.append(f"{{\\c{color}\\fscx109\\fscy109}}{w}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
+                else:
+                    styled_words.append(w)
+            body = _format_ass_balanced_lines(words, styled_words)
+            t0 = _format_ass_ts(start + time_offset)
+            t1 = _format_ass_ts(end + time_offset)
+            lines.append(f"Dialogue: 0,{t0},{t1},Viral,,0,0,0,,{{\\fscx92\\fscy92\\t(0,95,\\fscx100\\fscy100)}}{body}")
+
     out_ass.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out_ass
 
@@ -1375,17 +1444,22 @@ def _available_brolls() -> list[Path]:
     return found
 
 
-def _select_cta_backdrop_clip() -> Path | None:
+def _select_cta_backdrop_clip(exclude_stems: set[str] | None = None) -> Path | None:
     """Pick an on-theme night-city skyline bokeh or dark trading terminal clip for the closing CTA backdrop."""
+    excluded = exclude_stems or set()
     brolls = _available_brolls()
     by_name = {p.name: p for p in brolls}
     for preferred in CTA_BACKDROP_PRIORITY:
+        cand = by_name.get(preferred)
+        if cand is not None and cand.stem not in excluded:
+            return cand
+    for p in brolls:
+        if p.stem not in BANNED_OFFTOPIC_BROLL_IDS and p.stem not in excluded:
+            return p
+    for preferred in CTA_BACKDROP_PRIORITY:
         if preferred in by_name:
             return by_name[preferred]
-    for p in brolls:
-        if p.stem not in BANNED_OFFTOPIC_BROLL_IDS:
-            return p
-    return None
+    return brolls[0] if brolls else None
 
 
 def _available_chart_sources(manifest: dict[str, Any]) -> list[Path]:
@@ -1483,7 +1557,7 @@ def _broll_fill_vf(frames: int) -> str:
         f"scale=1160:2062:force_original_aspect_ratio=increase:flags=lanczos,"
         f"crop=1160:2062,"
         f"zoompan=z='1.0+0.06*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
-        f"eq=brightness=0.04:contrast=1.06:saturation=1.16,format=yuv420p"
+        f"eq=brightness=-0.02:contrast=1.10:saturation=1.08,vignette=PI/5,format=yuv420p"
     )
 
 
@@ -1570,6 +1644,7 @@ def build_opus_timeline(
     cut_len: float = 2.2,
     beat_boundaries: list[float] | None = None,
     mix_broll: bool = False,
+    hook_pacing: bool = False,
 ) -> list[dict[str, Any]]:
     """Build an exact non-overlapping visual timeline with natural varied pacing (zero robotic 4s/2s loops)."""
     clean_cues: list[tuple[float, float, str, str]] = []
@@ -1588,10 +1663,14 @@ def build_opus_timeline(
 
     if mix_broll and not clean_cues:
         # Natural varied editorial rhythm synced to script sentence beats (never a fixed 4s/2s metronome).
-        # Strictly alternates animated chart beats (3.4-5.4s) with cohesive dark moody B-roll cutaways (2.1-2.8s)
+        # Strictly alternates animated chart beats with cohesive dark moody B-roll cutaways
         # so consecutive chart clips never jump-cut awkwardly into each other.
-        varied_chart_durs = (4.6, 3.8, 5.2, 4.1, 4.9, 3.5, 4.4, 3.9)
-        varied_broll_durs = (2.3, 2.7, 2.1, 2.5, 2.4, 2.8, 2.2, 2.6)
+        # When hook_pacing=True, the opening 0:00-0:10 hook uses punchier 2.0-2.8s cuts to lock retention,
+        # then transitions into fuller 3.0-4.5s chart beats for core candle breakdown comprehension.
+        varied_chart_durs = (4.1, 3.4, 4.4, 3.7, 4.3, 3.2, 3.9, 3.5) if hook_pacing else (4.6, 3.8, 5.2, 4.1, 4.9, 3.5, 4.4, 3.9)
+        varied_broll_durs = (2.1, 2.4, 2.2, 2.6, 2.3, 2.5, 2.1, 2.4) if hook_pacing else (2.3, 2.7, 2.1, 2.5, 2.4, 2.8, 2.2, 2.6)
+        hook_chart_durs = (2.4, 2.6)
+        hook_broll_durs = (2.0, 2.2)
         beats = sorted(b for b in (beat_boundaries or []) if 1.8 < b < duration - 1.5)
 
         segments: list[dict[str, Any]] = []
@@ -1601,11 +1680,14 @@ def build_opus_timeline(
 
         while duration - cursor > 0.08:
             rem = duration - cursor
+            in_hook = hook_pacing and cursor < 9.5
             last_kind = segments[-1]["kind"] if segments else None
             want_broll = last_kind == "chart" and rem >= 3.2
             if want_broll:
-                target = varied_broll_durs[broll_idx % len(varied_broll_durs)]
-                # Leave at least 2.0s for a final chart beat, or let B-roll finish cleanly if rem is tiny
+                if in_hook:
+                    target = hook_broll_durs[broll_idx % len(hook_broll_durs)]
+                else:
+                    target = varied_broll_durs[broll_idx % len(varied_broll_durs)]
                 if rem - target < 2.0 and rem <= 4.4:
                     seg_d = rem
                 else:
@@ -1614,17 +1696,19 @@ def build_opus_timeline(
                 cursor += seg_d
                 broll_idx += 1
             elif last_kind == "chart":
-                # Extend previous chart beat instead of creating an abrupt chart->chart jump-cut near the tail
                 segments[-1]["end"] = duration
                 cursor = duration
             else:
-                target = varied_chart_durs[chart_idx % len(varied_chart_durs)]
-                # Snap to a nearby sentence boundary when within +-1.1s for editorial beat sync
-                snap = next((b for b in beats if (cursor + 2.4) <= b <= (cursor + target + 1.1)), None)
-                if snap is not None and (duration - snap) >= 3.2:
-                    seg_d = snap - cursor
+                if in_hook:
+                    target = hook_chart_durs[chart_idx % len(hook_chart_durs)]
+                    seg_d = min(rem, target) if rem > target + 1.2 else rem
                 else:
-                    seg_d = rem if rem <= target + 1.4 else target
+                    target = varied_chart_durs[chart_idx % len(varied_chart_durs)]
+                    snap = next((b for b in beats if (cursor + 2.6) <= b <= (cursor + target + 0.9)), None)
+                    if snap is not None and (duration - snap) >= 3.2:
+                        seg_d = snap - cursor
+                    else:
+                        seg_d = rem if rem <= target + 1.4 else target
                 segments.append({"kind": "chart", "start": cursor, "end": cursor + seg_d, "broll_id": None, "sfx": None})
                 cursor += seg_d
                 chart_idx += 1
@@ -1673,6 +1757,9 @@ def _render_chart_montage(
     intro_blazer_dur: float = 0.0,
     lang: str = "es",
     prefer_native_charts: bool = False,
+    used_broll_stems: set[str] | None = None,
+    hook_pacing: bool = False,
+    sfx_events_out: list[tuple[float, str, float | None]] | None = None,
 ) -> Path:
     """Build a crisp 1080x1920@30fps full-bleed 9:16 chart & dark moody B-roll montage.
 
@@ -1724,12 +1811,15 @@ def _render_chart_montage(
         cut_len=cut_len,
         beat_boundaries=shifted_beats or None,
         mix_broll=mix_broll,
+        hook_pacing=hook_pacing,
     )
 
-    used_broll_stems: set[str] = set()
+    if used_broll_stems is None:
+        used_broll_stems = set()
     chart_seg_count = 0
     for seg_i, seg in enumerate(timeline):
         is_last = seg_i == len(timeline) - 1
+        abs_start = rem_start + float(seg["start"])
         seg_dur = max(0.1, float(seg["end"]) - float(seg["start"])) + (0.25 if is_last else 0.0)
         seg_out = work / f"chart_seg_{seg_i:02d}.mp4"
         frames = max(2, int(round(seg_dur * FPS)))
@@ -1740,6 +1830,8 @@ def _render_chart_montage(
             chosen_broll = _pick_unused_dark_broll(preferred, brolls, used_broll_stems)
 
         if chosen_broll is not None:
+            if sfx_events_out is not None:
+                sfx_events_out.append((max(0.0, abs_start - 0.04), "whoosh", -16.0))
             src_dur = max(1.0, ffprobe_duration(chosen_broll))
             ss = 0.25 if src_dur > seg_dur + 0.4 else 0.0
             vf = _broll_fill_vf(frames)
@@ -1751,18 +1843,24 @@ def _render_chart_montage(
             ])
         else:
             scene_idx = chart_seg_count
+            scene_key = cr.scene_for_index(scene_idx)
             ck = crop_keys[(start_idx + chart_seg_count) % len(crop_keys)]
             src = charts[chart_seg_count % len(charts)] if charts else None
             crop = _select_chart_crop_for_source(src, ck, chart_seg_count) if src is not None else None
             chart_seg_count += 1
             if _should_use_native_chart(crop, force_native=prefer_native_charts):
                 cr.render_native_chart_segment(
-                    scene_key=cr.scene_for_index(scene_idx),
+                    scene_key=scene_key,
                     duration=seg_dur,
                     out_mp4=seg_out,
                     lang=lang,
                     seed=scene_idx,
                 )
+                if sfx_events_out is not None:
+                    if scene_key == "ny_open_sweep":
+                        sfx_events_out.append((abs_start + seg_dur * 0.48, "sub_drop", -12.0))
+                    elif scene_key == "bullish_reclaim":
+                        sfx_events_out.append((abs_start + seg_dur * 0.44, "confirm_chime", -15.0))
             else:
                 assert src is not None and crop is not None
                 src_dur = max(1.0, ffprobe_duration(src))
@@ -1863,26 +1961,54 @@ def _render_closing_clip(
     out_mp4: Path,
     *,
     sfx_pop: Path | None = None,
+    cta_backdrop: Path | None = None,
+    used_broll_stems: set[str] | None = None,
+    bed_offset_s: float = 0.0,
 ) -> Path:
-    """Render the sleek ~2.6s closing CTA clip with smooth fade/pop entrance over blurred moving B-roll."""
+    """Render the sleek ~2.6s animated dark-glass CTA clip with warm-gold accent shimmer & music swell."""
     overlay_png = render_minimal_closing_png(lang, work / "closing_overlay.png")
-    cta_backdrop = _select_cta_backdrop_clip()
-    # Never fade in from black; _concat_clips_seamless xfade dissolves directly into the full CTA card
+    if cta_backdrop is None:
+        cta_backdrop = _select_cta_backdrop_clip(exclude_stems=used_broll_stems)
+    if cta_backdrop is not None and used_broll_stems is not None:
+        used_broll_stems.add(cta_backdrop.stem)
+
+    # Render seamless CTA audio tail (continuous dark cinematic bed swell + crisp confirm chime, zero dead silence)
+    cta_audio_wav = afx.generate_cta_audio_tail(
+        duration,
+        work / "closing_audio.wav",
+        bed_offset_s=bed_offset_s,
+    )
+    audio_inputs = ["-i", str(cta_audio_wav)]
+    audio_filter = (
+        f";[2:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+        f"apad=whole_dur={duration:.3f},atrim=0:{duration:.3f}[a]"
+    )
+    audio_map = "[a]"
+
+    # Feathered soft diagonal warm-gold glass sheen PNG (zero hard vertical box edges)
+    shimmer_png = work / "closing_shimmer.png"
+    sw, sh = 260, 395
+    yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float32)
+    # Diagonal sheen band centered along x - 0.35*y with smooth cosine feather to 0 at edges
+    diag = (xx - (sw * 0.5) + (yy - sh * 0.5) * 0.28) / (sw * 0.34)
+    edge_y = np.maximum(0.0, np.sin(np.pi * np.clip(yy / max(1.0, float(sh - 1)), 0.0, 1.0))) ** 0.35
+    alpha_f = np.clip(np.cos(np.clip(diag, -1.0, 1.0) * (math.pi * 0.5)), 0.0, 1.0) ** 2.2 * edge_y
+    shimmer_arr = np.zeros((sh, sw, 4), dtype=np.uint8)
+    shimmer_arr[:, :, 0] = 250
+    shimmer_arr[:, :, 1] = 212
+    shimmer_arr[:, :, 2] = 96
+    shimmer_arr[:, :, 3] = np.clip(alpha_f * 44.0, 0.0, 255.0).astype(np.uint8)
+    Image.fromarray(shimmer_arr, mode="RGBA").save(shimmer_png)
+
+    # Subtle animated warm-gold light sheen sweeping smoothly across the glassmorphic CTA card
+    # Never fades in from black; _concat_clips_seamless xfade dissolves directly into the full CTA card
+    shimmer_x = f"76+((W-152)*(t/{max(0.4, duration):.3f}))-130"
     ov_chain = (
         f"[1:v]format=rgba[ov];"
-        f"[bg][ov]overlay=x=0:y=0:shortest=1,format=yuv420p[v]"
+        f"[3:v]format=rgba[glint];"
+        f"[bg][ov]overlay=x=0:y=0:shortest=1[base_cta];"
+        f"[base_cta][glint]overlay=x='{shimmer_x}':y=715:shortest=1,format=yuv420p[v]"
     )
-    if sfx_pop is not None and sfx_pop.is_file():
-        audio_inputs = ["-i", str(sfx_pop)]
-        audio_filter = (
-            f";[2:a]volume=0.30,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
-            f"adelay=60|60,apad=whole_dur={duration:.3f}[a]"
-        )
-        audio_map = "[a]"
-    else:
-        audio_inputs = ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
-        audio_filter = ""
-        audio_map = "2:a"
 
     if cta_backdrop is not None:
         src = cta_backdrop
@@ -1892,11 +2018,12 @@ def _render_closing_clip(
             "-stream_loop", "-1", "-i", str(src),
             "-loop", "1", "-t", f"{duration:.3f}", "-i", str(overlay_png),
             *audio_inputs,
+            "-loop", "1", "-t", f"{duration:.3f}", "-i", str(shimmer_png),
             "-t", f"{duration:.3f}",
             "-filter_complex",
             f"[0:v]scale=1140:2026:force_original_aspect_ratio=increase:flags=lanczos,crop=1140:2026,"
             f"zoompan=z='1.0+0.04*(on/{frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},"
-            f"boxblur=10:2,eq=brightness=0.04:contrast=1.06:saturation=1.16[bg];"
+            f"boxblur=10:2,eq=brightness=-0.02:contrast=1.10:saturation=1.08,vignette=PI/5[bg];"
             f"{ov_chain}{audio_filter}",
             "-map", "[v]", "-map", audio_map,
             "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
@@ -1907,6 +2034,7 @@ def _render_closing_clip(
             "ffmpeg", "-y", "-f", "lavfi", "-t", f"{duration:.3f}", "-i", f"color=c=#0f172a:s={W}x{H}:r={FPS}",
             "-loop", "1", "-t", f"{duration:.3f}", "-i", str(overlay_png),
             *audio_inputs,
+            "-loop", "1", "-t", f"{duration:.3f}", "-i", str(shimmer_png),
             "-t", f"{duration:.3f}",
             "-filter_complex", f"[0:v]format=yuv420p[bg];{ov_chain}{audio_filter}",
             "-map", "[v]", "-map", audio_map, "-c:v", "libx264", "-preset", "fast", "-crf", "18",
@@ -1932,7 +2060,8 @@ def _synthesize_tts_with_timings(
         comm_kwargs: dict[str, Any] = {"voice": voice, "rate": rate}
         if "boundary" in inspect.signature(edge_tts.Communicate.__init__).parameters:
             comm_kwargs["boundary"] = "WordBoundary"
-        comm = edge_tts.Communicate(text, **comm_kwargs)
+        spoken_tts = prepare_tts_text(text, lang)
+        comm = edge_tts.Communicate(spoken_tts, **comm_kwargs)
         audio_chunks: list[bytes] = []
         async for chunk in comm.stream():
             ctype = chunk.get("type")
@@ -2126,7 +2255,14 @@ def render_viral_short(
     sfx_map = {"whoosh": whoosh_wav, "pop": pop_wav, "riser": riser_wav, "bass_hit": bass_wav}
 
     closing_dur = 2.6
-    closing_mp4 = _render_closing_clip(lang, closing_dur, work, work / "closing.mp4", sfx_pop=pop_wav)
+    used_broll_stems: set[str] = set()
+    cta_backdrop_clip = _select_cta_backdrop_clip()
+    if cta_backdrop_clip is not None:
+        used_broll_stems.add(cta_backdrop_clip.stem)
+    closing_mp4 = _render_closing_clip(
+        lang, closing_dur, work, work / "closing.mp4",
+        sfx_pop=pop_wav, cta_backdrop=cta_backdrop_clip, used_broll_stems=used_broll_stems,
+    )
 
     if fmt == "reaction":
         # Format A: Andres natural casual lip-sync hook + Coach Zuri real voice & live charts + minimal closing
@@ -2170,6 +2306,7 @@ def render_viral_short(
             z_dur, work, work / "zuri_chart_bg.mp4",
             manifest=manifest, primary_crop_key=zuri_clip.get("chart_crop", "nas_top"),
             cut_len=2.2, mix_broll=False, broll_cues=broll_cues, lang=lang,
+            used_broll_stems=used_broll_stems,
         )
         cue_sfx_events = [
             (float(c[0]), sfx_map.get(str(c[3]) if len(c) > 3 else "whoosh", whoosh_wav), 0.26)
@@ -2353,30 +2490,44 @@ def render_viral_short(
         rest_cues = dc.build_verbatim_cues_from_word_timings(
             rest_spoken, rest_timings, rest_tts_dur, lang=lang
         )
-        rest_ass = build_viral_ass(rest_cues, work / "breakdown_rest.ass", accent_bgr="&H0047E0FF&", margin_v=390)
+        rest_word_chunks = dc.build_word_by_word_chunks(
+            rest_spoken, rest_timings, rest_tts_dur, lang=lang
+        )
+        rest_ass = build_viral_ass(
+            rest_cues, work / "breakdown_rest.ass",
+            accent_bgr=CINEMA_GOLD_BGR, margin_v=390, word_chunks=rest_word_chunks,
+        )
         rest_beats = _extract_beat_boundaries(rest_spoken, rest_timings, rest_dur)
+        rest_sfx_events: list[tuple[float, str, float | None]] = [(0.0, "whoosh", -16.0)]
         rest_bg = _render_chart_montage(
             rest_dur, work, work / "breakdown_rest_bg.mp4",
             manifest=manifest, primary_crop_key="nas_low",
             cut_len=2.1, mix_broll=True, beat_boundaries=rest_beats,
             lang=lang, prefer_native_charts=True,
+            used_broll_stems=used_broll_stems, hook_pacing=True,
+            sfx_events_out=rest_sfx_events,
+        )
+        rest_master_wav = afx.mix_cinema_master(
+            rest_mp3, rest_dur, work / "breakdown_rest_master.wav",
+            sfx_events=rest_sfx_events, bed_gain_db=-22.0,
         )
         rest_out = work / "part_breakdown_rest.mp4"
         _run([
             "ffmpeg", "-y",
-            "-i", str(rest_bg), "-i", str(rest_mp3), "-i", str(whoosh_wav),
+            "-i", str(rest_bg), "-i", str(rest_master_wav),
             "-t", f"{rest_dur:.3f}",
             "-filter_complex",
-            f"[0:v]ass='{_escape_ass_path(rest_ass)}',format=yuv420p[v];"
-            f"[1:a]apad=whole_dur={rest_dur:.3f},loudnorm=I=-14:TP=-1.5:LRA=11,"
-            f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[vo];"
-            f"[2:a]volume=0.28,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
-            f"[vo][sfx]amix=inputs=2:duration=first:dropout_transition=0[a]",
-            "-map", "[v]", "-map", "[a]",
+            f"[0:v]ass='{_escape_ass_path(rest_ass)}',format=yuv420p[v]",
+            "-map", "[v]", "-map", "1:a",
             "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(rest_out),
         ])
 
+        closing_mp4 = _render_closing_clip(
+            lang, closing_dur, work, work / "closing.mp4",
+            sfx_pop=pop_wav, cta_backdrop=cta_backdrop_clip,
+            used_broll_stems=used_broll_stems, bed_offset_s=max(0.0, rest_dur - 0.18),
+        )
         raw_out = work / "raw_final.mp4"
         _concat_clips_seamless([hook_part, rest_out, closing_mp4], raw_out, xfade_dur=0.18)
         _finalize_video_audio(raw_out, out_mp4)
@@ -2393,6 +2544,9 @@ def render_viral_short(
 
         # Verbatim voice-first captions: preserve 100% of spoken words synced to Edge-TTS WordBoundary timings
         scaled_cues = dc.build_verbatim_cues_from_word_timings(
+            script["spoken"], word_timings, tts_dur, lang=lang
+        )
+        word_chunks = dc.build_word_by_word_chunks(
             script["spoken"], word_timings, tts_dur, lang=lang
         )
 
@@ -2416,6 +2570,7 @@ def render_viral_short(
         # When a real moving lip-synced MP4 is available, use it; otherwise open directly on
         # high-impact full-bleed 9:16 live candlestick chart motion + bold cold-open headline.
         beats = _extract_beat_boundaries(script["spoken"], word_timings, body_dur)
+        body_sfx_events: list[tuple[float, str, float | None]] = [(0.0, "riser", -16.0)]
         chart_bg = _render_chart_montage(
             body_dur, work, work / "breakdown_bg.mp4",
             manifest=manifest, primary_crop_key="nas_top",
@@ -2425,25 +2580,37 @@ def render_viral_short(
             intro_blazer_portrait=None,
             lang=lang, prefer_native_charts=True,
             intro_blazer_dur=(hook_dur if lipsync_clip is not None else 0.0),
+            used_broll_stems=used_broll_stems,
+            hook_pacing=True,
+            sfx_events_out=body_sfx_events,
         )
-        bd_ass = build_viral_ass(scaled_cues, work / "breakdown.ass", accent_bgr="&H0047E0FF&", margin_v=390)
+        bd_ass = build_viral_ass(
+            scaled_cues, work / "breakdown.ass",
+            accent_bgr=CINEMA_GOLD_BGR, margin_v=390, word_chunks=word_chunks,
+        )
+        body_master_wav = afx.mix_cinema_master(
+            tts_mp3, body_dur, work / "breakdown_master.wav",
+            sfx_events=body_sfx_events, bed_gain_db=-22.0,
+        )
 
         body_out = work / "part_breakdown.mp4"
         _run([
             "ffmpeg", "-y",
             "-i", str(chart_bg), "-i", str(head_png),
-            "-i", str(tts_mp3), "-i", str(riser_wav),
+            "-i", str(body_master_wav),
             "-t", f"{body_dur:.3f}",
             "-filter_complex",
-            f"[0:v][1:v]overlay=0:0:enable='between(t,0,2.5)',ass='{_escape_ass_path(bd_ass)}',format=yuv420p[v];"
-            f"[2:a]apad=whole_dur={body_dur:.3f},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[vo];"
-            f"[3:a]volume=0.32,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
-            f"[vo][sfx]amix=inputs=2:duration=first:dropout_transition=0[a]",
-            "-map", "[v]", "-map", "[a]",
+            f"[0:v][1:v]overlay=0:0:enable='between(t,0,2.5)',ass='{_escape_ass_path(bd_ass)}',format=yuv420p[v]",
+            "-map", "[v]", "-map", "2:a",
             "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(body_out),
         ])
 
+        closing_mp4 = _render_closing_clip(
+            lang, closing_dur, work, work / "closing.mp4",
+            sfx_pop=pop_wav, cta_backdrop=cta_backdrop_clip,
+            used_broll_stems=used_broll_stems, bed_offset_s=max(0.0, body_dur - 0.24),
+        )
         raw_out = work / "raw_final.mp4"
         _concat_clips_seamless([body_out, closing_mp4], raw_out, xfade_dur=0.24)
         _finalize_video_audio(raw_out, out_mp4)

@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Native 1080x1920@30fps animated dark-mode candlestick chart renderer.
+"""Broadcast-grade native 1080x1920@30fps cinema animated candlestick chart renderer (v2).
 
-Replaces pixelated upscaled desktop chart crops with razor-sharp institutional
-dark-obsidian candlestick animations designed specifically for 9:16 mobile Shorts.
-Zero heavy dependencies beyond Pillow + FFmpeg.
+Designed for dark-fintech 9:16 Shorts:
+  - Dynamic cubic-eased vector camera zoom (1.00x -> 1.16x) + pan toward the hero candle
+  - Translucent gold liquidity heat-band below the dashed key level (#D4AF37)
+  - Expanding crimson/gold shockwave pulse rings on liquidity sweep wicks
+  - Luminous emerald glow halo on confirmed bullish reclaim candle closes
+  - Translucent crimson risk zone + emerald reward projection zone on risk/invalidation scenes
+  - Soft radial candle glow, specular candle sheen, dark obsidian film texture & 9:16 vignette
+  - Faint institutional live-session header pill ("SPX • NAS100 • 9:30 NY") — zero English leaks
+  - Strictly clear of top badge (y >= 356) and lower safe-zone captions (y <= 1268)
 """
 from __future__ import annotations
 
@@ -13,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 W, H, FPS = 1080, 1920, 30
@@ -26,20 +33,20 @@ STAGE_W = STAGE_RIGHT - STAGE_LEFT
 STAGE_H = STAGE_BOTTOM - STAGE_TOP
 
 # Institutional dark obsidian palette (luma >= 14 everywhere -> zero blackdetect false positives)
-BG_OBSIDIAN = (11, 14, 20)         # #0B0E14
-PANEL_BG = (15, 20, 29)            # #0F141D
-PANEL_BORDER = (34, 44, 62)        # #222C3E
-GRID_LINE = (24, 32, 46)           # #18202E
+BG_OBSIDIAN = (11, 14, 21)         # #0B0E15
+PANEL_BG = (15, 20, 30)            # #0F141E
+PANEL_BORDER = (38, 50, 72)        # #263248
+GRID_LINE = (24, 33, 49)           # #182131
 BULL_BODY = (22, 199, 132)         # #16C784
-BULL_WICK = (68, 224, 165)         # #44E0A5
-BULL_EDGE = (110, 240, 190)
+BULL_WICK = (72, 232, 170)         # #48E8AA
+BULL_EDGE = (130, 248, 202)
 BEAR_BODY = (234, 57, 67)          # #EA3943
-BEAR_WICK = (248, 113, 113)        # #F87171
-BEAR_EDGE = (255, 148, 148)
+BEAR_WICK = (250, 118, 118)        # #FA7676
+BEAR_EDGE = (255, 158, 158)
 GOLD_LEVEL = (212, 175, 55)        # #D4AF37
-GOLD_BRIGHT = (245, 210, 96)
-TEXT_MUTED = (132, 148, 174)       # #8494AE
-TEXT_LIGHT = (230, 238, 248)
+GOLD_BRIGHT = (248, 216, 108)
+TEXT_MUTED = (136, 154, 182)       # #889AB6
+TEXT_LIGHT = (234, 241, 250)
 
 CHART_SCENES: tuple[str, ...] = (
     "premarket_consolidation",
@@ -86,9 +93,8 @@ _SCENE_CANDLES: dict[str, tuple[Candle, ...]] = {
         Candle(5922.8, 5925.4, 5920.9, 5924.2),
         Candle(5924.2, 5925.0, 5920.6, 5921.6),
         Candle(5921.6, 5923.8, 5920.5, 5922.4),
-        # 9:30 NY Open sharp liquidity sweep candle piercing below 5920.0
         Candle(5922.4, 5923.2, 5915.2, 5917.4),
-        Candle(5917.4, 5919.6, 5910.4, 5916.2),  # Deep sweep wick to 5910.4!
+        Candle(5917.4, 5919.6, 5910.4, 5916.2),  # Hero deep sweep wick to 5910.4
         Candle(5916.2, 5921.5, 5911.8, 5919.4),  # Snap-back rejection wick
         Candle(5919.4, 5923.4, 5917.8, 5921.8),
         Candle(5921.8, 5925.6, 5920.4, 5924.5),
@@ -102,8 +108,7 @@ _SCENE_CANDLES: dict[str, tuple[Candle, ...]] = {
         Candle(5922.0, 5923.2, 5916.8, 5918.2),
         Candle(5918.2, 5919.5, 5911.2, 5916.5),  # Sweep wick
         Candle(5916.5, 5920.8, 5913.6, 5919.2),  # Absorption
-        # Decisive bullish reclaim candle closing cleanly ABOVE 5920.0
-        Candle(5919.2, 5927.4, 5918.4, 5926.2),
+        Candle(5919.2, 5927.4, 5918.4, 5926.2),  # Hero bullish reclaim close above 5920
         Candle(5926.2, 5931.5, 5924.8, 5930.4),
         Candle(5930.4, 5932.2, 5927.6, 5928.8),
         Candle(5928.8, 5935.6, 5928.0, 5934.4),
@@ -118,73 +123,78 @@ _SCENE_CANDLES: dict[str, tuple[Candle, ...]] = {
     "risk_invalidation": (
         Candle(5924.8, 5927.0, 5921.2, 5922.4),
         Candle(5922.4, 5923.5, 5916.0, 5917.6),
-        Candle(5917.6, 5919.2, 5911.4, 5916.4),  # Sweep low = 5911.4 (Invalidation)
+        Candle(5917.6, 5919.2, 5911.4, 5916.4),  # Hero sweep low = 5911.4 (Invalidation)
         Candle(5916.4, 5924.8, 5915.8, 5923.8),  # Reclaim close above 5920
         Candle(5923.8, 5926.2, 5921.0, 5922.4),  # Retest of key level
         Candle(5922.4, 5928.8, 5921.8, 5927.6),
         Candle(5927.6, 5931.4, 5925.8, 5930.2),
         Candle(5930.2, 5932.0, 5927.4, 5928.8),
-        Candle(5928.8, 5934.8, 5928.2, 5933.6),
-        Candle(5933.6, 5937.6, 5931.8, 5936.4),
-        Candle(5936.4, 5938.2, 5933.6, 5935.0),
-        Candle(5935.0, 5940.5, 5934.4, 5939.4),
-        Candle(5939.4, 5943.2, 5937.8, 5942.0),
-        Candle(5942.0, 5944.0, 5939.4, 5940.8),
-        Candle(5940.8, 5946.2, 5940.0, 5945.2),
-        Candle(5945.2, 5948.4, 5943.6, 5947.2),
+        Candle(5928.8, 5935.2, 5928.2, 5934.0),
+        Candle(5934.0, 5938.4, 5932.6, 5937.2),
+        Candle(5937.2, 5941.0, 5935.0, 5939.8),
+        Candle(5939.8, 5943.5, 5938.2, 5942.4),
+        Candle(5942.4, 5945.8, 5940.5, 5944.6),
+        Candle(5944.6, 5948.0, 5943.0, 5946.8),
+        Candle(5946.8, 5949.8, 5945.2, 5948.5),
+        Candle(5948.5, 5951.6, 5947.0, 5950.4),
     ),
 }
+
+# Hero candle index and focus price per scene for dynamic camera zoom & pan
+_SCENE_HERO: dict[str, tuple[int, float]] = {
+    "premarket_consolidation": (11, 5921.0),
+    "ny_open_sweep": (9, 5913.5),
+    "bullish_reclaim": (5, 5924.5),
+    "risk_invalidation": (3, 5920.5),
+}
+
+# Institutional live-session header pill (strictly tickers & NY time -> zero English leaks)
+LIVE_SESSION_PILL = "SPX • NAS100 • 9:30 NY"
 
 _SCENE_LABELS: dict[str, dict[str, dict[str, str]]] = {
     "es": {
         "premarket_consolidation": {
-            "ticker": "SPX • 1M • APERTURA 9:30 NY",
             "level": "LIQUIDEZ PREMERCADO",
             "callout": "STOPS ACUMULADOS",
         },
         "ny_open_sweep": {
-            "ticker": "SPX • 1M • APERTURA 9:30 NY",
             "level": "NIVEL CLAVE 9:30",
             "callout": "BARRIDO DE STOPS",
         },
         "bullish_reclaim": {
-            "ticker": "SPX • 1M • CONFIRMACIÓN",
             "level": "NIVEL CLAVE",
             "callout": "CIERRE CONFIRMADO",
         },
         "risk_invalidation": {
-            "ticker": "SPX • 1M • GESTIÓN DE RIESGO",
             "level": "NIVEL CLAVE",
-            "invalidation": "INVALIDACIÓN • RIESGO MÁX. 1%",
-            "callout": "ESTRUCTURA PROTEGIDA",
+            "invalidation": "INVALIDACIÓN",
+            "callout": "RIESGO MÁX. 1%",
         },
     },
     "en": {
         "premarket_consolidation": {
-            "ticker": "SPX • 1M • 9:30 NY OPEN",
             "level": "PREMARKET LOW",
             "callout": "RESTING LIQUIDITY",
         },
         "ny_open_sweep": {
-            "ticker": "SPX • 1M • 9:30 NY OPEN",
             "level": "9:30 KEY LEVEL",
             "callout": "STOP SWEEP",
         },
         "bullish_reclaim": {
-            "ticker": "SPX • 1M • CONFIRMATION",
             "level": "KEY LEVEL",
             "callout": "CONFIRMED CLOSE",
         },
         "risk_invalidation": {
-            "ticker": "SPX • 1M • RISK MANAGEMENT",
             "level": "KEY LEVEL",
-            "invalidation": "INVALIDATION • MAX 1% RISK",
-            "callout": "PROTECTED STRUCTURE",
+            "invalidation": "INVALIDATION",
+            "callout": "MAX 1% RISK",
         },
     },
 }
 
 _FONT_CACHE: dict[tuple[int, bool], ImageFont.FreeTypeFont | ImageFont.ImageFont] = {}
+_VIGNETTE_CACHE: np.ndarray | None = None
+_GRAIN_CACHE: np.ndarray | None = None
 
 
 def _load_font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -218,110 +228,122 @@ def _ease_out_cubic(t: float) -> float:
     return 1.0 - (1.0 - u) ** 3
 
 
+def _ease_in_out_cubic(t: float) -> float:
+    u = max(0.0, min(1.0, t))
+    return 4.0 * u * u * u if u < 0.5 else 1.0 - ((-2.0 * u + 2.0) ** 3) / 2.0
+
+
+def _get_vignette_and_grain() -> tuple[np.ndarray, np.ndarray]:
+    """Precompute subtle 9:16 cinema vignette multiplier and fine obsidian texture once."""
+    global _VIGNETTE_CACHE, _GRAIN_CACHE
+    if _VIGNETTE_CACHE is None or _GRAIN_CACHE is None:
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        nx = (xx - (W * 0.5)) / (W * 0.55)
+        ny = (yy - (H * 0.45)) / (H * 0.58)
+        dist2 = nx * nx + ny * ny
+        # Keep edges rich obsidian (min factor 0.72 -> luma stays well above 14 everywhere)
+        vig = np.clip(1.0 - 0.24 * np.power(dist2, 1.35), 0.74, 1.0)
+        _VIGNETTE_CACHE = vig[:, :, None]
+        rng = np.random.default_rng(930)
+        _GRAIN_CACHE = rng.normal(0.0, 2.2, size=(H, W, 1)).astype(np.float32)
+    return _VIGNETTE_CACHE, _GRAIN_CACHE
+
+
+def _draw_dashed_line(
+    draw: ImageDraw.ImageDraw,
+    x0: int,
+    y: int,
+    x1: int,
+    color: tuple[int, int, int, int],
+    *,
+    width: int = 3,
+    dash: int = 16,
+    gap: int = 10,
+) -> None:
+    x = x0
+    while x < x1:
+        x_end = min(x1, x + dash)
+        draw.line([(x, y), (x_end, y)], fill=color, width=width)
+        x += dash + gap
+
+
+def _draw_radial_glow(
+    draw: ImageDraw.ImageDraw,
+    cx: float,
+    cy: float,
+    rx: float,
+    ry: float,
+    rgb: tuple[int, int, int],
+    max_alpha: int,
+    steps: int = 8,
+) -> None:
+    for s in range(steps, 0, -1):
+        frac = s / float(steps)
+        a = max(1, int(max_alpha * ((1.0 - frac) ** 1.65)))
+        dx = rx * frac
+        dy = ry * frac
+        draw.ellipse((cx - dx, cy - dy, cx + dx, cy + dy), fill=(rgb[0], rgb[1], rgb[2], a))
+
+
 def _build_base_canvas(
     scene_key: str,
     lang: str,
     price_min: float,
     price_max: float,
 ) -> Image.Image:
-    """Pre-render static obsidian background with subtle radial glow, dark gridlines, and price ticks."""
+    """Pre-render static obsidian cinema canvas with ambient glow, vignette, grain, and header pill."""
     img = Image.new("RGB", (W, H), BG_OBSIDIAN)
     draw = ImageDraw.Draw(img, "RGBA")
 
-    # Subtle ambient radial glow behind chart stage (keeps entire canvas rich obsidian, never #000000)
-    glow_rgb = (22, 199, 132) if scene_key in ("bullish_reclaim", "risk_invalidation") else (
-        (234, 57, 67) if scene_key == "ny_open_sweep" else (212, 175, 55)
+    # Ambient scene-coded directional glow behind chart stage
+    glow_rgb = (
+        (22, 199, 132)
+        if scene_key in ("bullish_reclaim", "risk_invalidation")
+        else ((234, 57, 67) if scene_key == "ny_open_sweep" else (212, 175, 55))
     )
     cx, cy = W // 2, (STAGE_TOP + STAGE_BOTTOM) // 2
-    for step in range(18, 0, -1):
-        frac = step / 18.0
-        rx = int(560 * frac)
-        ry = int(620 * frac)
-        alpha = int(14 * (1.0 - frac) ** 1.4) + 2
-        draw.ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=(*glow_rgb, alpha))
+    _draw_radial_glow(draw, cx, cy, 560, 620, glow_rgb, max_alpha=24, steps=16)
 
-    # Sleek institutional dark chart panel
+    # Subtle obsidian dark-fintech panel frame (strictly clear of top badge & lower captions)
     draw.rounded_rectangle(
         (STAGE_LEFT - 16, STAGE_TOP - 16, STAGE_RIGHT + 84, STAGE_BOTTOM + 20),
-        radius=24,
-        fill=(*PANEL_BG, 232),
-        outline=(*PANEL_BORDER, 210),
+        radius=26,
+        fill=(*PANEL_BG, 234),
+        outline=(*PANEL_BORDER, 220),
+        width=2,
+    )
+    # Subtle top glass rim sheen
+    draw.line(
+        [(STAGE_LEFT + 18, STAGE_TOP - 15), (STAGE_RIGHT + 50, STAGE_TOP - 15)],
+        fill=(255, 255, 255, 36),
         width=2,
     )
 
-    # Faint horizontal gridlines + crisp muted price scale ticks on right edge
-    tick_font = _load_font(22, bold=False)
-    price_steps = 6
-    for i in range(price_steps + 1):
-        frac = i / price_steps
-        y = int(STAGE_TOP + 64 + frac * (STAGE_H - 110))
-        draw.line((STAGE_LEFT, y, STAGE_RIGHT, y), fill=(*GRID_LINE, 220), width=1)
-        val = price_max - frac * (price_max - price_min)
-        label = f"{val:,.0f}"
-        draw.text((STAGE_RIGHT + 12, y - 12), label, font=tick_font, fill=(*TEXT_MUTED, 210))
-
-    # Faint vertical session gridlines
-    for j in range(1, 6):
-        x = int(STAGE_LEFT + (j / 6.0) * STAGE_W)
-        draw.line((x, STAGE_TOP + 54, x, STAGE_BOTTOM - 28), fill=(*GRID_LINE, 165), width=1)
-
-    # Minimal clean top-left ticker header inside the chart stage (strictly in target language)
-    labels = _SCENE_LABELS.get(lang, _SCENE_LABELS["es"]).get(scene_key, _SCENE_LABELS["es"]["ny_open_sweep"])
-    ticker_font = _load_font(24, bold=True)
-    # Live emerald status dot
-    draw.ellipse((STAGE_LEFT + 6, STAGE_TOP + 12, STAGE_LEFT + 20, STAGE_TOP + 26), fill=(*BULL_BODY, 255))
-    draw.text((STAGE_LEFT + 32, STAGE_TOP + 6), labels["ticker"], font=ticker_font, fill=(*TEXT_LIGHT, 225))
-
-    return img
-
-
-def _draw_dashed_line(
-    draw: ImageDraw.ImageDraw,
-    x0: int,
-    x1: int,
-    y: int,
-    color: tuple[int, int, int, int],
-    *,
-    dash: int = 16,
-    gap: int = 10,
-    width: int = 3,
-) -> None:
-    x = x0
-    while x < x1:
-        xe = min(x1, x + dash)
-        draw.line((x, y, xe, y), fill=color, width=width)
-        x += dash + gap
-
-
-def _draw_pill_label(
-    draw: ImageDraw.ImageDraw,
-    text: str,
-    x: int,
-    y: int,
-    *,
-    bg_rgba: tuple[int, int, int, int],
-    border_rgba: tuple[int, int, int, int],
-    text_rgb: tuple[int, int, int],
-    font_size: int = 23,
-    align_right: bool = False,
-) -> None:
-    font = _load_font(font_size, bold=True)
-    bbox = draw.textbbox((0, 0), text, font=font)
-    tw = bbox[2] - bbox[0]
-    th = bbox[3] - bbox[1]
-    pad_x, pad_y = 16, 9
-    pw = tw + pad_x * 2
-    ph = th + pad_y * 2
-    rx0 = x - pw if align_right else x
-    ry0 = y - ph // 2
+    # Faint institutional live-session header pill ("SPX • NAS100 • 9:30 NY")
+    f_pill = _load_font(23, bold=True)
+    pb = draw.textbbox((0, 0), LIVE_SESSION_PILL, font=f_pill)
+    pw, ph = pb[2] - pb[0], pb[3] - pb[1]
+    px0, py0 = STAGE_LEFT + 8, STAGE_TOP + 6
+    px1, py1 = px0 + pw + 48, py0 + ph + 18
     draw.rounded_rectangle(
-        (rx0, ry0, rx0 + pw, ry0 + ph),
-        radius=12,
-        fill=bg_rgba,
-        outline=border_rgba,
-        width=2,
+        (px0, py0, px1, py1),
+        radius=16,
+        fill=(18, 25, 38, 210),
+        outline=(212, 175, 55, 95),
+        width=1,
     )
-    draw.text((rx0 + pad_x, ry0 + pad_y - 2), text, font=font, fill=(*text_rgb, 255))
+    # Live pulse dot inside pill
+    dot_x = px0 + 18
+    dot_y = (py0 + py1) // 2
+    dot_rgb = (234, 57, 67) if scene_key == "ny_open_sweep" else (22, 199, 132)
+    draw.ellipse((dot_x - 5, dot_y - 5, dot_x + 5, dot_y + 5), fill=(*dot_rgb, 240))
+    draw.text((px0 + 34, py0 + 8 - pb[1]), LIVE_SESSION_PILL, font=f_pill, fill=(214, 226, 244, 218))
+
+    # Apply subtle cinema vignette + fine obsidian texture to base canvas (fast, computed once per segment)
+    vig, grain = _get_vignette_and_grain()
+    arr = np.asarray(img, dtype=np.float32)
+    arr = np.clip(arr * vig + grain, 14.0, 255.0).astype(np.uint8)
+    return Image.fromarray(arr, mode="RGB")
 
 
 def render_chart_frame(
@@ -332,221 +354,282 @@ def render_chart_frame(
     *,
     seed: int = 0,
 ) -> Image.Image:
-    """Render one razor-sharp 1080x1920 animated chart frame at normalized progress in [0.0, 1.0]."""
-    candles = _SCENE_CANDLES[scene_key]
-    labels = _SCENE_LABELS.get(lang, _SCENE_LABELS["es"]).get(scene_key, _SCENE_LABELS["es"]["ny_open_sweep"])
+    """Render one broadcast-grade 1080x1920 chart frame at normalized progress in [0.0, 1.0]."""
+    candles = _SCENE_CANDLES.get(scene_key, _SCENE_CANDLES["ny_open_sweep"])
+    lang_key = "en" if str(lang).lower().startswith("en") else "es"
+    labels = _SCENE_LABELS[lang_key][scene_key]
 
-    # Price bounds for this scene
-    lows = [c.l for c in candles]
-    highs = [c.h for c in candles]
-    p_min = min(lows) - 3.0
-    p_max = max(highs) + 3.5
+    p_min = min(c.l for c in candles) - 3.0
+    p_max = max(c.h for c in candles) + 3.5
+    n_candles = len(candles)
     key_level = 5920.0
     invalidation_level = 5911.4
 
-    # Subtle smooth camera drift + gentle vertical micro-zoom (zero blur, pure vector coordinates)
-    drift_dir = -1.0 if (seed % 2 == 0) else 1.0
-    cam_dx = drift_dir * (progress - 0.5) * 18.0
-    cam_zoom = 1.0 + 0.032 * progress
+    # Smooth cubic-eased camera motion: zoom 1.00x -> 1.16x + pan toward hero candle
+    cam_t = _ease_in_out_cubic(progress)
+    zoom = 1.0 + 0.16 * cam_t
+    hero_idx, hero_price = _SCENE_HERO.get(scene_key, (8, 5920.0))
 
-    plot_top = STAGE_TOP + 64
-    plot_bottom = STAGE_BOTTOM - 46
-    plot_h = plot_bottom - plot_top
-    plot_cy = (plot_top + plot_bottom) * 0.5
-    plot_cx = (STAGE_LEFT + STAGE_RIGHT) * 0.5
+    inner_left = STAGE_LEFT + 14
+    inner_right = STAGE_RIGHT - 8
+    inner_top = STAGE_TOP + 62
+    inner_bottom = STAGE_BOTTOM - 22
+    inner_w = inner_right - inner_left
+    inner_h = inner_bottom - inner_top
 
-    def price_to_y(p: float) -> int:
-        norm = (p_max - p) / max(1e-6, p_max - p_min)
-        raw_y = plot_top + norm * plot_h
-        zoomed_y = plot_cy + (raw_y - plot_cy) * cam_zoom
-        return int(round(max(plot_top - 8, min(plot_bottom + 8, zoomed_y))))
+    base_step = inner_w / max(1, n_candles)
+    hero_base_x = inner_left + (hero_idx + 0.5) * base_step
+    hero_base_y = inner_bottom - ((hero_price - p_min) / max(1e-6, p_max - p_min)) * inner_h
+    stage_cx = (inner_left + inner_right) * 0.5
+    stage_cy = (inner_top + inner_bottom) * 0.5
 
+    # Camera focus blends gently from stage center toward hero candle
+    focus_x = stage_cx + (hero_base_x - stage_cx) * (0.48 * cam_t)
+    focus_y = stage_cy + (hero_base_y - stage_cy) * (0.42 * cam_t)
+
+    def x_of(idx: float) -> float:
+        bx = inner_left + (idx + 0.5) * base_step
+        return stage_cx + (bx - focus_x) * zoom
+
+    def y_of(price: float) -> float:
+        by = inner_bottom - ((price - p_min) / max(1e-6, p_max - p_min)) * inner_h
+        return stage_cy + (by - focus_y) * zoom
+
+    # Render dynamic chart elements onto a stage-clipped RGBA layer so zoom never spills out of safe bounds
     frame = base_canvas.copy()
-    draw = ImageDraw.Draw(frame, "RGBA")
+    stage_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(stage_layer, "RGBA")
 
-    level_y = price_to_y(key_level)
-    inval_y = price_to_y(invalidation_level)
+    # 1. Moving subtle price gridlines synced to camera zoom
+    for gi in range(6):
+        gp = p_min + (p_max - p_min) * (gi / 5.0)
+        gy = int(round(y_of(gp)))
+        if inner_top <= gy <= inner_bottom:
+            sd.line([(STAGE_LEFT, gy), (STAGE_RIGHT, gy)], fill=(*GRID_LINE, 185), width=1)
 
-    # Scene-specific translucent background zones (drawn behind candles)
-    if scene_key == "premarket_consolidation":
-        # Subtle gold liquidity pool band below premarket low
-        draw.rectangle(
-            (STAGE_LEFT + 2, level_y, STAGE_RIGHT - 2, min(plot_bottom, level_y + 115)),
-            fill=(212, 175, 55, 26),
-        )
-    elif scene_key == "ny_open_sweep":
-        # Crimson liquidity sweep trap zone below key level
-        draw.rectangle(
-            (STAGE_LEFT + 2, level_y, STAGE_RIGHT - 2, min(plot_bottom, inval_y + 24)),
-            fill=(234, 57, 67, 28),
-        )
-    elif scene_key == "bullish_reclaim":
-        # Subtle emerald expansion band above key level
-        draw.rectangle(
-            (STAGE_LEFT + 2, max(plot_top, level_y - 260), STAGE_RIGHT - 2, level_y),
-            fill=(22, 199, 132, 22),
-        )
-    elif scene_key == "risk_invalidation":
-        # Translucent emerald reward structure above key level + crimson invalidation risk zone below sweep low
-        draw.rectangle(
-            (STAGE_LEFT + 2, max(plot_top, level_y - 310), STAGE_RIGHT - 2, level_y),
-            fill=(22, 199, 132, 22),
-        )
-        draw.rectangle(
-            (STAGE_LEFT + 2, level_y, STAGE_RIGHT - 2, min(plot_bottom, inval_y + 12)),
-            fill=(234, 57, 67, 42),
-        )
-        _draw_dashed_line(
-            draw, STAGE_LEFT + 4, STAGE_RIGHT - 4, inval_y,
-            (*BEAR_WICK, 235), dash=12, gap=8, width=3,
-        )
+    # 2. Glowing gold liquidity heat-band right below the key liquidity level (#D4AF37)
+    ky = int(round(y_of(key_level)))
+    band_h = int(round(68 * zoom))
+    for bi in range(14):
+        frac = bi / 14.0
+        y_row0 = ky + int(frac * band_h)
+        y_row1 = ky + int((bi + 1) / 14.0 * band_h)
+        alpha = int(42 * ((1.0 - frac) ** 1.65))
+        if alpha > 0:
+            sd.rectangle([STAGE_LEFT, y_row0, STAGE_RIGHT, y_row1], fill=(212, 175, 55, alpha))
 
-    # Crisp gold dashed key/liquidity level line
-    _draw_dashed_line(
-        draw, STAGE_LEFT + 4, STAGE_RIGHT - 4, level_y,
-        (*GOLD_LEVEL, 245), dash=16, gap=9, width=3,
-    )
+    # 3. Risk & Reward translucent zones for risk_invalidation scene
+    if scene_key == "risk_invalidation":
+        zone_alpha = _ease_out_cubic(max(0.0, (progress - 0.16) / 0.35))
+        if zone_alpha > 0.02:
+            y_entry = int(round(y_of(5923.8)))
+            y_inv = int(round(y_of(invalidation_level)))
+            y_tgt = int(round(y_of(5948.5)))
+            x_zone0 = max(STAGE_LEFT, int(round(x_of(2.6))))
+            x_zone1 = STAGE_RIGHT
+            # Crimson risk zone (entry -> invalidation)
+            sd.rectangle(
+                [x_zone0, min(y_entry, y_inv), x_zone1, max(y_entry, y_inv)],
+                fill=(234, 57, 67, int(44 * zone_alpha)),
+            )
+            # Emerald reward projection zone (entry -> target)
+            sd.rectangle(
+                [x_zone0, min(y_tgt, y_entry), x_zone1, max(y_tgt, y_entry)],
+                fill=(22, 199, 132, int(38 * zone_alpha)),
+            )
+            _draw_dashed_line(
+                sd, STAGE_LEFT, y_inv, STAGE_RIGHT,
+                (248, 113, 113, int(230 * zone_alpha)), width=3, dash=14, gap=9,
+            )
 
-    # Progressive left-to-right candle animation
-    n_candles = len(candles)
-    context_count = 6
-    anim_candles = n_candles - context_count
-    # Reveal remaining candles smoothly across progress in [0..0.92], hold/pulse final 8%
-    reveal_pos = context_count + min(1.0, progress / 0.92) * anim_candles
+    # 4. Dashed gold key liquidity level line
+    _draw_dashed_line(sd, STAGE_LEFT, ky, STAGE_RIGHT, (*GOLD_LEVEL, 235), width=3, dash=18, gap=10)
 
-    slot_w = (STAGE_W - 44) / n_candles
-    body_w = max(20, int(slot_w * 0.56))
-    pulse = 0.5 + 0.5 * math.sin(progress * math.pi * 6.0)
+    # 5. Progressive candle reveal with smooth easing + properly alpha-composited hero glow behind candles
+    visible_f = 3.0 + (n_candles - 3.0) * min(1.0, progress * 1.08)
+    body_w = max(14, int(round(base_step * 0.56 * zoom)))
+    half_w = body_w // 2
 
-    sweep_candle_xy: tuple[int, int] | None = None
-    reclaim_candle_xy: tuple[int, int] | None = None
+    # Pass A: soft radial glows on a separate layer composited BEFORE candles (never clips adjacent candles)
+    glow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow_layer, "RGBA")
+    candle_geom: list[tuple[int, int, int, int, int, int, tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]] = []
 
     for idx, c in enumerate(candles):
-        if idx > reveal_pos:
+        if idx > visible_f:
             break
-        raw_x = STAGE_LEFT + 22 + (idx + 0.5) * slot_w
-        cx = int(round(plot_cx + (raw_x - plot_cx) * cam_zoom + cam_dx))
-        if cx < STAGE_LEFT + 12 or cx > STAGE_RIGHT - 12:
-            continue
+        frac = min(1.0, max(0.0, visible_f - idx))
+        ease = _ease_out_cubic(frac)
 
-        # Smooth candle formation for the currently forming candle
-        if idx + 1 <= reveal_pos:
-            growth = 1.0
-        else:
-            growth = _ease_out_cubic(reveal_pos - idx)
+        c_o = c.o
+        c_c = c.o + (c.c - c.o) * ease
+        c_h = c.o + (c.h - c.o) * ease
+        c_l = c.o + (c.l - c.o) * ease
 
-        cur_c = c.o + (c.c - c.o) * growth
-        cur_h = c.o + (c.h - c.o) * min(1.0, growth * 1.15)
-        cur_l = c.o + (c.l - c.o) * min(1.0, growth * 1.15)
+        bull = c_c >= c_o
+        body_col = BULL_BODY if bull else BEAR_BODY
+        wick_col = BULL_WICK if bull else BEAR_WICK
+        edge_col = BULL_EDGE if bull else BEAR_EDGE
 
-        is_bull = cur_c >= c.o
-        body_col = BULL_BODY if is_bull else BEAR_BODY
-        wick_col = BULL_WICK if is_bull else BEAR_WICK
-        edge_col = BULL_EDGE if is_bull else BEAR_EDGE
+        cx = int(round(x_of(idx)))
+        yo = int(round(y_of(c_o)))
+        yc = int(round(y_of(c_c)))
+        yh = int(round(y_of(c_h)))
+        yl = int(round(y_of(c_l)))
+        candle_geom.append((idx, cx, yo, yc, yh, yl, body_col, wick_col, edge_col))
 
-        y_o = price_to_y(c.o)
-        y_c = price_to_y(cur_c)
-        y_h = price_to_y(cur_h)
-        y_l = price_to_y(cur_l)
+        is_hero = (
+            (scene_key == "ny_open_sweep" and idx == 9)
+            or (scene_key == "bullish_reclaim" and idx == 5)
+            or (scene_key == "risk_invalidation" and idx in (2, 3))
+        )
+        if is_hero and ease > 0.35:
+            glow_c = (234, 57, 67) if scene_key == "ny_open_sweep" else (22, 199, 132)
+            _draw_radial_glow(gd, cx, (yo + yc) * 0.5, body_w * 2.2, max(65, abs(yl - yh) * 0.85), glow_c, 58, steps=7)
+        elif idx == int(visible_f):
+            _draw_radial_glow(gd, cx, (yo + yc) * 0.5, body_w * 1.5, 52, body_col, 32, steps=5)
 
-        # Track hero candles for scene highlights
-        if scene_key == "ny_open_sweep" and idx == 9 and growth > 0.55:
-            sweep_candle_xy = (cx, y_l)
-        if scene_key == "bullish_reclaim" and idx == 5 and growth > 0.55:
-            reclaim_candle_xy = (cx, y_c)
+    if scene_key == "bullish_reclaim" and visible_f >= 5.4:
+        halo_t = _ease_out_cubic(min(1.0, (visible_f - 5.4) / 3.8))
+        rx = int(round(x_of(5)))
+        ry = int(round(y_of(candles[5].c)))
+        _draw_radial_glow(gd, rx, ry, 92 * halo_t, 92 * halo_t, (22, 199, 132), int(78 * halo_t), steps=8)
 
-        # Draw crisp 4px wick
-        draw.line((cx, y_h, cx, y_l), fill=(*wick_col, 255), width=4)
+    stage_layer = Image.alpha_composite(stage_layer, glow_layer)
+    sd = ImageDraw.Draw(stage_layer, "RGBA")
 
-        # Draw bold candlestick body (min 5px height so dojis stay crisp)
-        top_b = min(y_o, y_c)
-        bot_b = max(y_o, y_c)
+    # Pass B: crisp candles on top of ambient glows
+    wick_w = 4 if zoom >= 1.08 else 3
+    for _idx, cx, yo, yc, yh, yl, body_col, wick_col, edge_col in candle_geom:
+        sd.line([(cx, yh), (cx, yl)], fill=(*wick_col, 248), width=wick_w)
+        top_b = min(yo, yc)
+        bot_b = max(yo, yc)
         if bot_b - top_b < 5:
             bot_b = top_b + 5
-        x0 = cx - body_w // 2
-        x1 = cx + body_w // 2
-        draw.rounded_rectangle(
-            (x0, top_b, x1, bot_b),
+        sd.rounded_rectangle(
+            [cx - half_w, top_b, cx + half_w, bot_b],
             radius=4,
-            fill=(*body_col, 255),
-            outline=(*edge_col, 165),
-            width=1,
+            fill=(*body_col, 250),
+            outline=(*edge_col, 240),
+            width=2,
         )
-
-        # Live active price hairline on the newest forming candle
-        if idx == min(n_candles - 1, int(reveal_pos)):
-            draw.line((cx + body_w // 2 + 4, y_c, STAGE_RIGHT - 4, y_c), fill=(*wick_col, 140), width=2)
-            # Small live price pill on right axis
-            draw.rounded_rectangle(
-                (STAGE_RIGHT + 4, y_c - 15, STAGE_RIGHT + 78, y_c + 15),
-                radius=6,
-                fill=(*body_col, 240),
+        if bot_b - top_b >= 14 and half_w >= 8:
+            sd.line(
+                [(cx - half_w + 4, top_b + 3), (cx - half_w + 4, bot_b - 4)],
+                fill=(255, 255, 255, 68),
+                width=2,
             )
-            p_font = _load_font(19, bold=True)
-            draw.text((STAGE_RIGHT + 11, y_c - 11), f"{cur_c:,.0f}", font=p_font, fill=(10, 14, 20, 255))
 
-    # Pulsing highlight ring on hero sweep wick or reclaim close
-    if sweep_candle_xy is not None:
-        sx, sy = sweep_candle_xy
-        rad = int(34 + 12 * pulse)
-        draw.ellipse(
-            (sx - rad, sy - rad, sx + rad, sy + rad),
-            fill=(234, 57, 67, int(44 + 28 * pulse)),
-            outline=(248, 113, 113, int(190 + 60 * pulse)),
-            width=3,
-        )
-        _draw_pill_label(
-            draw, labels["callout"], min(STAGE_RIGHT - 16, sx + 38), min(plot_bottom - 18, sy - 6),
-            bg_rgba=(44, 14, 18, 235), border_rgba=(*BEAR_WICK, 235), text_rgb=(255, 210, 212),
-            font_size=22, align_right=(sx > STAGE_RIGHT - 280),
-        )
+    # 6. Expanding sweep shockwave rings (ny_open_sweep) / emerald confirm halo ring (bullish_reclaim)
+    if scene_key == "ny_open_sweep" and visible_f >= 9.3:
+        pulse_t = min(1.0, (visible_f - 9.3) / 4.5)
+        sx = int(round(x_of(9)))
+        sy = int(round(y_of(candles[9].l)))
+        for ring_i, phase_off in enumerate((0.0, 0.22, 0.44)):
+            rp = max(0.0, min(1.0, (pulse_t - phase_off) * 1.35))
+            if rp > 0.0:
+                rr = int(14 + 98 * _ease_out_cubic(rp))
+                ra = int(225 * ((1.0 - rp) ** 1.3))
+                ring_rgb = GOLD_BRIGHT if ring_i == 1 else (248, 86, 96)
+                sd.ellipse((sx - rr, sy - rr, sx + rr, sy + rr), outline=(*ring_rgb, ra), width=4 if ring_i == 0 else 3)
+        sd.ellipse((sx - 8, sy - 8, sx + 8, sy + 8), fill=(*GOLD_BRIGHT, 255))
 
-    if reclaim_candle_xy is not None:
-        rx, ry = reclaim_candle_xy
-        rad = int(34 + 10 * pulse)
-        draw.ellipse(
-            (rx - rad, ry - rad, rx + rad, ry + rad),
-            fill=(22, 199, 132, int(42 + 28 * pulse)),
-            outline=(68, 224, 165, int(190 + 60 * pulse)),
-            width=3,
-        )
-        _draw_pill_label(
-            draw, labels["callout"], min(STAGE_RIGHT - 16, rx + 36), max(plot_top + 28, ry - 40),
-            bg_rgba=(12, 42, 30, 235), border_rgba=(*BULL_WICK, 235), text_rgb=(205, 255, 232),
-            font_size=22, align_right=(rx > STAGE_RIGHT - 290),
-        )
+    elif scene_key == "bullish_reclaim" and visible_f >= 5.4:
+        halo_t = _ease_out_cubic(min(1.0, (visible_f - 5.4) / 3.8))
+        rx = int(round(x_of(5)))
+        ry = int(round(y_of(candles[5].c)))
+        rr = int(18 + 56 * halo_t)
+        ra = int(210 * (1.0 - 0.55 * halo_t))
+        sd.ellipse((rx - rr, ry - rr, rx + rr, ry + rr), outline=(110, 248, 194, ra), width=4)
 
-    # Gold liquidity / key level pill label (always legible, clear of hero highlights)
-    _draw_pill_label(
-        draw,
-        labels["level"],
-        STAGE_LEFT + 16,
-        level_y - 26 if scene_key != "premarket_consolidation" else level_y + 30,
-        bg_rgba=(34, 28, 12, 235),
-        border_rgba=(*GOLD_LEVEL, 245),
-        text_rgb=GOLD_BRIGHT,
-        font_size=23,
+    # Mask stage_layer strictly inside the rounded chart panel so zoomed elements never bleed outside
+    mask = Image.new("L", (W, H), 0)
+    md = ImageDraw.Draw(mask)
+    md.rounded_rectangle(
+        (STAGE_LEFT - 12, STAGE_TOP + 54, STAGE_RIGHT + 4, STAGE_BOTTOM + 14),
+        radius=18,
+        fill=255,
     )
+    frame_rgba = frame.convert("RGBA")
+    clipped_stage = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    clipped_stage.paste(stage_layer, (0, 0), mask)
+    frame_rgba = Image.alpha_composite(frame_rgba, clipped_stage)
+    draw = ImageDraw.Draw(frame_rgba, "RGBA")
 
-    # Risk / invalidation zone pill for Scene 4
-    if scene_key == "risk_invalidation":
-        _draw_pill_label(
-            draw,
-            labels["invalidation"],
-            STAGE_RIGHT - 16,
-            min(plot_bottom - 24, inval_y + 26),
-            bg_rgba=(52, 14, 18, 240),
-            border_rgba=(*BEAR_WICK, 245),
-            text_rgb=(255, 214, 216),
-            font_size=23,
-            align_right=True,
+    # 7. Crisp right-side price axis ticks synced to zoomed price coordinates
+    f_axis = _load_font(22, bold=False)
+    for gi in range(6):
+        gp = p_min + (p_max - p_min) * (gi / 5.0)
+        gy = int(round(y_of(gp)))
+        if inner_top + 6 <= gy <= inner_bottom - 6:
+            draw.text((STAGE_RIGHT + 10, gy - 12), f"{gp:.0f}", font=f_axis, fill=(*TEXT_MUTED, 215))
+
+    # 8. Gold liquidity level tag pill on left edge
+    if inner_top + 12 <= ky <= inner_bottom - 18:
+        f_lvl = _load_font(22, bold=True)
+        lvl_txt = labels["level"]
+        lb = draw.textbbox((0, 0), lvl_txt, font=f_lvl)
+        lw, lh = lb[2] - lb[0], lb[3] - lb[1]
+        lx0 = STAGE_LEFT + 6
+        ly0 = max(inner_top + 4, ky - lh - 18)
+        draw.rounded_rectangle(
+            (lx0, ly0, lx0 + lw + 22, ly0 + lh + 12),
+            radius=10,
+            fill=(24, 21, 12, 232),
+            outline=(*GOLD_LEVEL, 235),
+            width=2,
+        )
+        draw.text((lx0 + 11, ly0 + 5 - lb[1]), lvl_txt, font=f_lvl, fill=(*GOLD_BRIGHT, 255))
+
+    # 9. Animated pop-in narrative callout pill (strictly inside stage, clear of captions & top badge)
+    pop_start = 0.34 if scene_key != "premarket_consolidation" else 0.28
+    if progress >= pop_start:
+        pop_u = min(1.0, (progress - pop_start) / 0.20)
+        pop_ease = _ease_out_cubic(pop_u)
+        # Subtle overshoot feel via vertical slide-in (18px -> 0px) and alpha fade
+        slide_y = int(round((1.0 - pop_ease) * 20))
+        callout_txt = labels["callout"]
+        f_call = _load_font(30, bold=True)
+        cb = draw.textbbox((0, 0), callout_txt, font=f_call)
+        cw, ch = cb[2] - cb[0], cb[3] - cb[1]
+
+        if scene_key == "ny_open_sweep":
+            accent = (248, 86, 96)
+            bg_fill = (36, 14, 18, int(238 * pop_ease))
+            txt_fill = (255, 224, 224, int(255 * pop_ease))
+        elif scene_key in ("bullish_reclaim", "risk_invalidation"):
+            accent = (22, 199, 132)
+            bg_fill = (12, 32, 24, int(238 * pop_ease))
+            txt_fill = (218, 255, 238, int(255 * pop_ease))
+        else:
+            accent = GOLD_BRIGHT
+            bg_fill = (32, 26, 12, int(238 * pop_ease))
+            txt_fill = (255, 240, 190, int(255 * pop_ease))
+
+        pad_x, pad_y = 28, 16
+        cx0 = max(STAGE_LEFT + 12, (STAGE_LEFT + STAGE_RIGHT - cw) // 2 - pad_x)
+        cx1 = min(STAGE_RIGHT - 12, cx0 + cw + pad_x * 2)
+        cy0 = STAGE_BOTTOM - ch - pad_y * 2 - 22 + slide_y
+        cy1 = cy0 + ch + pad_y * 2
+
+        draw.rounded_rectangle(
+            (cx0, cy0, cx1, cy1),
+            radius=18,
+            fill=bg_fill,
+            outline=(*accent, int(245 * pop_ease)),
+            width=3,
+        )
+        draw.text(
+            (cx0 + (cx1 - cx0 - cw) // 2, cy0 + pad_y - cb[1]),
+            callout_txt,
+            font=f_call,
+            fill=txt_fill,
         )
 
-    return frame
+    return frame_rgba.convert("RGB")
 
 
 def scene_for_index(idx: int) -> str:
-    """Return deterministic narrative chart scene key for chart beat index."""
     return CHART_SCENES[idx % len(CHART_SCENES)]
 
 
@@ -559,7 +642,7 @@ def render_native_chart_segment(
     seed: int = 0,
     fps: int = FPS,
 ) -> Path:
-    """Render a native 1080x1920@30fps animated dark-mode candlestick chart clip via Pillow -> FFmpeg pipe."""
+    """Render a broadcast-grade 1080x1920@30fps animated dark candlestick chart clip via Pillow -> FFmpeg pipe."""
     if scene_key not in _SCENE_CANDLES:
         scene_key = scene_for_index(seed)
     lang_key = "en" if str(lang).lower().startswith("en") else "es"
