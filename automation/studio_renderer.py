@@ -37,6 +37,8 @@ REPO = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import documentary_craft as dc
+
 AST_TZ = ZoneInfo("America/Puerto_Rico")
 
 W, H = 1080, 1920
@@ -281,6 +283,46 @@ STUDIO_CONFIG: dict[str, dict[str, Any]] = {
                     },
                 ],
             },
+            {
+                "id": "es_ep04_paradoja_apertura",
+                "topic": "spx_pairing",
+                "hook_id": "studio_es_paradoja_930",
+                "narrative_arc": "contradiction_question_90w",
+                "cover_h1": "LA PARADOJA",
+                "cover_h2": "DE LAS 9:30",
+                "summary_bullets": [
+                    "La primera vela de las 9:30 NY suele parecer la más clara y es la que más cuentas drena.",
+                    "Espera el retroceso a zona ATM con NAS100 y US30 confirmando antes de arriesgar el 1%.",
+                    "Calcula el lotaje exacto: LOTAJE = RIESGO ($) / DISTANCIA STOP.",
+                ],
+                "scenes": [
+                    {
+                        "id": "hook",
+                        "text": "A las nueve y media la vela más grande parece la más segura, pero es la que más stops barre.",
+                        "pause_after": 0.20,
+                    },
+                    {
+                        "id": "spike",
+                        "text": "¿Por qué tantos entran justo en el extremo cuando el precio ya corrió?",
+                        "pause_after": 0.22,
+                    },
+                    {
+                        "id": "pullback",
+                        "text": "El mercado primero limpia liquidez y después regresa a zona ATM con NAS100 y US30 alineados.",
+                        "pause_after": 0.22,
+                    },
+                    {
+                        "id": "risk",
+                        "text": "Con tu stop bajo estructura y el uno por ciento medido, dejas de perseguir impulsos.",
+                        "pause_after": 0.24,
+                    },
+                    {
+                        "id": "cta",
+                        "text": "¿Esperas el retroceso o persigues la campana? Calculadora en el perfil. Solo educativo.",
+                        "pause_after": 0.35,
+                    },
+                ],
+            },
         ],
     },
     "en": {
@@ -458,6 +500,46 @@ STUDIO_CONFIG: dict[str, dict[str, Any]] = {
                     {
                         "id": "cta",
                         "text": "Grab the 1% calculator in my bio before tomorrow's open. Educational only.",
+                        "pause_after": 0.35,
+                    },
+                ],
+            },
+            {
+                "id": "en_ep04_open_paradox",
+                "topic": "spx_pairing",
+                "hook_id": "studio_en_paradox_930",
+                "narrative_arc": "contradiction_question_90w",
+                "cover_h1": "THE 9:30",
+                "cover_h2": "PARADOX",
+                "summary_bullets": [
+                    "The biggest candle at 9:30 NY looks safest yet sweeps the most impulsive stops.",
+                    "Wait for the ATM pullback with NAS100 and US30 aligned before risking 1%.",
+                    "Size every trade first: LOT SIZE = RISK ($) / STOP DISTANCE.",
+                ],
+                "scenes": [
+                    {
+                        "id": "hook",
+                        "text": "The biggest candle at nine thirty looks like the safest entry, yet it sweeps the most stops.",
+                        "pause_after": 0.20,
+                    },
+                    {
+                        "id": "spike",
+                        "text": "Why do impatient traders keep clicking right at the extreme?",
+                        "pause_after": 0.22,
+                    },
+                    {
+                        "id": "pullback",
+                        "text": "SPX clears liquidity first, then pulls back into the ATM zone while NAS100 and US30 confirm.",
+                        "pause_after": 0.22,
+                    },
+                    {
+                        "id": "risk",
+                        "text": "Place your stop below structure and cap risk at one percent with exact lot sizing.",
+                        "pause_after": 0.24,
+                    },
+                    {
+                        "id": "cta",
+                        "text": "Do you chase the bell or wait for the pullback? Calculator in bio. Educational only.",
                         "pause_after": 0.35,
                     },
                 ],
@@ -922,7 +1004,8 @@ def build_studio_audio(voice_wav: Path, timeline: dict[str, Any], work: Path) ->
     active = vo[np.abs(vo[:, 0]) > 0.01]
     vo_rms = float(np.sqrt(np.mean(active ** 2))) + 1e-6 if active.size else 0.08
 
-    pad = _make_ambient_pad(n_total, SR) * (vo_rms * (10.0 ** (-24.0 / 20.0)))
+    duck_env = dc.compute_voice_ducking_gain(vo, SR, duck_db=-6.0)
+    pad = _make_ambient_pad(n_total, SR) * (vo_rms * (10.0 ** (-21.0 / 20.0))) * duck_env
     sfx = np.zeros((n_total, 2), dtype=np.float32)
     whoosh = _make_whoosh(0.28, SR)
     chime_atm = _make_chime(0.45, (587.33, 880.0, 1174.66), amp=0.10, sr=SR)
@@ -988,8 +1071,7 @@ def _clamp(x: float, a: float = 0.0, b: float = 1.0) -> float:
 
 
 def _ease_out(t: float) -> float:
-    t = _clamp(t)
-    return 1.0 - (1.0 - t) ** 3
+    return dc.cubic_bezier_ease(_clamp(t))
 
 
 def _ease_in_out(t: float) -> float:
@@ -1320,24 +1402,41 @@ def render_studio_short(
                 lw = sum(b[2] - b[0] for b in ws) + space_w * (len(ln) - 1)
                 lh = max(b[3] - b[1] for b in ws)
                 line_metrics.append((ln, ws, lw, lh))
-            box_w = min(W - 64, max(m[2] for m in line_metrics) + 60)
+            box_w = min(dc.SAFE_X_MAX - dc.SAFE_X_MIN, max(m[2] for m in line_metrics) + 60)
             line_gap = 18
             box_h = sum(m[3] for m in line_metrics) + line_gap * (len(line_metrics) - 1) + 44
-            cx, cy = W // 2, 1390
-            x0, y0 = int(cx - box_w / 2), int(cy - box_h / 2)
+            cx, cy = W // 2, 1330
+            raw_x0, raw_y0 = int(cx - box_w / 2), int(cy - box_h / 2)
+            x0, y0, x1, y1 = dc.clamp_box_to_safe_zone(raw_x0, raw_y0, box_w, box_h)
+            cx = (x0 + x1) // 2
             draw.rounded_rectangle(
-                [x0, y0, x0 + box_w, y0 + box_h],
+                [x0, y0, x1, y1],
                 radius=28, fill=(10, 14, 22, 218), outline=(218, 179, 72, 145), width=2,
             )
             cur_y = y0 + 22
             for ln, ws, lw, lh in line_metrics:
                 cur_x = int(cx - lw / 2)
                 for w_obj, bb in zip(ln, ws):
-                    is_active = (float(w_obj["start"]) - 0.04 <= t <= float(w_obj["end"]) + 0.08)
+                    w_start = float(w_obj["start"])
+                    w_end = float(w_obj["end"])
+                    w_width = bb[2] - bb[0]
+                    is_active = (w_start - 0.04 <= t <= w_end + 0.08)
+                    if dc.is_highlight_word(w_obj["text"], lang):
+                        sweep = dc.highlighter_sweep_progress(t, w_start, w_end)
+                        if sweep > 0.01:
+                            hl_w = max(8, int((w_width + 14) * sweep))
+                            hl_x0 = cur_x - 7
+                            hl_y0 = cur_y + 2
+                            hl_y1 = cur_y + lh + 6
+                            draw.rounded_rectangle(
+                                [hl_x0, hl_y0, hl_x0 + hl_w, hl_y1],
+                                radius=10,
+                                fill=(235, 190, 52, 108 if is_active else 72),
+                            )
                     color = C_GOLD_HI if is_active else C_WHITE
                     draw.text((cur_x + 2, cur_y - bb[1] + 2), w_obj["text"], font=fonts["cap"], fill=(0, 0, 0, 180))
                     draw.text((cur_x, cur_y - bb[1]), w_obj["text"], font=fonts["cap"], fill=color)
-                    cur_x += (bb[2] - bb[0]) + space_w
+                    cur_x += w_width + space_w
                 cur_y += lh + line_gap
 
         return _composite_layer(img, render_cap)

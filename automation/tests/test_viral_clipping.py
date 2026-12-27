@@ -61,8 +61,8 @@ class ViralClippingTests(unittest.TestCase):
     def test_breakdown_scripts_rotate_and_pass_compliance(self):
         start = dt.date(2026, 12, 1)
         for lang in ("es", "en"):
-            ids = [vc.select_breakdown_script_for_date(lang, start + dt.timedelta(days=i))["id"] for i in range(12)]
-            self.assertEqual(len(set(ids)), 6)
+            ids = [vc.select_breakdown_script_for_date(lang, start + dt.timedelta(days=i))["id"] for i in range(14)]
+            self.assertEqual(len(set(ids)), len(vc.BREAKDOWN_SCRIPTS[lang]))
             for a, b in zip(ids, ids[1:]):
                 self.assertNotEqual(a, b)
             for sc in vc.BREAKDOWN_SCRIPTS[lang]:
