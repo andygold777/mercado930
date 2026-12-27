@@ -1,0 +1,13 @@
+[Unit]
+Description=Mercado 930 Coach Zuri early-finish & live-moment watcher (Mon-Fri every 5m, 09:40-13:30 America/New_York)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:40..55/5:00 America/New_York
+OnCalendar=Mon..Fri *-*-* 10..12:00/5:00 America/New_York
+OnCalendar=Mon..Fri *-*-* 13:00..30/5:00 America/New_York
+Persistent=false
+AccuracySec=5s
+Unit=mercado930-zuri-watcher.service
+
+[Install]
+WantedBy=timers.target

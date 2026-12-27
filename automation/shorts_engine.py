@@ -5245,7 +5245,7 @@ def slot_window_ok(slot: str, now: dt.datetime) -> bool:
     minutes = local.hour * 60 + local.minute
     windows = {
         "morning_open": (8 * 60 + 15, 10 * 60 + 30),
-        "midday_recap": (11 * 60 + 30, 15 * 60 + 30),
+        "midday_recap": (9 * 60 + 30, 15 * 60 + 30),
         "evening_zuri": (17 * 60 + 15, 21 * 60),
     }
     start, end = windows.get(slot, (0, 23 * 60 + 59))
@@ -5559,6 +5559,17 @@ def parse_args(argv=None):
         choices=["", "morning_open", "midday_recap", "evening_zuri"],
         help="Peak-window slot: morning_open, midday_recap, or evening_zuri",
     )
+    p.add_argument(
+        "--clip-trigger",
+        default="standard",
+        choices=["standard", "early_finish", "live_moment"],
+        help="Trigger source: standard, early_finish (was_live), or live_moment (is_live DVR scan)",
+    )
+    p.add_argument(
+        "--clip-window",
+        default="",
+        help="Optional pre-selected clip window start_sec-end_sec (e.g. 420.0-465.0)",
+    )
     return p.parse_args(argv)
 
 
@@ -5572,6 +5583,26 @@ def main(argv=None) -> int:
 
     post_live_decision: dict | None = None
     slot = (getattr(args, "slot", "") or "").strip()
+    clip_trigger = (getattr(args, "clip_trigger", "standard") or "standard").strip()
+    clip_window = (getattr(args, "clip_window", "") or "").strip()
+    if clip_trigger == "live_moment" and args.video_url and not clip_window and not args.dry_run:
+        try:
+            import v9_highlights as _v9
+            import zuri_live_watcher as _zlw
+
+            scan_res = _zlw.scan_live_dvr_moment(
+                args.video_url,
+                ledger=_v9.load_ledger(),
+            )
+            if not scan_res.get("found"):
+                log(f"live_moment scan: no special moment ready yet ({scan_res.get('reason')}); exiting cleanly")
+                return 0
+            moment = scan_res.get("moment") or {}
+            clip_window = f"{moment.get('start_sec', 0)}-{moment.get('end_sec', 0)}"
+            log(f"live_moment scan: FOUND special moment {clip_window}s score={moment.get('score')}")
+        except Exception as _lm_err:
+            log(f"live_moment scan failed cleanly ({_lm_err}); waiting for next poll or was_live finish")
+            return 0
     if args.scheduled and slot and slot != "midday_recap":
         if not slot_window_ok(slot, now):
             log(f"scheduled skip: outside {slot} window {now.astimezone(AST_TZ):%Y-%m-%d %H:%M} AST")
