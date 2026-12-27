@@ -44,6 +44,7 @@ MANIFEST_PATH = HERE / "zuri_clip_pool.json"
 
 W, H, FPS = 1080, 1920, 30
 FORMATS: tuple[str, ...] = ("reaction", "pure_zuri", "candle_breakdown")
+DAILY_DEFAULT_FORMAT: str = "pure_zuri"
 SLOTS: tuple[str, ...] = ("morning_open", "midday_recap", "evening_zuri")
 DEFAULT_SLOT = "midday_recap"
 EXPLORE_EVERY_N_DAYS = 5
@@ -2182,6 +2183,9 @@ def render_viral_short(
     story_angle: str | None = None,
     performance_history: dict[str, Any] | None = None,
     creator_hook_clip: str | Path | None = None,
+    history_path: Path | None = None,
+    record_history: bool = True,
+    paired_audio_path: Path | None = None,
 ) -> dict[str, Any]:
     """Render one viral Short in Format A (reaction), Format B (pure_zuri), or Format C (candle_breakdown)."""
     lang = "es" if lang == "es" else "en"
@@ -2216,23 +2220,13 @@ def render_viral_short(
             shirt_weights=shirt_weights,
             manifest=load_zuri_manifest(manifest_path),
         )
-        if not format_override or format_override == "auto":
-            format_override = package["format"]
-        clip_id = clip_id or package["clip_id"]
         shirt_override = shirt_override or package["shirt"]
-    elif (not format_override or format_override == "auto") and performance_history:
-        try:
-            import outlier_feedback as _of
-            format_override = _of.choose_adaptive_variant(
-                FORMATS,
-                performance_history,
-                "format",
-                seed=adaptive_seed,
-                lang=lang,
-            )
-        except Exception:
-            pass
-    fmt = select_format_for_date(lang, when, format_override=format_override)
+    # Daily auto mode ALWAYS uses 100% real Coach Zuri live clipping (pure_zuri).
+    # Other formats remain strictly opt-in via explicit format_override.
+    if not format_override or format_override == "auto":
+        fmt = DAILY_DEFAULT_FORMAT
+    else:
+        fmt = select_format_for_date(lang, when, format_override=format_override)
     manifest = prepare_viral_manifest(load_zuri_manifest(manifest_path), work)
     inventory = viral_asset_inventory(manifest)
     print(
@@ -2241,10 +2235,10 @@ def render_viral_short(
         f"hooks={inventory['andres_hook_count']} zuri_source={inventory['zuri_source_found']}"
     )
     zuri_src = Path(manifest.get("source_audio_video") or "")
-    if fmt in ("reaction", "pure_zuri") and not _usable_media(zuri_src):
+    if fmt == "reaction" and not _usable_media(zuri_src):
         print(
-            "[viral_clipping] Coach Zuri source video missing after repo/workspace/yt-dlp lookup; "
-            "rendering candle_breakdown with repo B-roll instead of the studio fallback"
+            "[viral_clipping] Coach Zuri source video missing for reaction; "
+            "rendering candle_breakdown instead"
         )
         fmt = "candle_breakdown"
 
@@ -2364,63 +2358,165 @@ def render_viral_short(
         }
 
     if fmt == "pure_zuri":
-        # Format B: Instant cold open straight into Coach Zuri's real voice (OpusClip / Hormozi)
-        zuri_clip = select_zuri_clip_for_date(lang, when, manifest=manifest, clip_id=clip_id)
-        z_start = float(zuri_clip["start_s"])
-        z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), float(zuri_clip["end_s"]) - z_start)
+        # Format B: 100% Real Coach Zuri Live Clipping (real stream video + real voice, ZERO generic B-roll)
+        import zuri_live_clipper as zlc
 
-        zuri_audio = work / "zuri_voice.wav"
-        z_fade_st = max(0.0, z_dur - 0.15)
-        _run([
-            "ffmpeg", "-y", "-ss", f"{z_start:.3f}", "-i", str(zuri_src), "-t", f"{z_dur:.3f}",
-            "-vn", "-af", f"highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=out:st={z_fade_st:.3f}:d=0.15",
-            "-ar", "48000", "-ac", "2", str(zuri_audio),
-        ])
-        hook = select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)
-        blazer_id = blazer_for_shirt(hook["shirt"])
-        blazer_portrait = lh.resolve_blazer_portrait_path(blazer_id)
-        valid_custom_hook = lh.validate_creator_hook_clip(creator_hook_clip)
-        cues_for_dur = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
-        zuri_hook_dur = lh.compute_zuri_hook_duration(cues_for_dur, z_dur)
-        broll_cues = zuri_clip.get("broll_cues") or []
-        chart_bg = _render_chart_montage(
-            z_dur, work, work / "zuri_chart_bg.mp4",
-            manifest=manifest, primary_crop_key=zuri_clip.get("chart_crop", "spx_mid"),
-            cut_len=2.2, mix_broll=False, broll_cues=broll_cues,
-            intro_blazer_clip=valid_custom_hook,
-            intro_blazer_portrait=None,
-            intro_blazer_dur=(zuri_hook_dur if valid_custom_hook is not None else 0.0),
-            lang=lang,
+        hist = zlc.load_clip_history(history_path)
+        zuri_clip = zlc.select_unclipped_live_moment(
+            manifest, lang, when, history=hist, clip_id=clip_id, slot=slot
         )
+        source_vid = str(zuri_clip.get("video_id") or manifest.get("source_audio_video_id") or ZURI_SOURCE_VIDEO_ID)
+        z_start = float(zuri_clip["start_s"])
+        z_end = float(zuri_clip["end_s"])
+        z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), max(12.0, z_end - z_start))
+        layout = str(zuri_clip.get("layout") or "single_frame")
+
+        hook = select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)
         headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
         validate_copy(headline, lang)
-        head_png = render_top_headline_png(headline, work / "cold_open_head.png")
+
         cues_raw = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
-        zuri_cues = [(float(s), min(z_dur, float(e)), str(t), int(hl)) for s, e, t, hl in cues_raw if float(s) < z_dur]
-        zuri_ass = build_viral_ass(zuri_cues, work / "zuri_pure.ass", accent_bgr="&H0099D334&", margin_v=390)
+        zuri_cues = [
+            (float(s), min(z_dur, float(e)), str(t), int(hl))
+            for s, e, t, hl in cues_raw
+            if float(s) < z_dur
+        ]
+        zuri_ass = build_viral_ass(zuri_cues, work / "zuri_pure.ass", accent_bgr="&H0047E0FF&", margin_v=300)
+
+        # Resolve REAL Coach Zuri video + audio (never generic B-roll)
+        clip_video_src: Path | None = None
+        clip_audio_src: Path | None = None
+        clip_v_start = z_start
+        clip_a_start = z_start
+
+        if layout == "six_panel_split":
+            seg = zlc.download_youtube_segment(
+                source_vid, z_start, z_start + z_dur, work / f"{source_vid}_{int(z_start)}.mp4"
+            )
+            if seg is not None:
+                clip_video_src = seg
+                clip_audio_src = seg
+                clip_v_start = 0.0
+                clip_a_start = 0.0
+            else:
+                fb_raw = str(zuri_clip.get("fallback_video") or "")
+                fb_vid = resolve_chart_source_path(fb_raw) if fb_raw else None
+                if fb_vid is not None and paired_audio_path is not None and _usable_media(paired_audio_path):
+                    clip_video_src = fb_vid
+                    clip_audio_src = Path(paired_audio_path)
+                    clip_v_start = 0.0
+                    clip_a_start = 0.0
+                elif _usable_media(zuri_src):
+                    # Offline/429 fallback: pick an unclipped real Coach Zuri single_frame clip from zuri_src
+                    single_pool = [
+                        c for c in (manifest.get("live_stream_clips") or [])
+                        if c.get("layout") == "single_frame"
+                        and str(c.get("video_id") or "") == str(manifest.get("source_audio_video_id") or ZURI_SOURCE_VIDEO_ID)
+                    ]
+                    if single_pool:
+                        zuri_clip = zlc.select_unclipped_live_moment(
+                            {"live_stream_clips": single_pool, "source_audio_video_id": manifest.get("source_audio_video_id")},
+                            lang, when, history=hist, slot=slot,
+                        )
+                        source_vid = str(zuri_clip.get("video_id") or ZURI_SOURCE_VIDEO_ID)
+                        z_start = float(zuri_clip["start_s"])
+                        z_end = float(zuri_clip["end_s"])
+                        z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), max(12.0, z_end - z_start))
+                        headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
+                        validate_copy(headline, lang)
+                        cues_raw = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
+                        zuri_cues = [
+                            (float(s), min(z_dur, float(e)), str(t), int(hl))
+                            for s, e, t, hl in cues_raw
+                            if float(s) < z_dur
+                        ]
+                        zuri_ass = build_viral_ass(zuri_cues, work / "zuri_pure.ass", accent_bgr="&H0047E0FF&", margin_v=300)
+                    layout = "single_frame"
+                    clip_video_src = zuri_src
+                    clip_audio_src = zuri_src
+                    clip_v_start = z_start
+                    clip_a_start = z_start
+        else:
+            if _usable_media(zuri_src):
+                clip_video_src = zuri_src
+                clip_audio_src = zuri_src
+            else:
+                seg = zlc.download_youtube_segment(
+                    source_vid, z_start, z_start + z_dur, work / f"{source_vid}_{int(z_start)}.mp4"
+                )
+                if seg is not None:
+                    clip_video_src = seg
+                    clip_audio_src = seg
+                    clip_v_start = 0.0
+                    clip_a_start = 0.0
+
+        if clip_video_src is None or clip_audio_src is None:
+            raise RuntimeError(
+                f"Real Coach Zuri video source unavailable for {source_vid} ({z_start}-{z_end}s); "
+                "refusing to substitute generic B-roll"
+            )
+
+        top_panel = str(zuri_clip.get("top_panel") or "spx_1m")
+        bottom_panel = str(zuri_clip.get("bottom_panel") or "spx_3m")
+        top_label = zlc.PANEL_LABELS.get(top_panel, {}).get(lang, "")
+        bottom_label = zlc.PANEL_LABELS.get(bottom_panel, {}).get(lang, "")
+        frame_png = zlc.render_live_clip_frame_overlay(
+            headline=headline,
+            lang=lang,
+            out_png=work / "zuri_live_frame.png",
+            layout=layout,
+            top_label=top_label,
+            bottom_label=bottom_label,
+        )
 
         zuri_out = work / "part_pure_zuri.mp4"
-        _run([
-            "ffmpeg", "-y",
-            "-i", str(chart_bg), "-i", str(head_png),
-            "-i", str(zuri_audio), "-i", str(bass_wav),
-            "-t", f"{z_dur:.3f}",
-            "-filter_complex",
-            f"[0:v][1:v]overlay=0:0:enable='between(t,0,2.5)',ass='{_escape_ass_path(zuri_ass)}',format=yuv420p[v];"
-            f"[3:a]volume=0.38,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
-            f"[2:a][sfx]amix=inputs=2:duration=first:dropout_transition=0[a]",
-            "-map", "[v]", "-map", "[a]",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(zuri_out),
-        ])
+        if layout == "six_panel_split":
+            zlc.render_zuri_six_panel_split(
+                video_src=clip_video_src,
+                audio_src=clip_audio_src,
+                start_s=clip_v_start,
+                audio_start_s=clip_a_start,
+                dur_s=z_dur,
+                top_panel=top_panel,
+                bottom_panel=bottom_panel,
+                frame_png=frame_png,
+                ass_path=zuri_ass,
+                out_mp4=zuri_out,
+                bass_wav=bass_wav,
+            )
+        else:
+            zlc.render_zuri_single_frame(
+                video_src=clip_video_src,
+                start_s=clip_v_start,
+                dur_s=z_dur,
+                frame_png=frame_png,
+                ass_path=zuri_ass,
+                out_mp4=zuri_out,
+                bass_wav=bass_wav,
+            )
 
         raw_out = work / "raw_final.mp4"
         _concat_clips_seamless([zuri_out, closing_mp4], raw_out, xfade_dur=0.18)
         _finalize_video_audio(raw_out, out_mp4)
 
+        if record_history:
+            zlc.record_used_moment(
+                video_id=source_vid,
+                start_s=z_start,
+                end_s=z_start + z_dur,
+                clip_id=str(zuri_clip["id"]),
+                lang=lang,
+                path=history_path,
+            )
+
         return {
-            "engine_version": "viral_v1",
+            "engine_version": "viral_v2_zuri_clip",
             "format_used": fmt,
+            "layout_used": layout,
+            "broll_used": False,
+            "source_video_id": source_vid,
+            "source_start_s": round(z_start, 2),
+            "source_end_s": round(z_start + z_dur, 2),
             "lang": lang,
             "date": when.strftime("%Y-%m-%d"),
             "zuri_clip_id": zuri_clip["id"],

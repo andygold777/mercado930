@@ -88,6 +88,7 @@ jobs:
           path: |
             automation/state/v9_history.json
             automation/state/performance_history.json
+            automation/state/zuri_clip_history.json
           key: v10-shorts-history-${{ github.run_id }}
           restore-keys: |
             v10-shorts-history-
@@ -299,4 +300,5 @@ jobs:
           path: |
             automation/state/v9_history.json
             automation/state/performance_history.json
+            automation/state/zuri_clip_history.json
           key: v10-shorts-history-${{ github.run_id }}
