@@ -1555,9 +1555,9 @@
       "topic": "nas_atm_risk",
       "cues_en": [
         [
-          0.2,
+          0.82,
           3.9,
-          "Alright guys, we've got a possible sell on NAS100.",
+          "We've got a possible sell on NAS100, guys.",
           0
         ],
         [
@@ -1581,7 +1581,7 @@
         [
           11.5,
           15.3,
-          "I know I'm not supposed to be playing ATM with a lot of newbies, but we're hitting this bad boy.",
+          "I know I'm not supposed to be playing ATM with a lot of newbies, but we're hitting this trade.",
           0
         ],
         [
@@ -1629,9 +1629,9 @@
       ],
       "cues_es": [
         [
-          0.2,
+          0.82,
           3.9,
-          "Bien, tenemos una posible venta en NAS100.",
+          "Tenemos una posible venta en NAS100, chicos.",
           0
         ],
         [
@@ -1702,7 +1702,11 @@
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 0.82,
+      "lesson_anchor": "we've got a possible sell",
+      "lesson_end_s": 43.45,
+      "lesson_speech_end_s": 43.03
     },
     {
       "id": "live_spx_paired_accuracy",
@@ -1726,7 +1730,7 @@
         [
           2.8,
           5.8,
-          "Because I like playing SPX paired with another index.",
+          "Because I like playing SPX paired with one of these.",
           0
         ],
         [
@@ -1762,7 +1766,7 @@
         [
           22.8,
           27.7,
-          "But it's way higher accuracy when it's paired.",
+          "But it's just way higher accuracy when it's paired.",
           0
         ],
         [
@@ -1780,7 +1784,7 @@
         [
           37.0,
           40.2,
-          "So it's better to just pair it when it's going.",
+          "So that's why it's better to just pair it when it's going.",
           0
         ]
       ],
@@ -1794,7 +1798,7 @@
         [
           2.8,
           5.8,
-          "Porque me gusta operar SPX emparejado con otro índice.",
+          "Porque me gusta operar SPX emparejado con uno de estos.",
           0
         ],
         [
@@ -1830,7 +1834,7 @@
         [
           22.8,
           27.7,
-          "Pero la precisión es mucho mayor cuando está emparejado.",
+          "Pero es mucho más preciso cuando está emparejado.",
           0
         ],
         [
@@ -1853,7 +1857,11 @@
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 0.0,
+      "lesson_anchor": "But coach, why did you",
+      "lesson_end_s": 40.2,
+      "lesson_speech_end_s": 39.67
     },
     {
       "id": "live_demo_stop_risking_all",
@@ -1980,7 +1988,11 @@
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 0.68,
+      "lesson_anchor": "Stop risking it all",
+      "lesson_end_s": 42.9,
+      "lesson_speech_end_s": 42.41
     },
     {
       "id": "live_survival_account_rules",
@@ -2045,7 +2057,7 @@
         [
           38.8,
           42.4,
-          "So you can start the tour. This right here is your room.",
+          "So you can start the tour. This right here is your war room.",
           0
         ],
         [
@@ -2118,7 +2130,11 @@
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 1.24,
+      "lesson_anchor": "I was trying to figure",
+      "lesson_end_s": 42.05,
+      "lesson_speech_end_s": 41.55
     },
     {
       "id": "warroom_ruthless_risk_44s",
@@ -2230,7 +2246,11 @@
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": true
+      "has_burned_english_text": true,
+      "lesson_start_s": 0.0,
+      "lesson_anchor": "I know some of you",
+      "lesson_end_s": 42.3,
+      "lesson_speech_end_s": 41.96
     },
     {
       "id": "warroom_barrier_rebuild_44s",
@@ -2342,99 +2362,178 @@
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": true
+      "has_burned_english_text": true,
+      "lesson_start_s": 0.0,
+      "lesson_anchor": "We're talking about live money",
+      "lesson_end_s": 38.7,
+      "lesson_speech_end_s": 38.28
     },
     {
       "id": "live_candle_close_discipline",
       "video_id": "Or3PKqruydQ",
-      "start_s": 2851.0,
-      "end_s": 2891.6,
+      "start_s": 2868.3,
+      "end_s": 2907.6,
       "layout": "six_panel_split",
       "top_panel": "us30_1m",
       "bottom_panel": "spx_1m",
-      "fallback_video": "assets/class_clips/Or3PKqruydQ_candle_close.mp4",
+      "fallback_video": "assets/class_clips/Or3PKqruydQ_candle_close_lesson.mp4",
       "headline_en": "WAIT FOR THE CANDLE TO CLOSE",
       "headline_es": "ESPERA EL CIERRE DE LA VELA",
       "topic": "candle_close_discipline",
       "intro_category": "discipline",
       "cues_en": [
         [
-          0.02,
-          8.05,
-          "Five or one minute, it doesn't matter. For my new people, you guys are not swift enough to do that.",
+          0.0,
+          1.95,
+          "Remember, we're waiting for the candle to close.",
           0
         ],
         [
-          9.21,
-          16.54,
-          "For those of you trading by yourself, you can do what you want. Well coach, what do you mean by swift enough?",
+          2.34,
+          4.35,
+          "Actually, yeah, we're waiting for the candle to close.",
           0
         ],
         [
-          17.3,
-          21.66,
-          "Remember, we're waiting for the candle to close. Yes, we're waiting for the candle to close.",
+          8.22,
+          10.55,
+          "Sometimes last-minute stuff can change and you got to be ready.",
           0
         ],
         [
-          25.46,
-          29.42,
-          "Sometimes last-minute stuff can change and you've got to be ready. That's why it's called Vector Games.",
+          10.56,
+          12.12,
+          "That's why it's called Vector Games.",
           0
         ],
         [
-          29.94,
-          36.05,
-          "For those of you who have the tool and hit that trade, great job.",
+          15.04,
+          18.52,
+          "For those of you guys that have the tool and you guys have hit that trade, great job.",
           0
         ],
         [
-          37.57,
-          40.25,
+          21.68,
+          22.95,
           "On US30, you guys are done for today.",
+          0
+        ],
+        [
+          23.3,
+          24.66,
+          "14 seconds, guys. Get ready.",
+          0
+        ],
+        [
+          26.4,
+          33.05,
+          "11, 10, 9, 8, 7, 6, 5, 4, 3.",
+          0
+        ],
+        [
+          33.12,
+          34.94,
+          "I'm selling NAS100. I'm selling NAS100. I'm selling NAS100.",
+          0
+        ],
+        [
+          34.94,
+          35.64,
+          "First one's up.",
+          0
+        ],
+        [
+          36.66,
+          37.8,
+          "First one's up, guys.",
           0
         ]
       ],
       "cues_es": [
         [
-          0.02,
-          8.05,
-          "Cinco o un minuto, no importa. Para los nuevos, todavía no son lo bastante rápidos para eso.",
+          0.0,
+          1.95,
+          "Recuerden, estamos esperando a que cierre la vela.",
           0
         ],
         [
-          9.21,
-          16.54,
-          "Quienes operan solos pueden decidir. ¿Pero a qué se refiere con ser rápidos?",
+          2.34,
+          4.35,
+          "De hecho, sí, estamos esperando a que cierre la vela.",
           0
         ],
         [
-          17.3,
-          21.66,
-          "Recuerden: estamos esperando a que cierre la vela. Sí, esperamos el cierre de la vela.",
+          8.22,
+          10.55,
+          "A veces las cosas pueden cambiar en el último minuto y tienes que estar listo.",
           0
         ],
         [
-          25.46,
-          29.42,
-          "A veces todo cambia en el último segundo y debes estar listo. Por eso se llama Vector Games.",
+          10.56,
+          12.12,
+          "Por eso se llama Vector Games.",
           0
         ],
         [
-          29.94,
-          36.05,
+          15.04,
+          18.52,
           "Para los que tienen la herramienta y tomaron esa entrada, excelente trabajo.",
           0
         ],
         [
-          37.57,
-          40.25,
+          21.68,
+          22.95,
           "En US30, ya terminaron por hoy.",
+          0
+        ],
+        [
+          23.3,
+          24.66,
+          "14 segundos, chicos. Prepárense.",
+          0
+        ],
+        [
+          26.4,
+          33.05,
+          "11, 10, 9, 8, 7, 6, 5, 4, 3.",
+          0
+        ],
+        [
+          33.12,
+          34.94,
+          "Estoy vendiendo NAS100. Estoy vendiendo NAS100. Estoy vendiendo NAS100.",
+          0
+        ],
+        [
+          34.94,
+          35.64,
+          "La primera ya está arriba.",
+          0
+        ],
+        [
+          36.66,
+          37.8,
+          "La primera ya está arriba, chicos.",
           0
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "prefer_fallback_video": true,
+      "source_segments": [
+        [
+          2868.3,
+          2891.5
+        ],
+        [
+          2978.1,
+          2994.2
+        ]
+      ],
+      "lesson_start_s": 0.0,
+      "lesson_anchor": "Remember, we're waiting for",
+      "lesson_end_s": 38.55,
+      "lesson_speech_end_s": 38.04
     },
     {
       "id": "live_atm_vs_vg_pending",
@@ -2471,13 +2570,13 @@
         [
           15.64,
           19.88,
-          "It pulled back. This is not live, do not take this trade. I just want to show you how it works.",
+          "It pulled back. This is not live. Do not take this trade. It's not live. I just want to show you how it works.",
           0
         ],
         [
           19.88,
           25.08,
-          "These pendings are where you make your money. There are people who do not enter on the first entry.",
+          "These pendings are where you make your money. There are people that do not enter on the first entry.",
           0
         ],
         [
@@ -2489,7 +2588,7 @@
         [
           29.32,
           33.8,
-          "They wait for the pending areas because it's closer to the stop loss.",
+          "They wait for the pending areas and this is where they put their money because it's closer to the stop loss.",
           0
         ],
         [
@@ -2521,7 +2620,7 @@
         [
           15.64,
           19.88,
-          "Retrocedió. Esto no es en vivo, no tomen esta entrada; solo les muestro cómo funciona.",
+          "Retrocedió. Esto no es en vivo. No tomen esta operación. No es en vivo. Solo quiero mostrarles cómo funciona.",
           0
         ],
         [
@@ -2539,7 +2638,7 @@
         [
           29.32,
           33.8,
-          "Esperan las zonas pendientes porque quedan más cerca del límite de pérdida.",
+          "Esperan las zonas pendientes y aquí ponen su dinero porque está más cerca del stop loss.",
           0
         ],
         [
@@ -2550,7 +2649,11 @@
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 0.0,
+      "lesson_anchor": "You do not play",
+      "lesson_end_s": 41.08,
+      "lesson_speech_end_s": 40.9
     },
     {
       "id": "live_micro_demo_lot_sizing",
@@ -2567,9 +2670,9 @@
       "intro_category": "risk_control",
       "cues_en": [
         [
-          0.22,
+          0.92,
           6.18,
-          "Yeah, you want to hop in a micro if you're playing futures.",
+          "You want to hop in a mini, I mean a micro, if you're playing futures.",
           0
         ],
         [
@@ -2599,7 +2702,7 @@
         [
           29.58,
           31.58,
-          "Oh, you're on demo? Okay, good.",
+          "Are you on demo? Okay, good.",
           0
         ],
         [
@@ -2617,9 +2720,9 @@
       ],
       "cues_es": [
         [
-          0.22,
+          0.92,
           6.18,
-          "Sí, te conviene usar micro si estás operando futuros.",
+          "Conviene entrar en un mini, quiero decir un micro, si estás operando futuros.",
           0
         ],
         [
@@ -2649,7 +2752,7 @@
         [
           29.58,
           31.58,
-          "¿Estás en demo? Perfecto, muy bien.",
+          "¿Estás en demo? Bien, muy bien.",
           0
         ],
         [
@@ -2666,7 +2769,11 @@
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 0.92,
+      "lesson_anchor": "you want to hop",
+      "lesson_end_s": 40.05,
+      "lesson_speech_end_s": 39.67
     },
     {
       "id": "live_pullback_gray_line",
@@ -2683,15 +2790,15 @@
       "intro_category": "discipline",
       "cues_en": [
         [
-          0.05,
+          2.08,
           3.13,
-          "Did not give it to us. Patience is the game.",
+          "Patience is the game.",
           0
         ],
         [
           10.72,
           16.56,
-          "Most of the time you're going to be in a little drawdown if you enter on first position.",
+          "Most of the time you guys are going to be in a little drawdown if you enter on first position.",
           0
         ],
         [
@@ -2703,7 +2810,7 @@
         [
           18.28,
           22.44,
-          "The pullback is where we make most of our money. Let me show you while we wait.",
+          "The pullback is where we make most of our money. Let me show you guys that real quick while we wait for this.",
           0
         ],
         [
@@ -2715,7 +2822,7 @@
         [
           27.92,
           33.76,
-          "We want this gray line to go negative so we can get a deeper and better entry.",
+          "We want this gray line to go negative because that means we can get a deeper and better entry.",
           0
         ],
         [
@@ -2727,15 +2834,15 @@
         [
           39.87,
           44.8,
-          "we substitute our first entry because the first entry is only there just in case it takes off.",
+          "We substitute our first entry because the first entry is only there just in case if it takes off.",
           0
         ]
       ],
       "cues_es": [
         [
-          0.05,
+          2.08,
           3.13,
-          "No nos dio la entrada. La paciencia es el juego.",
+          "La paciencia es el juego.",
           0
         ],
         [
@@ -2753,7 +2860,7 @@
         [
           18.28,
           22.44,
-          "En el retroceso es donde mejor se gana. Te muestro rápido mientras esperamos.",
+          "En el retroceso es donde ganamos la mayor parte de nuestro dinero. Se los muestro rápido mientras esperamos esto.",
           0
         ],
         [
@@ -2765,7 +2872,7 @@
         [
           27.92,
           33.76,
-          "Queremos que retroceda un poco para conseguir una entrada más profunda y mejor.",
+          "Queremos que esta línea gris pase a negativo porque eso significa que podemos conseguir una entrada más profunda y mejor.",
           0
         ],
         [
@@ -2782,7 +2889,11 @@
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 2.08,
+      "lesson_anchor": "patience is the game",
+      "lesson_end_s": 44.98,
+      "lesson_speech_end_s": 44.94
     },
     {
       "id": "live_spx_vg_pair_odds",
@@ -2807,7 +2918,7 @@
         [
           5.0,
           7.9,
-          "sometimes it can get a little dangerous because it will switch.",
+          "sometimes it can get a little dangerous because sometimes it'll switch.",
           0
         ],
         [
@@ -2855,7 +2966,7 @@
         [
           38.4,
           42.6,
-          "where SPX is a little bit delayed and you can read it cleanly.",
+          "where you can rack out crazy on SPX because it'll be a little bit delayed.",
           0
         ]
       ],
@@ -2869,7 +2980,7 @@
         [
           5.0,
           7.9,
-          "puede volverse riesgoso porque a veces cambia de dirección.",
+          "a veces puede volverse un poco peligroso porque a veces cambia.",
           0
         ],
         [
@@ -2917,12 +3028,16 @@
         [
           38.4,
           42.6,
-          "donde SPX viene un poco retrasado y te deja leerlo claro.",
+          "donde pueden aprovechar mucho en SPX porque va a estar un poco retrasado.",
           0
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 0.0,
+      "lesson_anchor": "The majority of the time",
+      "lesson_end_s": 42.75,
+      "lesson_speech_end_s": 42.36
     },
     {
       "id": "live_nas_wide_pullback_lots",
@@ -2939,21 +3054,21 @@
       "intro_category": "risk_control",
       "cues_en": [
         [
-          0.14,
+          2.9,
           7.54,
-          "Alright guys, we got a possible sell on NAS100. Watch for the pullback region too.",
+          "We got a possible sell on NAS100, guys. Possible sell on NAS100. Watch for the pullback region as well, too.",
           0
         ],
         [
           7.54,
           12.86,
-          "It is big — go lower on your lot size as well. We're going for practice.",
+          "It is big. Go lower on your lot sizes as well, too. We're going to go for practice.",
           0
         ],
         [
           12.86,
           18.58,
-          "We're going to be selling NAS100 in 30 seconds. I hope you guys are ready.",
+          "We're going to be selling NAS100 in 30 seconds. Selling NAS100 in 30 seconds. I hope you guys are ready.",
           0
         ],
         [
@@ -2977,27 +3092,27 @@
         [
           33.06,
           40.7,
-          "11, 10, 9, on my mark only. 8, 7, 6, 5, 4, 3, 2.",
+          "11, 10, 9, on my mark only, 8, 7, 6, 5, 4, 3, 2.",
           0
         ],
         [
           41.02,
           43.3,
-          "I'm selling NAS100. First one's up.",
+          "I'm selling NAS100. I'm selling NAS100. First one's up.",
           0
         ]
       ],
       "cues_es": [
         [
-          0.14,
+          2.9,
           7.54,
-          "Bien, tenemos una posible venta en NAS100. Atentos también a la zona de retroceso.",
+          "Tenemos una posible venta en NAS100, chicos. Posible venta en NAS100. Atentos también a la zona de retroceso.",
           0
         ],
         [
           7.54,
           12.86,
-          "Es amplia — bajen también el tamaño de lote. Vamos en modo práctica.",
+          "Es amplia. Bajen también el tamaño de sus lotes. Vamos a hacerlo como práctica.",
           0
         ],
         [
@@ -3033,12 +3148,16 @@
         [
           41.02,
           43.3,
-          "Entro en venta en NAS100. Primera posición abierta.",
+          "Estoy vendiendo NAS100. Estoy vendiendo NAS100. La primera ya está arriba.",
           0
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 2.9,
+      "lesson_anchor": "we got possible sell",
+      "lesson_end_s": 43.55,
+      "lesson_speech_end_s": 43.26
     },
     {
       "id": "live_trap_day_skip_wait",
@@ -3055,9 +3174,9 @@
       "intro_category": "discipline",
       "cues_en": [
         [
-          0.09,
+          1.26,
           3.29,
-          "I can't do that with your money on that one. We're going to wait on this one.",
+          "We're going to wait. We're going to wait on this one.",
           0
         ],
         [
@@ -3081,27 +3200,27 @@
         [
           23.98,
           30.04,
-          "I do these sessions right here that you're seeing for free.",
+          "I do these sessions right here that you're seeing. These are free.",
           0
         ],
         [
           30.04,
           40.14,
-          "Alright guys, yeah, this one looked good and everything,",
+          "That's why I'm like, I need a break. Alright, so guys, this one was good and everything,",
           0
         ],
         [
           40.14,
           42.78,
-          "but I just don't like this previous high, and it's a trap day too.",
+          "but I just don't like this previous high. And it's a trap day, too.",
           0
         ]
       ],
       "cues_es": [
         [
-          0.09,
+          1.26,
           3.29,
-          "No puedo arriesgar su dinero en esa entrada. Vamos a esperar en esta.",
+          "Vamos a esperar. Vamos a esperar en esta.",
           0
         ],
         [
@@ -3125,152 +3244,161 @@
         [
           23.98,
           30.04,
-          "Estas sesiones en vivo que están viendo las hago gratis.",
+          "Hago estas sesiones que están viendo aquí. Estas son gratis.",
           0
         ],
         [
           30.04,
           40.14,
-          "Bien, sí, esa entrada parecía buena y todo,",
+          "Por eso digo que necesito un descanso. Bien, chicos, esta se veía bien y todo,",
           0
         ],
         [
           40.14,
           42.78,
-          "pero no me gusta ese máximo anterior y además es día trampa.",
+          "pero no me gusta este máximo anterior. Y además es un día trampa.",
           0
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 1.26,
+      "lesson_anchor": "We're gonna wait",
+      "lesson_end_s": 42.98,
+      "lesson_speech_end_s": 42.74
     },
     {
       "id": "live_spx_timer_pullback_buy",
       "video_id": "oyxLPuhnB7M",
-      "start_s": 2832.0,
+      "start_s": 2831.65,
       "end_s": 2873.8,
       "layout": "six_panel_split",
       "top_panel": "spx_1m",
       "bottom_panel": "spx_3m",
-      "fallback_video": "assets/class_clips/oyxLPuhnB7M_spx_timer_buy.mp4",
+      "fallback_video": "assets/class_clips/oyxLPuhnB7M_spx_timer_buy_lesson.mp4",
       "headline_en": "SPX TIMER & PULLBACK DISCIPLINE",
       "headline_es": "TEMPORIZADOR Y RETROCESO EN SPX",
       "topic": "spx_timer_pullback_buy",
       "intro_category": "discipline",
       "cues_en": [
         [
-          0.1,
-          6.09,
+          0.45,
+          6.44,
           "Possible buy on SPX. Where's the timer?",
           0
         ],
         [
-          6.09,
-          8.45,
+          6.44,
+          8.8,
           "Possible buy on SPX.",
           0
         ],
         [
-          8.45,
-          11.17,
+          8.8,
+          11.52,
           "Watch for the pullback.",
           0
         ],
         [
-          11.17,
-          14.73,
+          11.52,
+          15.08,
           "Here it goes. First one says SPX.",
           0
         ],
         [
-          14.73,
-          18.85,
+          15.08,
+          19.2,
           "Three, two, I'm buying SPX. First one's up.",
           0
         ],
         [
-          18.85,
-          22.33,
-          "Buy SPX. Here we go.",
+          19.2,
+          22.68,
+          "Buy SPX. Buy SPX. Here we go.",
           0
         ],
         [
-          23.21,
-          26.81,
+          23.56,
+          27.16,
           "Straight to profit. Stay in the trade.",
           0
         ],
         [
-          26.81,
-          32.7,
+          27.16,
+          33.05,
           "Stay in the trade. Everybody's in profit.",
           0
         ],
         [
-          32.74,
-          41.6,
-          "Stay in the trade. Everybody's in profit. Stay in the trade.",
+          33.09,
+          33.53,
+          "Stay in the trade.",
           0
         ]
       ],
       "cues_es": [
         [
-          0.1,
-          6.09,
+          0.45,
+          6.44,
           "Posible compra en SPX. ¿Dónde está el temporizador?",
           0
         ],
         [
-          6.09,
-          8.45,
+          6.44,
+          8.8,
           "Posible compra en SPX.",
           0
         ],
         [
-          8.45,
-          11.17,
+          8.8,
+          11.52,
           "Atentos al retroceso.",
           0
         ],
         [
-          11.17,
-          14.73,
+          11.52,
+          15.08,
           "Aquí va. La primera señal marca SPX.",
           0
         ],
         [
-          14.73,
-          18.85,
+          15.08,
+          19.2,
           "Tres, dos, compro SPX. Primera entrada abierta.",
           0
         ],
         [
-          18.85,
-          22.33,
-          "Compra en SPX. Aquí vamos.",
+          19.2,
+          22.68,
+          "Comprar SPX. Comprar SPX. Aquí vamos.",
           0
         ],
         [
-          23.21,
-          26.81,
+          23.56,
+          27.16,
           "Directo a positivo. Manténganse en la operación.",
           0
         ],
         [
-          26.81,
-          32.7,
+          27.16,
+          33.05,
           "Manténganse en la operación. Todos en positivo.",
           0
         ],
         [
-          32.74,
-          41.6,
-          "Manténganse en la operación. Todos en positivo. Sigan firmes.",
+          33.09,
+          33.53,
+          "Manténganse en la operación.",
           0
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "prefer_fallback_video": true,
+      "lesson_start_s": 0.0,
+      "lesson_anchor": "Possible buy on SPX",
+      "lesson_end_s": 34.05,
+      "lesson_speech_end_s": 33.53
     },
     {
       "id": "live_us30_big_pullback_small_first",
@@ -3287,9 +3415,9 @@
       "intro_category": "risk_control",
       "cues_en": [
         [
-          0.11,
+          0.88,
           4.31,
-          "Alright guys, possible buy on US30, get ready. This one's going to be good.",
+          "Possible buy on US30, get ready. This one's going to be good.",
           0
         ],
         [
@@ -3307,13 +3435,13 @@
         [
           21.82,
           25.0,
-          "Possible buy on US30 — how many times do I have to say it?",
+          "Possible buy on US30. How many times do I have to say it?",
           0
         ],
         [
           25.82,
           34.82,
-          "Possible buy on US30 one minute. Watch for the pullback too — we got a big pullback region.",
+          "Possible buy on US30 one minute. Watch for the pullback too. We got a big pullback region.",
           0
         ],
         [
@@ -3331,9 +3459,9 @@
       ],
       "cues_es": [
         [
-          0.11,
+          0.88,
           4.31,
-          "Bien, posible compra en US30, prepárense. Esta se ve muy bien.",
+          "Posible compra en US30, prepárense. Esta va a estar buena.",
           0
         ],
         [
@@ -3357,7 +3485,7 @@
         [
           25.82,
           34.82,
-          "Posible compra en US30 en un minuto. Atentos: tenemos una zona de retroceso amplia.",
+          "Posible compra en US30 en un minuto. Atentos también al retroceso. Tenemos una zona de retroceso amplia.",
           0
         ],
         [
@@ -3374,7 +3502,11 @@
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 0.88,
+      "lesson_anchor": "possible buy on US",
+      "lesson_end_s": 39.0,
+      "lesson_speech_end_s": 38.51
     },
     {
       "id": "live_vg_boxes_average_risk",
@@ -3399,7 +3531,7 @@
         [
           1.9,
           6.1,
-          "This is how much you're averagely risking for the trade.",
+          "Congratulations. This is how much you're averagely risking for the trade.",
           0
         ],
         [
@@ -3411,7 +3543,7 @@
         [
           10.1,
           12.9,
-          "On average, this is how far they pull back.",
+          "On average, this is how far they averagely pull back.",
           0
         ],
         [
@@ -3423,7 +3555,7 @@
         [
           15.2,
           20.4,
-          "VG doesn't have a stop loss because a lot of this stuff is false when they pull back.",
+          "VG doesn't have a stop loss because a lot of this stuff is false when they do pull back.",
           0
         ],
         [
@@ -3435,7 +3567,7 @@
         [
           24.0,
           26.9,
-          "You'll never figure out the strategy just guessing candles.",
+          "You'll never figure out the strategy if your life depended on it.",
           0
         ],
         [
@@ -3447,7 +3579,7 @@
         [
           37.26,
           41.86,
-          "Let me go back to this real quick — I need you guys to see this.",
+          "Let me go back to this real quick, because I need you guys to see this real quick.",
           0
         ]
       ],
@@ -3461,7 +3593,7 @@
         [
           1.9,
           6.1,
-          "Esto es lo que arriesgas en promedio en la operación.",
+          "Felicidades. Esto es lo que arriesgas en promedio en la operación.",
           0
         ],
         [
@@ -3497,7 +3629,7 @@
         [
           24.0,
           26.9,
-          "Nunca descifrarías la estrategia adivinando velas.",
+          "Nunca van a descubrir la estrategia ni aunque su vida dependiera de ello.",
           0
         ],
         [
@@ -3509,12 +3641,16 @@
         [
           37.26,
           41.86,
-          "Déjenme volver a esto rápido — necesito que lo vean bien.",
+          "Déjenme volver a esto rápidamente, porque necesito que vean esto rápidamente.",
           0
         ]
       ],
       "transcript_verified": true,
-      "has_burned_english_text": false
+      "has_burned_english_text": false,
+      "lesson_start_s": 0.0,
+      "lesson_anchor": "So this is how much",
+      "lesson_end_s": 42.15,
+      "lesson_speech_end_s": 41.57
     }
   ]
 }

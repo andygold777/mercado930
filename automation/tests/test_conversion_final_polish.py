@@ -128,8 +128,13 @@ class FinalPolishTests(unittest.TestCase):
         spoken = W([(0, 1, "I"), (1, 1.4, "like"), (1.4, 2, "SPX"), (2, 2.5, "paired"),
                     (2.5, 3, "with"), (3, 3.4, "another"), (3.4, 4, "index."),
                     (34, 35, "Wait"), (35, 36, "there."), (37, 38, "And"), (38, 42, "then")])
+        # Clips without a curated ending still derive it from runtime word timestamps.
+        generic = [
+            {k: v for k, v in c.items() if k not in ("lesson_end_s", "lesson_speech_end_s")}
+            for c in self.clips.values()
+        ]
         manifest = {"source_audio_video": "/nonexistent", "source_audio_video_id": "uoEznOQXQfI",
-                    "chart_sources": [], "live_stream_clips": list(self.clips.values())}
+                    "chart_sources": [], "live_stream_clips": generic}
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             media = root / "clip.mp4"

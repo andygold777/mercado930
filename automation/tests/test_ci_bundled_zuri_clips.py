@@ -119,7 +119,14 @@ class BundledZuriClipsTests(unittest.TestCase):
                     raise zlc.ConversionSafetyError("initial failure")
                 return {"clip_id": clip_id}
 
-            result = render("es", Path(td), history_path=path)
+            bundled = set(BUNDLED.values())
+            original_resolve = vc.resolve_chart_source_path
+
+            def resolve_bundled(raw):
+                return original_resolve(raw) if str(raw) in bundled else None
+
+            with mock.patch.object(vc, "resolve_chart_source_path", side_effect=resolve_bundled):
+                result = render("es", Path(td), history_path=path)
             self.assertEqual(result["clip_id"], "live_nas_atm_risk_pullback")
 
 

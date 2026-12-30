@@ -770,6 +770,26 @@ GROUNDED_RULES: tuple[dict[str, Any], ...] = (
         "apply_es": "Cómo aplicarlo mañana: recuerda que habrá otra sesión de mercado.",
         "apply_en": "How to apply it tomorrow: remember there will be another market session.",
     },
+    {
+        'id': 'wide_pullback_smaller_lots',
+        'topics': ('nas_wide_pullback_lots',),
+        'intro': 'risk_control',
+        'evidence': ('big pullback region', '0\\.01'),
+        'es': 'Si el retroceso es muy amplio, reduce el tamaño de tu lote.',
+        'en': 'If the pullback region is very big, use a smaller lot size.',
+        'apply_es': 'Cómo aplicarlo mañana: ajusta el tamaño del lote al tamaño del retroceso antes de entrar.',
+        'apply_en': 'How to apply it tomorrow: adjust your lot size to the pullback region before entering.',
+    },
+    {
+        'id': 'small_first_entry_pullback',
+        'topics': ('us30_big_pullback_small_first',),
+        'intro': 'discipline',
+        'evidence': ('small on first entry', 'pulls back'),
+        'es': 'Empieza con una entrada pequeña y amplía solo cuando haya retroceso.',
+        'en': 'Start small on the first entry and add more when it pulls back.',
+        'apply_es': 'Cómo aplicarlo mañana: divide tu entrada y espera el retroceso antes de agregar.',
+        'apply_en': 'How to apply it tomorrow: split your entry and wait for the pullback before adding.',
+    },
 )
 
 
@@ -895,6 +915,9 @@ def assert_lesson_grounded(
     dur_s: float | None = None,
 ) -> None:
     """Reject a rule unless its quoted source is inside this window and supports the displayed rule."""
+    if clip.get("use_verified_lesson_cues") and clip.get("cues_en") and lesson.get("source_origin") in ("cues_en", "cues_es"):
+        clip = dict(clip)
+        clip.pop("spoken_words", None)
     quote = str(lesson.get("source_quote") or "").strip()
     full = _clip_transcript_text(clip, lesson, lang)
     if not quote or not full or f" {_quote_norm(quote)} " not in f" {_quote_norm(full)} ":
@@ -935,6 +958,12 @@ def extract_clip_lesson(zuri_clip: dict[str, Any] | None, lang: str) -> dict[str
     """Choose a rule tied to a quoted line actually present in the Coach Zuri clip window."""
     lang = "es" if lang == "es" else "en"
     clip = zuri_clip or {}
+    if clip.get("use_verified_lesson_cues") and clip.get("cues_en"):
+        # Curated captions were checked against the recording. Runtime tiny-Whisper
+        # output is noisier; the audio is still verified separately against these captions.
+        clip = dict(clip)
+        clip.pop("spoken_words", None)
+        clip.pop("transcript", None)
     topic = str(clip.get("topic") or "").strip().lower()
     passages = _lesson_passages(clip, lang)
     ordered = sorted(GROUNDED_RULES, key=lambda s: 0 if topic in s["topics"] else 1)
@@ -1056,22 +1085,22 @@ CTA_CATALOG: dict[str, dict[str, Any]] = {
         "keyword_es": "RIESGO",
         "keyword_en": "RISK",
         "deeplink_es": "https://t.me/mercado930_bot?start=riesgo",
-        "deeplink_en": "https://t.me/mercado930_bot?start=risk",
+        "deeplink_en": "https://andygold777.github.io/mercado930/calculator/?utm_source=tiktok",
         "url_es": LINKS["calculator_es"],
-        "url_en": LINKS["calculator_en"],
+        "url_en": "https://andygold777.github.io/mercado930/calculator/?utm_source=tiktok",
         "headline_es": "CALCULADORA 1% GRATIS",
-        "headline_en": "FREE 1% RISK CALCULATOR",
+        "headline_en": "FREE 1% CALCULATOR",
         "pill_es": "ESCRIBE RIESGO A @mercado930_bot · EN EL PERFIL",
-        "pill_en": "MESSAGE RISK TO @mercado930_bot · IN PROFILE",
+        "pill_en": "SIZE YOUR LOT BEFORE YOU ENTER · LINK IN PROFILE",
         "spoken_cta_es": "Escribe RIESGO al bot en Telegram para tu calculadora del uno por ciento gratis. Enlace en el perfil.",
-        "spoken_cta_en": "Message RISK to the Telegram bot for your free one percent calculator. Link in profile.",
+        "spoken_cta_en": "Size your lot before you enter. Grab the free 1% calculator, link in profile.",
         "caption_cta_es": (
             "Escribe RIESGO a @mercado930_bot en Telegram para recibir la calculadora del 1% gratis: "
             "https://t.me/mercado930_bot?start=riesgo (también en el perfil)."
         ),
         "caption_cta_en": (
-            "Message RISK to @mercado930_bot on Telegram for the free 1% calculator: "
-            "https://t.me/mercado930_bot?start=risk (also in profile)."
+            "Size your lot before you enter. Grab the free 1% calculator: "
+            "https://andygold777.github.io/mercado930/calculator/?utm_source=tiktok (link in profile)."
         ),
     },
     "telegram": {
@@ -1079,22 +1108,21 @@ CTA_CATALOG: dict[str, dict[str, Any]] = {
         "keyword_es": "CALCULADORA",
         "keyword_en": "CALC",
         "deeplink_es": "https://t.me/mercado930_bot?start=calculadora",
-        "deeplink_en": "https://t.me/mercado930_bot?start=calc",
+        "deeplink_en": "https://t.me/mercado930",
         "url_es": LINKS["telegram_channel"],
         "url_en": LINKS["telegram_channel"],
         "headline_es": "ÚNETE AL TELEGRAM DE MERCADO 930",
-        "headline_en": "JOIN THE MERCADO 930 TELEGRAM",
+        "headline_en": "JOIN DAILY MARKET UPDATES",
         "pill_es": "ESCRIBE CALCULADORA A @mercado930_bot · EN EL PERFIL",
-        "pill_en": "MESSAGE CALC TO @mercado930_bot · IN PROFILE",
+        "pill_en": "JOIN DAILY MARKET UPDATES · LINK IN PROFILE",
         "spoken_cta_es": "Únete al Telegram diario de Mercado novecientos treinta o escribe CALCULADORA al bot. Enlace en el perfil.",
-        "spoken_cta_en": "Join the daily Mercado 930 Telegram or message CALC to the bot. Link in profile.",
+        "spoken_cta_en": "Join the daily market updates on Telegram. Link in profile.",
         "caption_cta_es": (
             "Únete al Telegram diario (https://t.me/mercado930) o escribe CALCULADORA a @mercado930_bot: "
             "https://t.me/mercado930_bot?start=calculadora (enlace en el perfil)."
         ),
         "caption_cta_en": (
-            "Join the daily Telegram (https://t.me/mercado930) or message CALC to @mercado930_bot: "
-            "https://t.me/mercado930_bot?start=calc (link in profile)."
+            "Join the daily market updates on Telegram: https://t.me/mercado930 (link in profile)."
         ),
     },
     "vg_crucial": {
@@ -1102,16 +1130,16 @@ CTA_CATALOG: dict[str, dict[str, Any]] = {
         "keyword_es": "VG",
         "keyword_en": "VG",
         "deeplink_es": "https://t.me/mercado930_bot?start=vg",
-        "deeplink_en": "https://t.me/mercado930_bot?start=vg",
+        "deeplink_en": "https://whop.com/vglive/?a=andreshiguera",
         "url_es": LINKS["vg"],
         "url_en": LINKS["vg"],
         "crucial_url": LINKS["crucial"],
         "headline_es": "VECTOR GAMES + CRUCIAL MARKETS",
         "headline_en": "VECTOR GAMES + CRUCIAL MARKETS",
         "pill_es": "ESCRIBE VG O CRUCIAL A @mercado930_bot · EN EL PERFIL",
-        "pill_en": "MESSAGE VG OR CRUCIAL TO @mercado930_bot · IN PROFILE",
+        "pill_en": "VECTOR GAMES + CRUCIAL MARKETS · LINKS IN PROFILE",
         "spoken_cta_es": "Escribe VG o CRUCIAL al bot para Vector Games y Crucial Markets. Enlace en el perfil.",
-        "spoken_cta_en": "Message VG or CRUCIAL to the bot for Vector Games and Crucial Markets. Link in profile.",
+        "spoken_cta_en": "Find Vector Games and Crucial Markets through the links in profile.",
         "reason_es": "Esto lo analicé en la sesión en vivo de VG · Así abres cuenta en Crucial con riesgo controlado.",
         "reason_en": "I broke this down in the VG live session · Open a Crucial account with strict risk control.",
         "caption_cta_es": (
@@ -1122,8 +1150,7 @@ CTA_CATALOG: dict[str, dict[str, Any]] = {
         ),
         "caption_cta_en": (
             "I broke this down in the VG live session and how to open a Crucial account with controlled risk. "
-            "Message VG or CRUCIAL to @mercado930_bot on Telegram: https://t.me/mercado930_bot?start=vg "
-            "(links in profile: VG https://whop.com/vglive/?a=andreshiguera · "
+            "(Links in profile: VG https://whop.com/vglive/?a=andreshiguera · "
             "Crucial https://dashboard.crucialmarkets.com/r/401491)."
         ),
     },
@@ -1242,6 +1269,63 @@ def select_series_for_date(
     return {"id": chosen["id"], "name": name, "badge": badge}
 
 
+def available_en_cta_ids(avatars_dir: str | Path | None = None) -> list[str]:
+    """English CTAs are limited to those with a lip-synced English outro."""
+    base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
+    configured = [cid for cid, variants in OUTRO_CLIP_POOL_EN.items() if cid in CTA_CATALOG and variants]
+    existing = [
+        cid for cid in configured
+        if any(
+            v["file"] not in EXCLUDED_AVATAR_CLIPS
+            and (base / v["file"]).is_file()
+            and (base / v["file"]).stat().st_size >= 10_000
+            for v in OUTRO_CLIP_POOL_EN[cid]
+        )
+    ]
+    return existing or configured[:1] or ["calculator"]
+
+
+_CTA_MATCH_TOKENS: dict[str, str] = {
+    "calculator": r"calculat|calculadora",
+    "telegram": r"telegram",
+    "vg_crucial": r"vector games|vg|crucial",
+}
+
+
+def assert_cta_matches(cta: dict[str, Any], spoken: str, lang: str) -> None:
+    """Require the spoken outro, on-screen CTA and selected CTA to promote the same action."""
+    lang = "es" if lang == "es" else "en"
+    cid = str(cta.get("id") or "")
+    pattern = _CTA_MATCH_TOKENS.get(cid)
+    if not pattern:
+        raise RuntimeError(f"Unknown CTA: {cid}")
+    spoken = str(spoken or "")
+    visual = f"{cta.get('headline') or ''} {cta.get('pill') or ''}"
+    spoken_pattern = pattern if cid != "calculator" else pattern + r"|calcula tu lote|size your lot"
+    if not re.search(spoken_pattern, spoken, re.IGNORECASE):
+        raise RuntimeError(f"CTA mismatch ({lang}): spoken text does not match {cid}: {spoken!r}")
+    if not re.search(pattern, str(cta.get("headline") or ""), re.IGNORECASE):
+        raise RuntimeError(f"CTA mismatch ({lang}): on-screen text does not match {cid}: {visual!r}")
+    for text in (spoken, visual, str(cta.get("caption_cta") or ""), str(cta.get("reason") or "")):
+        check_language_separation(text, lang)
+    if lang == "en":
+        combined = " ".join(str(cta.get(k) or "") for k in ("headline", "pill", "caption_cta", "url", "deeplink", "reason"))
+        if "@mercado930" in combined.lower() or "mercado930_bot" in combined.lower():
+            raise RuntimeError("English CTA points to the Spanish Mercado 930 channel or bot")
+        outro_file = str(cta.get("outro_clip_name") or "")
+        for cached in OUTRO_CLIP_POOL_EN.get(cid, ()):
+            if outro_file == cached["file"]:
+                if spoken.strip() != cached["spoken_en"].strip():
+                    raise RuntimeError("English CTA text differs from the cached lip-synced outro")
+                if cid == "calculator":
+                    expected = CTA_CATALOG["calculator"]
+                    if cta.get("headline") != expected["headline_en"] or cta.get("pill") != expected["pill_en"]:
+                        raise RuntimeError("English on-screen CTA does not match the calculator outro")
+        outro_match = re.match(r"outro_cta_(calculator|telegram|vg_crucial)_", outro_file)
+        if outro_match and outro_match.group(1) != cid:
+            raise RuntimeError(f"English outro {outro_file} does not match CTA {cid}")
+
+
 def select_cta_for_date(
     lang: str,
     when: dt.datetime | dt.date | None = None,
@@ -1259,18 +1343,25 @@ def select_cta_for_date(
     lang = "es" if lang == "es" else "en"
     day = _as_date(when)
     wd = day.weekday()
+    en_available = available_en_cta_ids() if lang == "en" else []
     if override and override in CTA_CATALOG:
         cta_key = override
     elif wd in (0, 1, 2, 3, 4):
         cta_key = WEEKDAY_CTA_SCHEDULE[wd]
     elif weights:
         cta_key = _deterministic_weighted_pick(
-            list(CTA_CATALOG.keys()),
+            en_available if lang == "en" else list(CTA_CATALOG.keys()),
             weights,
             f"cta|{day.isoformat()}|{lang}",
         )
     else:
         cta_key = WEEKDAY_CTA_SCHEDULE[wd]
+
+    if lang == "en" and cta_key not in en_available:
+        if override:
+            cta_key = en_available[0]
+        else:
+            cta_key = en_available[day.toordinal() % len(en_available)]
 
     spec = CTA_CATALOG[cta_key]
     headline = spec["headline_es"] if lang == "es" else spec["headline_en"]
@@ -1936,12 +2027,10 @@ def build_conversion_package(
     lesson = extract_clip_lesson(zuri_clip, lang)
     series = select_series_for_date(lang, when, weights=weights.get("series"), slot=slot)
     cta = select_cta_for_date(lang, when, weights=weights.get("ctas"), override=cta_override)
-    if lang == "en" and cta_override is None:
-        if resolve_cached_cta_outro_clip(cta["id"], "en", avatars_dir=avatars_dir) is None:
-            for cached_cid in OUTRO_CLIP_POOL_EN:
-                if resolve_cached_cta_outro_clip(cached_cid, "en", avatars_dir=avatars_dir) is not None:
-                    cta = select_cta_for_date("en", when, weights=weights.get("ctas"), override=cached_cid)
-                    break
+    if lang == "en":
+        available = available_en_cta_ids(avatars_dir=avatars_dir)
+        if cta["id"] not in available:
+            cta = select_cta_for_date("en", when, weights=weights.get("ctas"), override=available[0])
     intro_variant = select_semantically_matched_intro(
         zuri_clip, lang, when, history=history, avatars_dir=avatars_dir, slot=slot,
         preferred_category=lesson["intro_category"],
@@ -1966,6 +2055,7 @@ def build_conversion_package(
     }
     cta["spoken_cta"] = outro_variant["spoken"]
     cta["outro_clip_name"] = outro_variant["file"]
+    assert_cta_matches(cta, cta["spoken_cta"], lang)
     proof = resolve_proof_asset(proof_asset)
     return {
         "lang": lang,

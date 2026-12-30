@@ -418,6 +418,74 @@ def _caption_sentence_matches(words: list[dict[str, Any]], cues_en: list[Any] | 
     return matches
 
 
+def _verified_caption_fallback_boundaries(
+    words: list[dict[str, Any]],
+    cues_en: list[Any] | None,
+    min_dur_s: float,
+    max_dur_s: float,
+) -> list[dict[str, Any]]:
+    """Recover complete endings from verified captions when Whisper omits punctuation."""
+    import difflib
+
+    cues = [c for c in (cues_en or []) if isinstance(c, (list, tuple)) and len(c) >= 3]
+    out: dict[int, dict[str, Any]] = {}
+    blocked = {"and", "or", "but", "because", "the", "to", "of", "if", "when", "uh", "um", "a", "is", "on"}
+    for ci, cue in enumerate(cues):
+        text = str(cue[2]).strip()
+        if not _terminal_punctuation(text):
+            continue
+        toks = [_norm_word(t) for t in text.split() if _norm_word(t)]
+        if not toks:
+            continue
+        target_end = float(cue[1])
+        best = None
+        for i, w in enumerate(words):
+            end = float(w["end"])
+            if end < min_dur_s or end > max_dur_s or abs(end - target_end) > 1.6:
+                continue
+            raw = str(w["word"]).strip()
+            norm = _norm_word(raw)
+            if not norm or norm in blocked or norm in _DANGLING_END_WORDS:
+                continue
+            if raw.endswith((",", ";", ":", "...", "…")):
+                continue
+            nxt = float(words[i + 1]["start"]) if i + 1 < len(words) else None
+            gap = (nxt - end) if nxt is not None else max_dur_s - end
+            same = norm == toks[-1] or difflib.SequenceMatcher(None, norm, toks[-1]).ratio() >= 0.8
+            prev_same = False
+            if i > 0 and len(toks) > 1:
+                prev_same = _norm_word(words[i - 1]["word"]) == toks[-2]
+            final_caption = ci == len(cues) - 1 and i == len(words) - 1
+            if not (same or (prev_same and gap >= 0.12) or gap >= 0.45 or final_caption):
+                continue
+            if gap < -0.02:
+                continue
+            # Avoid ending where the following word overlaps the selected cut.
+            score = (2.0 if same else 0.0) + (0.5 if prev_same else 0.0) + min(max(gap, 0.0), 1.0) - abs(end - target_end) * 0.5
+            if best is None or score > best[0]:
+                best = (score, i, nxt)
+        if best is None:
+            continue
+        _, i, nxt = best
+        end = float(words[i]["end"])
+        gap = (nxt - end) if nxt is not None else (max_dur_s - end)
+        tail = min(0.55, max(0.0, gap - (0.04 if nxt is not None else 0.0)))
+        cut = round(min(max_dur_s, end + tail), 3)
+        if cut < end - 0.001 or cut < min_dur_s:
+            continue
+        if any(float(w["start"]) < cut < float(w["end"]) - 0.001 for w in words):
+            continue
+        out[i] = {
+            "cut": cut,
+            "word_end": round(end, 3),
+            "next_word_start": round(nxt, 3) if nxt is not None else None,
+            "tail": round(cut - end, 3),
+            "sentence_end": " ".join(str(x["word"]) for x in words[max(0, i - 11):i + 1]),
+            "evidence": "verified_caption_fallback",
+        }
+    return [out[i] for i in sorted(out)]
+
+
 def word_sentence_boundaries(
     words: list[dict[str, Any]],
     *,
@@ -473,6 +541,8 @@ def word_sentence_boundaries(
             "sentence_end": context,
             "evidence": "punctuation" if punctuated else ("caption_alignment" if matched else "speech_pause"),
         })
+    if not out and cues_en:
+        out = _verified_caption_fallback_boundaries(words, cues_en, min_dur_s, max_dur_s)
     return out
 
 
@@ -524,6 +594,35 @@ def select_unclipped_live_moment(
         pool = [c for c in pool if not has_burned_english_text(c)]
         if not pool:
             raise ConversionSafetyError("No Spanish-safe Coach Zuri clip without burned-in English text")
+    if lang == "en":
+        import conversion_upgrade as cu
+
+        # Automatic English Shorts should use the existing lip-synced intro and match its promise.
+        available = [
+            v
+            for variants in cu.INTRO_CLIP_POOL_EN.values()
+            for v in variants
+            if v["file"] not in cu.EXCLUDED_AVATAR_CLIPS
+            and (cu.AVATARS_DIR / v["file"]).is_file()
+            and (cu.AVATARS_DIR / v["file"]).stat().st_size >= 10_000
+        ]
+        if available:
+            compatible = []
+            for c in pool:
+                cues = [
+                    str(q[2]) for q in (c.get("cues_en") or [])
+                    if float(q[1]) > float(c.get("lesson_start_s") or 0)
+                    and (
+                        c.get("lesson_end_s") is None
+                        or float(q[0]) < float(c.get("lesson_speech_end_s", c["lesson_end_s"])) - 0.1
+                    )
+                ]
+                text = " ".join(cues)
+                if any(cu.evaluate_intro_promise(v.get("promise") or {}, text)["supported"] for v in available):
+                    compatible.append(c)
+            if compatible:
+                pool = compatible
+
     slot_offset = {"morning_open": 0, "midday_recap": 1, "evening_zuri": 2}.get(str(slot or ""), 0)
     lang_offset = 0 if lang == "es" else 3
     start_idx = (d.toordinal() + slot_offset + lang_offset) % len(pool)
