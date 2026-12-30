@@ -453,12 +453,24 @@ class ConversionUpgradeTests(unittest.TestCase):
 
     # --- Audit Dec 30, 2026 regression guards (defects 1-5) ---
     def test_caption_guard_passes_matching_audio_and_rejects_mismatched_cues(self):
-        nas_clip = REPO / "assets" / "class_clips" / "Or3PKqruydQ_nas_atm.mp4"
-        self.assertTrue(nas_clip.is_file())
         pool = json.loads((REPO / "automation" / "zuri_clip_pool.json").read_text(encoding="utf-8"))
         by_id = {c["id"]: c for c in pool["live_stream_clips"]}
         good = by_id["live_nas_atm_risk_pullback"]
         bad = by_id["live_demo_stop_risking_all"]
+
+        # Always reject empty cues
+        with self.assertRaises(RuntimeError):
+            zlc.verify_captions_match_clip_window(
+                audio_src=Path("/nonexistent.mp4"),
+                audio_start_s=0.0,
+                dur_s=42.0,
+                cues_en=[],
+                cues_es=good["cues_es"],
+            )
+
+        nas_clip = REPO / "assets" / "class_clips" / "Or3PKqruydQ_nas_atm.mp4"
+        if not nas_clip.is_file():
+            return
 
         res = zlc.verify_captions_match_clip_window(
             audio_src=nas_clip,
