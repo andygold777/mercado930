@@ -28,6 +28,11 @@ DEFAULT_PROOF_DIR = HERE / "assets" / "proof"
 AVATARS_DIR = REPO_ROOT / "assets" / "avatars"
 DEFAULT_FRESHNESS_HISTORY_PATH = HERE / "state" / "conversion_freshness_history.json"
 
+
+class IntroSemanticMismatchError(RuntimeError):
+    """Raised when no cached intro clip's spoken promise is supported by the clip transcript."""
+
+
 # Anti-repeat cooldown windows (in calendar days)
 CLIP_REPEAT_WINDOW_DAYS = 7
 HOOK_REPEAT_WINDOW_DAYS = 14
@@ -75,22 +80,60 @@ EXCLUDED_AVATAR_CLIPS: frozenset[str] = frozenset({
 })
 
 # Multi-variant cached Muse 2.0 lip-synced intro clip pool (9 ES clips across blazer_01..05)
-INTRO_CLIP_POOL: dict[str, tuple[dict[str, str], ...]] = {
+INTRO_CLIP_POOL: dict[str, tuple[dict[str, Any], ...]] = {
     "confirmation": (
         {
             "file": "intro_hook_confirmation_es.mp4",
             "blazer": "blazer_01_charcoal_white",
             "spoken_es": "No entres solo porque el precio rompe. Mira cómo Zuri confirma antes de operar.",
+            "promise": {
+                "id": "confirm_before_entry",
+                "description": "Coach Zuri confirms direction or pairs indices before taking an entry",
+                "required_groups": (
+                    r"\b(?:confirm\w*|pair\w*|emparej\w*|accuracy|both|another\s+index|otro\s+[íi]ndice|compar\w*)\b",
+                ),
+                "forbidden_patterns": (
+                    r"\b(?:possible\s+(?:sell|buy)|waiting\s+for\s+the\s+timer|wait\s+for\s+(?:this|it)(?:\s+thing)?\s+to\s+paint)\b",
+                ),
+                "bonus_patterns": (
+                    r"\b(?:spx|nas\s*100|us\s*30|pair\w*|confirm\w*|accuracy)\b",
+                ),
+            },
         },
         {
             "file": "intro_hook_confirmation_b02_es.mp4",
             "blazer": "blazer_02_navy_black_knit",
             "spoken_es": "Un solo gráfico puede engañarte. Mira cómo Zuri confirma dirección antes de entrar.",
+            "promise": {
+                "id": "compare_charts_confirm",
+                "description": "Coach Zuri compares/pairs multiple charts (e.g. SPX with NAS100/US30) to confirm direction",
+                "required_groups": (
+                    r"\b(?:pair\w*|emparej\w*|compar\w*|both|together|another\s+index|otro\s+[íi]ndice|follow\w*)\b",
+                    r"\b(?:spx|nas\s*100|us\s*30|confirm\w*|accuracy|direcci[óo]n|index|[íi]ndice)\b",
+                ),
+                "forbidden_patterns": (),
+                "bonus_patterns": (
+                    r"\b(?:spx|nas\s*100|us\s*30|pair\w*|emparej\w*|accuracy|another\s+index)\b",
+                ),
+            },
         },
         {
             "file": "intro_hook_confirmation_b03_es.mp4",
             "blazer": "blazer_03_espresso_lightblue",
             "spoken_es": "Antes de entrar a las nueve y media, revisa esta confirmación en vivo con Zuri.",
+            "promise": {
+                "id": "live_confirmation_930",
+                "description": "Coach Zuri shows a live confirmation signal/alignment before entering",
+                "required_groups": (
+                    r"\b(?:confirm\w*|pair\w*|emparej\w*|accuracy|both|another\s+index|retes\w*|break\w*\s+and)\b",
+                ),
+                "forbidden_patterns": (
+                    r"\b(?:possible\s+(?:sell|buy)|watch\s+for\s+the\s+pullback|waiting\s+for\s+the\s+timer|wait\s+for\s+(?:this|it)(?:\s+thing)?\s+to\s+paint)\b",
+                ),
+                "bonus_patterns": (
+                    r"\b(?:confirm\w*|pair\w*|spx|nas\s*100|us\s*30|accuracy)\b",
+                ),
+            },
         },
     ),
     "risk_control": (
@@ -98,16 +141,46 @@ INTRO_CLIP_POOL: dict[str, tuple[dict[str, str], ...]] = {
             "file": "intro_hook_risk_control_es.mp4",
             "blazer": "blazer_01_charcoal_white",
             "spoken_es": "Arriesgar de más en una sola entrada vacía tu cuenta. Mira esta regla del uno por ciento.",
+            "promise": {
+                "id": "one_percent_risk",
+                "description": "Coach Zuri explicitly discusses 1% risk per trade",
+                "required_groups": (
+                    r"\b(?:1\s*%|one\s+percent|uno\s+por\s+ciento)\b",
+                    r"\b(?:risk\w*|arriesg\w*|stop|lot\w*|account\w*|cuenta\w*)\b",
+                ),
+                "forbidden_patterns": (),
+                "bonus_patterns": (r"\b(?:1\s*%|risk\w*|lot\w*|stop)\b",),
+            },
         },
         {
             "file": "intro_hook_risk_control_b04_es.mp4",
             "blazer": "blazer_04_black_slate",
             "spoken_es": "Si no calculas el lote antes del clic, el riesgo manda. Mira esta regla.",
+            "promise": {
+                "id": "risk_sizing_control",
+                "description": "Coach Zuri warns about risk sizing, not risking an arm and a leg, lot/account sizing, or stop discipline",
+                "required_groups": (
+                    r"\b(?:risk\w*|arriesg\w*|arm\s+(?:or|and)\s+a?\s*leg|lot\w*|stop\s*loss|sizing|size)\b",
+                ),
+                "forbidden_patterns": (),
+                "bonus_patterns": (
+                    r"\b(?:arm\s+(?:or|and)\s+a?\s*leg|bigger\s+range|wider\s+range|lot\w*|stop|\$500|\$1,?000|account\w*|cuenta\w*)\b",
+                ),
+            },
         },
         {
             "file": "intro_hook_risk_control_b05_es.mp4",
             "blazer": "blazer_05_olive_offwhite",
             "spoken_es": "Proteger tu cuenta vale más que una entrada. Mira cómo limitar el riesgo.",
+            "promise": {
+                "id": "protect_account_limit_risk",
+                "description": "Coach Zuri teaches limiting risk to protect account capital",
+                "required_groups": (
+                    r"\b(?:risk\w*|arriesg\w*|arm\s+(?:or|and)\s+a?\s*leg|stop\s+risking|protect\w*|surviv\w*)\b",
+                ),
+                "forbidden_patterns": (),
+                "bonus_patterns": (r"\b(?:account\w*|cuenta\w*|risk\w*|protect\w*|surviv\w*)\b",),
+            },
         },
     ),
     "discipline": (
@@ -115,18 +188,81 @@ INTRO_CLIP_POOL: dict[str, tuple[dict[str, str], ...]] = {
             "file": "intro_hook_discipline_es.mp4",
             "blazer": "blazer_01_charcoal_white",
             "spoken_es": "El mercado no perdona la impaciencia en la apertura. Mira esta regla que protege tu cuenta.",
+            "promise": {
+                "id": "market_patience_open",
+                "description": "Coach Zuri emphasizes patience/waiting or market discipline",
+                "required_groups": (
+                    r"\b(?:wait\w*|esper\w*|patience|paciencia|ruthless|timer|temporizador|paint\w*|pullback|demo)\b",
+                ),
+                "forbidden_patterns": (),
+                "bonus_patterns": (r"\b(?:wait\w*|timer|paint\w*|pullback|ruthless|market)\b",),
+            },
         },
         {
             "file": "intro_hook_discipline_b02_es.mp4",
             "blazer": "blazer_02_navy_black_knit",
             "spoken_es": "Esperar también es operar bien. Mira la regla de disciplina que aplica Zuri en vivo.",
+            "promise": {
+                "id": "waiting_patience_discipline",
+                "description": "Coach Zuri waits patiently for confirmation/timer/paint/pullback or tells traders to wait/practice",
+                "required_groups": (
+                    r"\b(?:wait\w*|esper\w*|timer|temporizador|paint\w*|pinta\w*|pullback|retroceso|two\s+minutes|dos\s+minutos|not\s+yet|patience|paciencia|stay\s+on\s+demo|practice|stop\s+risking)\b",
+                ),
+                "forbidden_patterns": (),
+                "bonus_patterns": (
+                    r"\b(?:wait\w*|esper\w*|timer|temporizador|paint\w*|pinta\w*|pullback|retroceso|two\s+minutes|dos\s+minutos|possible\s+(?:sell|buy)|watch\s+for|not\s+yet|patience)\b",
+                ),
+            },
         },
         {
             "file": "intro_hook_discipline_b04_es.mp4",
             "blazer": "blazer_04_black_slate",
             "spoken_es": "No quemas cuentas por señales, sino por falta de disciplina. Mira esta regla.",
+            "promise": {
+                "id": "discipline_account_survival",
+                "description": "Coach Zuri discusses not blowing accounts, account survival, barrier/wallet discipline, or ruthless market risk",
+                "required_groups": (
+                    r"\b(?:blow\w*|quem\w*|surviv\w*|supervivencia|barrier\w*|barrera\w*|wallet|billetera|stop\s+risking|disciplin\w*|demo|ruthless|take\s+your\s+money|takes\s+your\s+money)\b",
+                ),
+                "forbidden_patterns": (),
+                "bonus_patterns": (
+                    r"\b(?:blow\w*|surviv\w*|account\w*|cuenta\w*|barrier\w*|wallet|demo|ruthless|take\s+your\s+money)\b",
+                ),
+            },
         },
     ),
+}
+
+# Category-level semantic promises used for EN (or when no cached variant exists for a language)
+INTRO_CATEGORY_PROMISES: dict[str, dict[str, Any]] = {
+    "confirmation": {
+        "id": "en_confirmation_pair",
+        "required_groups": (
+            r"\b(?:pair\w*|emparej\w*|compar\w*|confirm\w*|accuracy|both|another\s+index)\b",
+        ),
+        "forbidden_patterns": (
+            r"\b(?:possible\s+(?:sell|buy)|waiting\s+for\s+the\s+timer|wait\s+for\s+(?:this|it)(?:\s+thing)?\s+to\s+paint)\b",
+        ),
+        "bonus_patterns": (r"\b(?:spx|nas\s*100|us\s*30|pair\w*|confirm\w*|accuracy)\b",),
+    },
+    "risk_control": {
+        "id": "en_risk_control",
+        "required_groups": (
+            r"\b(?:risk\w*|arriesg\w*|arm\s+(?:or|and)\s+a?\s*leg|lot\w*|stop\s*loss|size|sizing)\b",
+        ),
+        "forbidden_patterns": (),
+        "bonus_patterns": (r"\b(?:arm\s+(?:or|and)\s+a?\s*leg|bigger\s+range|lot\w*|stop|\$500|\$1,?000)\b",),
+    },
+    "discipline": {
+        "id": "en_discipline_wait",
+        "required_groups": (
+            r"\b(?:wait\w*|esper\w*|timer|paint\w*|pullback|two\s+minutes|not\s+yet|patience|demo|practice|blow\w*|surviv\w*|barrier\w*|wallet|stop\s+risking|ruthless|take\s+your\s+money|takes\s+your\s+money)\b",
+        ),
+        "forbidden_patterns": (),
+        "bonus_patterns": (
+            r"\b(?:wait\w*|timer|paint\w*|pullback|two\s+minutes|possible\s+(?:sell|buy)|watch\s+for|patience|surviv\w*|barrier\w*|wallet)\b",
+        ),
+    },
 }
 
 # Multi-variant cached Muse 2.0 lip-synced CTA outro pool (9 ES clips: 3 per CTA across blazer_01..05)
@@ -456,13 +592,13 @@ GROUNDED_RULES: tuple[dict[str, Any], ...] = (
         "context": r"\b(?:one of these|another|us30|us 30|nas100|nas 100|now it's 100|índice\w*)\b",
     },
     {
-        "id": "atm_pullback", "topics": ("nas_atm_risk", "atm_pullback"), "intro": "confirmation",
+        "id": "atm_pullback", "topics": ("nas_atm_risk", "atm_pullback"), "intro": "discipline",
         "evidence": (r"\batm\b", r"\b(?:bigger range|wider range|rango más amplio|rango mas amplio)\b",
                      r"\b(?:do not|don't|dont|no)\s+(?:risk|arriesg\w*)\b"),
-        "es": "ATM tiene un rango más amplio; no arriesgues demasiado.",
-        "en": "ATM is a wider range; do not risk too much.",
-        "apply_es": "Cómo aplicarlo mañana: en ATM, reduce lo que arriesgas.",
-        "apply_en": "How to apply it tomorrow: risk less when trading ATM.",
+        "es": "En ATM el rango es más amplio — espera confirmación y no arriesgues de más.",
+        "en": "ATM is a wider range — wait for confirmation and do not risk too much.",
+        "apply_es": "Cómo aplicarlo mañana: en ATM espera confirmación antes de entrar y reduce tu riesgo.",
+        "apply_en": "How to apply it tomorrow: in ATM, wait for confirmation before entering and risk less.",
     },
     {
         "id": "wallet_barrier", "topics": ("barrier_discipline", "wallet_barrier"), "intro": "discipline",
@@ -489,7 +625,7 @@ GROUNDED_RULES: tuple[dict[str, Any], ...] = (
         "apply_en": "How to apply it tomorrow: prioritize your account's survival before trading.",
     },
     {
-        "id": "wait_for_timer", "topics": ("nas_atm_risk",), "intro": "confirmation",
+        "id": "wait_for_timer", "topics": ("nas_atm_risk",), "intro": "discipline",
         "evidence": (r"\b(?:wait\w*|esper\w*)\b", r"\b(?:timer|temporizador)\b"),
         "es": "Espera al temporizador.",
         "en": "Wait for the timer.",
@@ -1416,6 +1552,233 @@ def select_fresh_hook_text(
     return chosen
 
 
+def _clip_full_transcript_for_semantics(zuri_clip: dict[str, Any] | None) -> str:
+    """Return the richest transcript text for the rendered clip window (faster-whisper words first)."""
+    if not zuri_clip:
+        return ""
+    parts: list[str] = []
+    if zuri_clip.get("spoken_words"):
+        parts.append(" ".join(str(w.get("word") or "").strip() for w in zuri_clip["spoken_words"] if str(w.get("word") or "").strip()))
+    if str(zuri_clip.get("transcript") or "").strip():
+        parts.append(str(zuri_clip["transcript"]).strip())
+    for key in ("cues_en", "cues_es"):
+        entries = _cue_entries(zuri_clip, key)
+        if entries:
+            parts.append(" ".join(entries))
+    return " ".join(p for p in parts if p).strip()
+
+
+def evaluate_intro_promise(promise: dict[str, Any], transcript_text: str) -> dict[str, Any]:
+    """Deterministically evaluate whether a clip transcript supports an intro clip's spoken promise."""
+    text = str(transcript_text or "").replace("’", "'")
+    forbidden_hits: list[str] = []
+    for pat in (promise.get("forbidden_patterns") or ()):
+        m = re.search(pat, text, re.IGNORECASE)
+        if m:
+            forbidden_hits.append(m.group(0).strip().lower())
+    if forbidden_hits:
+        return {
+            "supported": False,
+            "score": 0,
+            "matched_evidence": [],
+            "missing_groups": len(promise.get("required_groups") or ()),
+            "forbidden_hits": forbidden_hits,
+        }
+
+    req_groups = tuple(promise.get("required_groups") or ())
+    matched_req: list[str] = []
+    missing = 0
+    for pat in req_groups:
+        found = [m.group(0).strip().lower() for m in re.finditer(pat, text, re.IGNORECASE)]
+        if found:
+            for tok in found:
+                if tok not in matched_req:
+                    matched_req.append(tok)
+        else:
+            missing += 1
+
+    if missing > 0:
+        return {
+            "supported": False,
+            "score": 0,
+            "matched_evidence": matched_req,
+            "missing_groups": missing,
+            "forbidden_hits": [],
+        }
+
+    matched_bonus: list[str] = []
+    for pat in (promise.get("bonus_patterns") or ()):
+        for m in re.finditer(pat, text, re.IGNORECASE):
+            tok = m.group(0).strip().lower()
+            if tok not in matched_bonus:
+                matched_bonus.append(tok)
+
+    evidence: list[str] = []
+    for tok in matched_req + matched_bonus:
+        if tok not in evidence:
+            evidence.append(tok)
+
+    score = len(matched_req) * 3 + len(matched_bonus) * 2
+    return {
+        "supported": True,
+        "score": score,
+        "matched_evidence": evidence[:12],
+        "missing_groups": 0,
+        "forbidden_hits": [],
+    }
+
+
+def select_semantically_matched_intro(
+    zuri_clip: dict[str, Any] | None,
+    lang: str,
+    when: dt.datetime | dt.date | None = None,
+    *,
+    history: list[dict[str, Any]] | None = None,
+    avatars_dir: str | Path | None = None,
+    slot: str = "",
+    preferred_category: str | None = None,
+) -> dict[str, Any]:
+    """Select the intro clip whose spoken promise is best supported by the clip window's transcript.
+
+    Respects anti-repeat cooldowns among supported candidates.
+    Never falls back to a mismatched intro: raises IntroSemanticMismatchError when transcript
+    text exists and no intro promise is supported.
+    """
+    lang = "es" if lang == "es" else "en"
+    day = _as_date(when)
+    hist = history if history is not None else []
+    base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
+    transcript_text = _clip_full_transcript_for_semantics(zuri_clip)
+
+    if not transcript_text:
+        # Synthetic/empty clip with no transcript at all (legacy unit tests passing None/{})
+        fallback_cat = (preferred_category or "discipline").strip().lower()
+        v = select_fresh_intro_variant(fallback_cat, lang, when, history=hist, avatars_dir=base, slot=slot)
+        v["category"] = fallback_cat
+        v["semantic_score"] = 0
+        v["matched_evidence"] = []
+        v["promise_id"] = "no_transcript"
+        return v
+
+    candidates: list[dict[str, Any]] = []
+    if lang == "es":
+        for cat, variants in INTRO_CLIP_POOL.items():
+            for v in variants:
+                if v["file"] in EXCLUDED_AVATAR_CLIPS:
+                    continue
+                p = base / v["file"]
+                if not (p.is_file() and p.stat().st_size >= 10_000):
+                    continue
+                ev = evaluate_intro_promise(v.get("promise") or {}, transcript_text)
+                if ev["supported"]:
+                    candidates.append({
+                        "file": v["file"],
+                        "path": p,
+                        "blazer": v["blazer"],
+                        "spoken": v["spoken_es"],
+                        "category": cat,
+                        "semantic_score": ev["score"],
+                        "matched_evidence": ev["matched_evidence"],
+                        "promise_id": str((v.get("promise") or {}).get("id") or cat),
+                    })
+    else:
+        for cat, spec in INTRO_HOOK_LIBRARY.items():
+            promise = INTRO_CATEGORY_PROMISES.get(cat) or {}
+            ev = evaluate_intro_promise(promise, transcript_text)
+            if ev["supported"]:
+                cand_file = f"intro_hook_{cat}_en.mp4"
+                p = base / cand_file
+                candidates.append({
+                    "file": cand_file,
+                    "path": p if (p.is_file() and p.stat().st_size >= 10_000) else None,
+                    "blazer": "blazer_02_navy_black_knit",
+                    "spoken": spec["spoken_en"],
+                    "category": cat,
+                    "semantic_score": ev["score"],
+                    "matched_evidence": ev["matched_evidence"],
+                    "promise_id": str(promise.get("id") or cat),
+                })
+
+    if not candidates:
+        raise IntroSemanticMismatchError(
+            f"No cached {lang} intro clip promise is supported by the clip transcript"
+        )
+
+    clip_blocked, clip_days = _recent_usage_map(hist, "intro_clip", lang, day, CLIP_REPEAT_WINDOW_DAYS)
+    blazer_blocked, _ = _recent_usage_map(hist, "blazer_id", lang, day, BLAZER_REPEAT_WINDOW_DAYS)
+
+    both_fresh = [c for c in candidates if c["file"] not in clip_blocked and c["blazer"] not in blazer_blocked]
+    clip_fresh = [c for c in candidates if c["file"] not in clip_blocked]
+    tier = both_fresh or clip_fresh or candidates
+
+    max_score = max(c["semantic_score"] for c in tier)
+    top_scored = [c for c in tier if c["semantic_score"] == max_score]
+    if len(top_scored) > 1 and preferred_category:
+        pref = [c for c in top_scored if c["category"] == preferred_category]
+        if pref:
+            top_scored = pref
+
+    chosen = _pick_fresh_candidate(
+        top_scored,
+        lambda c: c["file"],
+        set() if (both_fresh or clip_fresh) else clip_blocked,
+        clip_days,
+        f"sem_intro|{day.isoformat()}|{lang}|{slot}",
+    )
+    return dict(chosen)
+
+
+def derive_live_context_tag(zuri_clip: dict[str, Any] | None, lang: str) -> dict[str, str]:
+    """Derive an accurate on-screen live context tag from what Coach Zuri is actually doing in the clip."""
+    lang = "es" if lang == "es" else "en"
+    text = _clip_full_transcript_for_semantics(zuri_clip).replace("’", "'")
+    wait_cues = re.findall(
+        r"\b(?:waiting\s+for\s+the\s+timer|wait\s+for\s+(?:this|it)(?:\s+thing)?\s+to\s+paint|"
+        r"possible\s+(?:sell|buy)|watch\s+for\s+the\s+pullback|two\s+minutes\s+until|"
+        r"esperando\s+el\s+temporizador|posible\s+(?:venta|compra)|atentos\s+al\s+retroceso)\b",
+        text,
+        re.IGNORECASE,
+    )
+    if wait_cues:
+        tag = (
+            "EN VIVO: ESPERANDO CONFIRMACIÓN · TODAVÍA NO ENTRA"
+            if lang == "es"
+            else "LIVE: WAITING FOR CONFIRMATION · NO ENTRY YET"
+        )
+        state = "waiting_confirmation"
+    elif re.search(r"\b(?:pair\w*|emparej\w*|another\s+index|otro\s+[íi]ndice)\b", text, re.IGNORECASE):
+        tag = (
+            "EN VIVO: COMPARANDO ÍNDICES ANTES DE ENTRAR"
+            if lang == "es"
+            else "LIVE: COMPARING INDICES BEFORE ENTRY"
+        )
+        state = "comparing_indices"
+    elif re.search(r"\b(?:barrier\w*|barrera\w*|wallet|billetera)\b", text, re.IGNORECASE):
+        tag = (
+            "EN VIVO: PROTEGIENDO GANANCIAS EN BARRERA"
+            if lang == "es"
+            else "LIVE: PROTECTING PROFITS AT BARRIER"
+        )
+        state = "barrier_protection"
+    elif re.search(r"\b(?:stay\s+on\s+demo|stop\s+risking\s+it\s+all|survival\s+of\s+your\s+account|supervivencia)\b", text, re.IGNORECASE):
+        tag = (
+            "EN VIVO: GESTIÓN Y SUPERVIVENCIA DE CUENTA"
+            if lang == "es"
+            else "LIVE: ACCOUNT SURVIVAL & RISK CONTROL"
+        )
+        state = "account_survival"
+    else:
+        tag = (
+            "EN VIVO: ANÁLISIS EN TIEMPO REAL"
+            if lang == "es"
+            else "LIVE: REAL-TIME CHART ANALYSIS"
+        )
+        state = "live_analysis"
+
+    check_language_separation(tag, lang)
+    return {"state": state, "tag": tag}
+
+
 def build_conversion_package(
     *,
     lang: str,
@@ -1435,9 +1798,13 @@ def build_conversion_package(
     lesson = extract_clip_lesson(zuri_clip, lang)
     series = select_series_for_date(lang, when, weights=weights.get("series"), slot=slot)
     cta = select_cta_for_date(lang, when, weights=weights.get("ctas"), override=cta_override)
-    intro_variant = select_fresh_intro_variant(
-        lesson["intro_category"], lang, when, history=history, avatars_dir=avatars_dir, slot=slot
+    intro_variant = select_semantically_matched_intro(
+        zuri_clip, lang, when, history=history, avatars_dir=avatars_dir, slot=slot,
+        preferred_category=lesson["intro_category"],
     )
+    lesson = dict(lesson)
+    lesson["intro_category"] = str(intro_variant.get("category") or lesson["intro_category"])
+    context_info = derive_live_context_tag(zuri_clip, lang)
     outro_variant = select_fresh_outro_variant(
         cta["id"], lang, when, history=history, avatars_dir=avatars_dir, slot=slot
     )
@@ -1462,6 +1829,8 @@ def build_conversion_package(
         "series": series,
         "cta": cta,
         "pain_hook": pain_hook,
+        "context_tag": context_info["tag"],
+        "context_state": context_info["state"],
         "intro_variant": intro_variant,
         "outro_variant": outro_variant,
         "style_preset": style_preset,

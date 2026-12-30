@@ -2891,6 +2891,7 @@ def render_viral_short(
             reaction_pip=is_host_ab,
             series_badge=series_info["badge"],
             rule_card=lesson_info["rule_card"],
+            context_tag=str(conv_pkg.get("context_tag") or ""),
             style_preset=str((conv_pkg.get("style_preset") or {}).get("id") or "emerald_mid"),
         )
 
@@ -3023,6 +3024,11 @@ def render_viral_short(
             "rule_id": lesson_info["rule_id"],
             "intro_category": lesson_info["intro_category"],
             "intro_clip": str(cached_intro_clip.name) if is_host_ab and cached_intro_clip else "",
+            "intro_promise_id": str((conv_pkg.get("intro_variant") or {}).get("promise_id") or ""),
+            "intro_semantic_score": int((conv_pkg.get("intro_variant") or {}).get("semantic_score") or 0),
+            "intro_matched_evidence": list((conv_pkg.get("intro_variant") or {}).get("matched_evidence") or []),
+            "context_tag": str(conv_pkg.get("context_tag") or ""),
+            "context_state": str(conv_pkg.get("context_state") or ""),
             "outro_clip": str(cached_outro_clip.name) if is_host_ab and cached_outro_clip else "",
             "pip_motion_diffs": pip_motion_diffs,
             "caption_verification": caption_verification,

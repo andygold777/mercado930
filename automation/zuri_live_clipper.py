@@ -1179,68 +1179,68 @@ def render_host_cta_overlay_png(
             draw.text(((W - (bb[2] - bb[0])) // 2, ay), line, font=ap_font, fill=(236, 253, 245, 255))
             ay += 32
 
-    # Soft dark gradient card strictly in lower third (y=1310..1760), keeping face/mouth 100% clear
-    card_x0, card_y0, card_x1, card_y1 = 44, 1320, W - 44, 1700
+    # Compact lower CTA card strictly BELOW the VG lapel logo band (logo sits ~y=1410..1545)
+    card_x0, card_y0, card_x1, card_y1 = 44, 1560, W - 44, 1856
     draw.rounded_rectangle(
         [card_x0, card_y0, card_x1, card_y1],
-        radius=28,
-        fill=(7, 10, 16, 224),
-        outline=(212, 175, 55, 225),
+        radius=26,
+        fill=(7, 10, 16, 232),
+        outline=(212, 175, 55, 230),
         width=3,
     )
 
     # Top accent bar inside CTA card
-    draw.rounded_rectangle([W // 2 - 70, card_y0 + 18, W // 2 + 70, card_y0 + 24], radius=3, fill=(212, 175, 55, 240))
+    draw.rounded_rectangle([W // 2 - 64, card_y0 + 14, W // 2 + 64, card_y0 + 19], radius=3, fill=(212, 175, 55, 240))
 
     # Main CTA headline (1-2 centered lines)
-    h_font = _load_font(42, bold=True)
+    h_font = _load_font(38, bold=True)
     h_lines = _wrap_headline(draw, head_txt, h_font, (card_x1 - card_x0) - 64)
-    y_cur = card_y0 + (54 if len(h_lines) == 2 else 82)
+    y_cur = card_y0 + (32 if len(h_lines) == 2 else 46)
     for line in h_lines:
         bb = draw.textbbox((0, 0), line, font=h_font)
         lw = bb[2] - bb[0]
         lx = (W - lw) // 2
         draw.text((lx + 2, y_cur + 2), line, font=h_font, fill=(0, 0, 0, 220))
         draw.text((lx, y_cur), line, font=h_font, fill=(255, 224, 71, 255))
-        y_cur += 52
+        y_cur += 44
 
     # Optional concrete reason line (e.g. Friday VG + Crucial reason)
     if cta_reason:
-        r_font = _load_font(21, bold=False)
+        r_font = _load_font(20, bold=False)
         r_lines = _wrap_headline(draw, cta_reason, r_font, (card_x1 - card_x0) - 64)[:1]
         if r_lines:
             rbb = draw.textbbox((0, 0), r_lines[0], font=r_font)
             draw.text(
-                ((W - (rbb[2] - rbb[0])) // 2, card_y1 - 162),
+                ((W - (rbb[2] - rbb[0])) // 2, y_cur + 2),
                 r_lines[0],
                 font=r_font,
                 fill=(226, 232, 240, 235),
             )
 
     # Gold action pill (auto-sized font so longer keyword pills never overflow)
-    p_size = 28
+    p_size = 26
     p_font = _load_font(p_size, bold=True)
     pbb = draw.textbbox((0, 0), pill_txt, font=p_font)
-    while (pbb[2] - pbb[0]) + 56 > (card_x1 - card_x0 - 24) and p_size > 18:
+    while (pbb[2] - pbb[0]) + 52 > (card_x1 - card_x0 - 24) and p_size > 18:
         p_size -= 2
         p_font = _load_font(p_size, bold=True)
         pbb = draw.textbbox((0, 0), pill_txt, font=p_font)
-    pw = (pbb[2] - pbb[0]) + 56
-    ph = 64
+    pw = (pbb[2] - pbb[0]) + 52
+    ph = 58
     px0 = (W - pw) // 2
-    py0 = card_y1 - 126
+    py0 = card_y1 - 108
     draw.rounded_rectangle(
         [px0, py0, px0 + pw, py0 + ph],
-        radius=32,
+        radius=29,
         fill=(212, 175, 55, 255),
     )
-    draw.text((px0 + 32, py0 + 15), pill_txt, font=p_font, fill=(10, 12, 18, 255))
+    draw.text((px0 + 26, py0 + 13), pill_txt, font=p_font, fill=(10, 12, 18, 255))
 
     # Single clean educational disclaimer inside bottom of card
-    d_font = _load_font(22, bold=False)
+    d_font = _load_font(21, bold=False)
     dbb = draw.textbbox((0, 0), disc_txt, font=d_font)
     draw.text(
-        ((W - (dbb[2] - dbb[0])) // 2, card_y1 - 46),
+        ((W - (dbb[2] - dbb[0])) // 2, card_y1 - 38),
         disc_txt,
         font=d_font,
         fill=(148, 163, 184, 220),
@@ -1370,6 +1370,7 @@ def render_live_clip_frame_overlay(
     host_label: str = "",
     series_badge: str = "",
     rule_card: str = "",
+    context_tag: str = "",
     style_preset: str = "emerald_mid",
 ) -> Path:
     """Render a crisp 1080x1920 RGBA studio frame for real Coach Zuri live clips."""
@@ -1442,18 +1443,29 @@ def render_live_clip_frame_overlay(
         draw.rectangle([0, div_y, W, div_y + div_h], fill=(9, 12, 18, 250))
         draw.rectangle([0, div_y, W, div_y + 2], fill=(212, 175, 55, 190))
         draw.rectangle([0, div_y + div_h - 2, W, div_y + div_h], fill=(212, 175, 55, 190))
-        div_txt = divider_label or (
+        div_txt = (context_tag or divider_label or (
             "GRÁFICOS REALES EN VIVO · VECTOR GAMES"
             if lang == "es"
             else "REAL LIVE CHARTS · VECTOR GAMES"
-        )
-        div_font = _load_font(19 if reaction_pip else 20, bold=True)
+        )).strip().upper()
+        d_size = 19 if reaction_pip else 20
+        div_font = _load_font(d_size, bold=True)
         dbb = draw.textbbox((0, 0), div_txt, font=div_font)
+        while (dbb[2] - dbb[0]) > W - 80 and d_size > 14:
+            d_size -= 1
+            div_font = _load_font(d_size, bold=True)
+            dbb = draw.textbbox((0, 0), div_txt, font=div_font)
+        d_w = dbb[2] - dbb[0]
+        d_x = (W - d_w) // 2
+        if context_tag:
+            dot_x = max(16, d_x - 20)
+            dot_y = div_y + (div_h // 2) - 5
+            draw.ellipse([dot_x, dot_y, dot_x + 10, dot_y + 10], fill=(52, 211, 153, 255))
         draw.text(
-            ((W - (dbb[2] - dbb[0])) // 2, div_y + (7 if reaction_pip else 9)),
+            (d_x, div_y + (7 if reaction_pip else 9)),
             div_txt,
             font=div_font,
-            fill=(212, 175, 55, 235),
+            fill=(254, 240, 138, 255) if context_tag else (212, 175, 55, 235),
         )
 
         if bottom_label:
@@ -1477,6 +1489,27 @@ def render_live_clip_frame_overlay(
         draw.rectangle([0, vp_top - 3, W, vp_top], fill=(212, 175, 55, 200))
         draw.rectangle([0, vp_bot, W, vp_bot + 3], fill=(212, 175, 55, 200))
         draw.rectangle([0, stage_y if reaction_pip else 1180, W, H], fill=(7, 9, 14, 238))
+        if context_tag:
+            ct_txt = context_tag.strip().upper()
+            ct_size = 19
+            ct_font = _load_font(ct_size, bold=True)
+            cbb = draw.textbbox((0, 0), ct_txt, font=ct_font)
+            while (cbb[2] - cbb[0]) > W - 110 and ct_size > 14:
+                ct_size -= 1
+                ct_font = _load_font(ct_size, bold=True)
+                cbb = draw.textbbox((0, 0), ct_txt, font=ct_font)
+            cw = (cbb[2] - cbb[0]) + 44
+            cx0 = (W - cw) // 2
+            cy0 = vp_bot + 10
+            draw.rounded_rectangle(
+                [cx0, cy0, cx0 + cw, cy0 + 36],
+                radius=16,
+                fill=(12, 18, 28, 236),
+                outline=(52, 211, 153, 220),
+                width=2,
+            )
+            draw.ellipse([cx0 + 14, cy0 + 13, cx0 + 24, cy0 + 23], fill=(52, 211, 153, 255))
+            draw.text((cx0 + 32, cy0 + 7), ct_txt, font=ct_font, fill=(254, 240, 138, 255))
 
     # Optional rounded transparent cutout + gold frame for Andres Reaction PiP
     if reaction_pip:
