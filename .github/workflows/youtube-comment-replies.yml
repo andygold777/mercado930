@@ -1,0 +1,83 @@
+name: YouTube Comment Auto-Replies
+
+on:
+  schedule:
+    # Every 2 hours from 8:17 AM to 10:17 PM America/Puerto_Rico (AST = UTC-4, no DST).
+    - cron: "17 12,14,16,18,20,22 * * *"
+    - cron: "17 0,2 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List and print planned replies without posting"
+        type: boolean
+        default: true
+      print_samples:
+        description: "Also print deterministic sample replies for verification"
+        type: boolean
+        default: true
+      max_replies:
+        description: "Maximum replies to post in this run (capped at 20)"
+        type: string
+        default: "20"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: youtube-comment-replies
+  cancel-in-progress: false
+
+jobs:
+  auto_replies:
+    runs-on: ubuntu-latest
+    env:
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      YT_EN_REFRESH_TOKEN: ${{ secrets.YT_EN_REFRESH_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore comment reply state
+        uses: actions/cache/restore@v4
+        with:
+          path: automation/state/youtube_comment_replies_state.json
+          key: yt-comment-replies-state-${{ github.run_id }}
+          restore-keys: |
+            yt-comment-replies-state-
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run comment auto-replies
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+          PRINT_SAMPLES: ${{ github.event_name == 'workflow_dispatch' && inputs.print_samples || false }}
+          MAX_REPLIES: ${{ github.event_name == 'workflow_dispatch' && inputs.max_replies || '20' }}
+        run: |
+          args=(--max-replies "$MAX_REPLIES")
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          if [ "$PRINT_SAMPLES" = "true" ]; then
+            args+=(--print-samples)
+          fi
+          python3 automation/youtube_comment_replies.py "${args[@]}"
+
+      - name: Upload reply report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtube-comment-replies-${{ github.run_id }}
+          path: output/youtube_comment_replies_report.json
+          if-no-files-found: ignore
+
+      - name: Save comment reply state
+        if: always() && !(github.event_name == 'workflow_dispatch' && inputs.dry_run == true)
+        uses: actions/cache/save@v4
+        with:
+          path: automation/state/youtube_comment_replies_state.json
+          key: yt-comment-replies-state-${{ github.run_id }}

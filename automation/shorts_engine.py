@@ -4841,15 +4841,42 @@ def youtube_snippet(
     }
 
 
-def yt_secrets_present() -> bool:
-    return all(os.environ.get(k, "").strip() for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"))
+YOUTUBE_CHANNEL_ES = "UCMMRqgos55yR-7Eu-t7Fd7A"
+YOUTUBE_CHANNEL_EN = "UCDcMtdU4XiumK5PbBopNotA"
 
 
-def refresh_youtube_token() -> str:
+def youtube_channel_id_for_lang(lang: str) -> str:
+    return YOUTUBE_CHANNEL_EN if (lang or "").strip().lower() == "en" else YOUTUBE_CHANNEL_ES
+
+
+def _yt_refresh_token_for_lang(lang: str = "es") -> str:
+    if (lang or "").strip().lower() == "en":
+        en_tok = os.environ.get("YT_EN_REFRESH_TOKEN", "").strip()
+        if en_tok:
+            return en_tok
+        if os.environ.get("YT_EN_USES_PRIMARY_TOKEN", "").strip() in ("1", "true", "yes"):
+            return os.environ.get("YT_REFRESH_TOKEN", "").strip()
+        return ""
+    return os.environ.get("YT_REFRESH_TOKEN", "").strip()
+
+
+def yt_secrets_present(lang: str = "es") -> bool:
+    return bool(
+        os.environ.get("YT_CLIENT_ID", "").strip()
+        and os.environ.get("YT_CLIENT_SECRET", "").strip()
+        and _yt_refresh_token_for_lang(lang)
+    )
+
+
+def refresh_youtube_token(lang: str = "es") -> str:
+    rtok = _yt_refresh_token_for_lang(lang)
+    if not rtok:
+        token_name = "YT_EN_REFRESH_TOKEN" if (lang or "").strip().lower() == "en" else "YT_REFRESH_TOKEN"
+        raise RuntimeError(f"Missing YouTube refresh token for lang={lang!r} ({token_name})")
     data = urllib.parse.urlencode({
         "client_id": os.environ["YT_CLIENT_ID"].strip(),
         "client_secret": os.environ["YT_CLIENT_SECRET"].strip(),
-        "refresh_token": os.environ["YT_REFRESH_TOKEN"].strip(),
+        "refresh_token": rtok,
         "grant_type": "refresh_token",
     }).encode("utf-8")
     req = urllib.request.Request(YT_TOKEN_URL, data=data, method="POST")
@@ -4861,14 +4888,14 @@ def refresh_youtube_token() -> str:
     return token
 
 
-def upload_youtube_thumbnail(video_id: str, thumb_path: Path) -> bool:
+def upload_youtube_thumbnail(video_id: str, thumb_path: Path, lang: str = "es") -> bool:
     """Upload a custom JPEG thumbnail via YouTube Data API thumbnails.set (non-fatal)."""
     vid = (video_id or "").strip()
     path = Path(thumb_path)
     if not vid or not path.exists():
         return False
     try:
-        token = refresh_youtube_token()
+        token = refresh_youtube_token(lang=lang)
         url = f"{YT_THUMBNAIL_URL}?videoId={urllib.parse.quote(vid)}&uploadType=media"
         req = urllib.request.Request(
             url,
@@ -4895,7 +4922,7 @@ def upload_youtube_short(
     video: dict | None = None,
     thumbnail_path: Path | None = None,
 ) -> dict:
-    token = refresh_youtube_token()
+    token = refresh_youtube_token(lang=lang)
     snippet = youtube_snippet(lang, mode, video)
     meta = {
         "snippet": snippet,
@@ -4924,7 +4951,7 @@ def upload_youtube_short(
     with urllib.request.urlopen(put, timeout=180) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     if thumbnail_path and data.get("id"):
-        upload_youtube_thumbnail(str(data["id"]), Path(thumbnail_path))
+        upload_youtube_thumbnail(str(data["id"]), Path(thumbnail_path), lang=lang)
     return data
 
 
@@ -4932,9 +4959,10 @@ def upload_youtube_snippet(
     mp4: Path,
     snippet: dict,
     thumbnail_path: Path | None = None,
+    lang: str = "es",
 ) -> dict:
     """Upload with a prebuilt snippet (v10 Studio title/description/tags), same flow as upload_youtube_short."""
-    token = refresh_youtube_token()
+    token = refresh_youtube_token(lang=lang)
     body_snippet = {k: snippet[k] for k in ("title", "description", "tags", "categoryId") if k in snippet}
     meta = {
         "snippet": body_snippet,
@@ -4961,7 +4989,7 @@ def upload_youtube_snippet(
     with urllib.request.urlopen(put, timeout=180) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     if thumbnail_path and data.get("id"):
-        upload_youtube_thumbnail(str(data["id"]), Path(thumbnail_path))
+        upload_youtube_thumbnail(str(data["id"]), Path(thumbnail_path), lang=lang)
     return data
 
 
@@ -5042,7 +5070,7 @@ def post_youtube_first_comment(
         log(f"YouTube first comment skipped: {e}")
         return None
     try:
-        access = token or refresh_youtube_token()
+        access = token or refresh_youtube_token(lang=lang)
     except Exception as e:
         log(f"YouTube first comment skipped: token refresh failed ({e})")
         return None
@@ -5219,17 +5247,71 @@ def _posted_key(lang: str, slot: str = "") -> str:
     return f"{base}:{slot_key}" if slot_key else base
 
 
-def posted_short_today(lang: str, now: dt.datetime, ledger_path: Path | None = None, slot: str = "") -> bool:
-    data = _read_ledger_raw(ledger_path)
-    posted = data.get(POST_LIVE_STATE_KEY) or {}
-    if not isinstance(posted, dict):
+def youtube_channel_posted_today(
+    channel_id: str,
+    now: dt.datetime,
+    *,
+    fetch_fn=None,
+) -> bool:
+    """Return True if the YouTube channel's public RSS feed already has a video published today (AST).
+    Free (0 Data API quota) and immune to GitHub Actions cache evictions."""
+    cid = (channel_id or "").strip()
+    if not cid:
         return False
     today = ast_date_str(now)
-    if slot:
-        entry = posted.get(_posted_key(lang, slot))
-        return bool(entry) and str(entry) == today
-    entry = posted.get("en" if lang == "en" else "es")
-    return bool(entry) and str(entry) == today
+    fetcher = fetch_fn or (lambda url: http_get(url).decode("utf-8", "replace"))
+    try:
+        xml_text = fetcher(RSS_FEED.format(channel_id=cid))
+    except Exception as exc:
+        log(f"YouTube RSS dedup check skipped for {cid}: {exc}")
+        return False
+    for match in re.finditer(r"<entry>(.*?)</entry>", xml_text, re.DOTALL):
+        pub_m = re.search(r"<published>(.*?)</published>", match.group(1))
+        if not pub_m:
+            continue
+        raw_pub = pub_m.group(1).strip()
+        try:
+            parsed = dt.datetime.fromisoformat(raw_pub.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.timezone.utc)
+            if parsed.astimezone(AST_TZ).date().isoformat() == today:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def posted_short_today(
+    lang: str,
+    now: dt.datetime,
+    ledger_path: Path | None = None,
+    slot: str = "",
+    *,
+    check_rss: bool | None = None,
+    rss_fetch_fn=None,
+) -> bool:
+    data = _read_ledger_raw(ledger_path)
+    posted = data.get(POST_LIVE_STATE_KEY) or {}
+    today = ast_date_str(now)
+    base_key = "en" if lang == "en" else "es"
+    if isinstance(posted, dict):
+        if slot:
+            if str(posted.get(_posted_key(lang, slot)) or "") == today:
+                return True
+            # Treat midday_recap and default daily key as equivalent so cron + external dispatch never double-post.
+            if slot == "midday_recap" and str(posted.get(base_key) or "") == today:
+                return True
+        else:
+            if str(posted.get(base_key) or "") == today:
+                return True
+            if str(posted.get(_posted_key(lang, "midday_recap")) or "") == today:
+                return True
+    # Live YouTube RSS check prevents duplicates even if the Actions cache is cold or evicted.
+    do_rss = (ledger_path is None) if check_rss is None else bool(check_rss)
+    if do_rss and (not slot or slot == "midday_recap"):
+        if youtube_channel_posted_today(youtube_channel_id_for_lang(lang), now, fetch_fn=rss_fetch_fn):
+            return True
+    return False
 
 
 def record_posted_short(lang: str, now: dt.datetime, ledger_path: Path | None = None, slot: str = "") -> None:
@@ -5240,10 +5322,13 @@ def record_posted_short(lang: str, now: dt.datetime, ledger_path: Path | None = 
     raw = _read_ledger_raw(target)
     posted = dict(raw.get(POST_LIVE_STATE_KEY) or {})
     today = ast_date_str(now)
+    base_key = "en" if lang == "en" else "es"
     if slot:
         posted[_posted_key(lang, slot)] = today
+        if slot == "midday_recap":
+            posted[base_key] = today
     else:
-        posted["en" if lang == "en" else "es"] = today
+        posted[base_key] = today
     ledger[POST_LIVE_STATE_KEY] = posted
     v9.save_ledger(ledger, target)
 
@@ -5685,6 +5770,10 @@ def main(argv=None) -> int:
                 args.video_url = watch_url(str(latest["video_id"]))
         log(f"post-live gate: {action} ({post_live_decision.get('reason') or 'today finished + captions ready'})"
             f" video={video_id_from_url(args.video_url) or 'auto'}")
+    elif args.scheduled and args.lang == "en":
+        if posted_short_today("en", now, slot=slot):
+            log(f"scheduled skip: en already posted for {ast_date_str(now)}")
+            return 0
     elif args.scheduled and not scheduled_window_ok(now):
         log(f"scheduled skip: {now:%Y-%m-%d %H:%M %Z}")
         return 0
@@ -5719,9 +5808,9 @@ def main(argv=None) -> int:
     try:
         import outlier_feedback as _of
 
-        if not args.dry_run and yt_secrets_present():
+        if not args.dry_run and yt_secrets_present(lang):
             try:
-                _stats_res = _of.refresh_youtube_stats(access_token=refresh_youtube_token())
+                _stats_res = _of.refresh_youtube_stats(access_token=refresh_youtube_token(lang=lang))
                 if _stats_res.get("updated"):
                     log(f"outlier stats refreshed: updated={_stats_res['updated']} median={_stats_res.get('median_views')}")
             except Exception as _st_err:
@@ -6003,10 +6092,10 @@ def main(argv=None) -> int:
         return 0
 
     upload_mp4 = out_dir / "video.mp4" if (out_dir / "video.mp4").exists() else out_dir / "short.mp4"
-    if yt_secrets_present():
+    if yt_secrets_present(lang):
         try:
             if meta.get("engine_version") == "v10_studio":
-                yt = upload_youtube_snippet(upload_mp4, snippet, thumbnail_path=thumb_path_for_upload)
+                yt = upload_youtube_snippet(upload_mp4, snippet, thumbnail_path=thumb_path_for_upload, lang=lang)
             else:
                 yt = upload_to_youtube(upload_mp4, lang, meta.get("mode") or "recap", video_for_copy, thumbnail_path=thumb_path_for_upload)
             meta["youtube_id"] = yt.get("id")
@@ -6084,10 +6173,10 @@ def main(argv=None) -> int:
         log("Telegram TikTok delivery secrets missing — artifact only")
 
     write_package(out_dir, out_dir / "short.mp4", caption, meta)
-    if lang == "es" and (yt_secrets_present() or telegram_ready()):
-        # Record the AST post date so later post-live cron ticks today are no-ops.
+    if (lang == "es" and (yt_secrets_present("es") or telegram_ready())) or (lang == "en" and yt_secrets_present("en")):
+        # Record the AST post date so later cron ticks today are no-ops.
         try:
-            record_posted_short("es", now, slot=slot)
+            record_posted_short(lang, now, slot=slot)
         except Exception as e:
             log(f"could not record posted state: {e}")
     print(caption)

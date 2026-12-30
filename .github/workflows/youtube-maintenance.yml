@@ -1,0 +1,63 @@
+name: YouTube Maintenance (Probe & Duplicate Cleanup)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action: probe, plan_dedupe (dry-run), or delete_duplicates"
+        type: choice
+        options: [probe, plan_dedupe, delete_duplicates]
+        default: plan_dedupe
+      since:
+        description: "Start AST date (YYYY-MM-DD)"
+        type: string
+        default: "2026-12-27"
+      until:
+        description: "End AST date (YYYY-MM-DD)"
+        type: string
+        default: "2026-12-29"
+      delete_ids:
+        description: "Explicit comma-separated video IDs to delete (required for delete_duplicates)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: youtube-maintenance
+  cancel-in-progress: false
+
+jobs:
+  maintenance:
+    runs-on: ubuntu-latest
+    env:
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      YT_EN_REFRESH_TOKEN: ${{ secrets.YT_EN_REFRESH_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run YouTube maintenance
+        env:
+          ACTION: ${{ inputs.action }}
+          SINCE: ${{ inputs.since }}
+          UNTIL: ${{ inputs.until }}
+          DELETE_IDS: ${{ inputs.delete_ids }}
+        run: |
+          args=(--action "$ACTION" --since "$SINCE" --until "$UNTIL")
+          if [ "$ACTION" = "delete_duplicates" ]; then
+            if [ -z "$DELETE_IDS" ]; then
+              echo "ERROR: delete_ids must be provided explicitly for delete_duplicates" >&2
+              exit 1
+            fi
+            args+=(--delete-ids "$DELETE_IDS" --confirm-delete)
+          fi
+          python3 automation/youtube_admin.py "${args[@]}"
