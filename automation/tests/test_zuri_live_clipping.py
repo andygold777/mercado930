@@ -122,7 +122,8 @@ class ZuriLiveClippingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             hist_path = Path(td) / "zuri_clip_history.json"
             seen_ids = []
-            for _ in range(len(live_clips)):
+            eligible = [c for c in live_clips if not zlc.has_burned_english_text(c) and zlc.score_clip_content(c) >= 4]
+            for _ in range(len(eligible)):
                 hist = zlc.load_clip_history(hist_path)
                 chosen = zlc.select_unclipped_live_moment(manifest, "es", day, history=hist)
                 self.assertNotIn(chosen["id"], seen_ids, f"Repeated clip {chosen['id']} before pool exhausted")
@@ -135,7 +136,7 @@ class ZuriLiveClippingTests(unittest.TestCase):
                     lang="es",
                     path=hist_path,
                 )
-            self.assertEqual(len(set(seen_ids)), len(live_clips))
+            self.assertEqual(len(set(seen_ids)), len(eligible))
 
             hist = zlc.load_clip_history(hist_path)
             first = live_clips[0]
@@ -301,6 +302,7 @@ class ZuriLiveClippingTests(unittest.TestCase):
                 mock.patch.object(vc, "resolve_chart_source_path", return_value=fb_vid),
                 mock.patch.object(zlc, "probe_streams", return_value={"has_video": True, "has_audio": True, "duration": 47.0}),
                 mock.patch.object(zlc, "snap_clip_end_to_clean_boundary", return_value=38.0),
+                    mock.patch.object(zlc, "transcribe_clip_window", return_value={"words": [], "reason": "audio_unavailable", "available": 0.0}),
                 mock.patch.object(zlc, "prepare_reaction_pip_video", return_value=(fake_pip, "muse_animated_reaction_pip")),
                 mock.patch.object(zlc, "render_zuri_six_panel_split", side_effect=fake_six_panel),
                 mock.patch.object(zlc, "assert_pip_region_animated", return_value=[12.0, 14.0]),
@@ -444,6 +446,7 @@ class ZuriLiveClippingTests(unittest.TestCase):
                     mock.patch.object(vc, "resolve_chart_source_path", return_value=fb_vid),
                     mock.patch.object(zlc, "probe_streams", return_value={"has_video": True, "has_audio": True, "duration": 47.0}),
                     mock.patch.object(zlc, "snap_clip_end_to_clean_boundary", return_value=38.0),
+                    mock.patch.object(zlc, "transcribe_clip_window", return_value={"words": [], "reason": "audio_unavailable", "available": 0.0}),
                     mock.patch.object(zlc, "prepare_reaction_pip_video", return_value=(fake_pip, "muse_animated_reaction_pip")),
                     mock.patch.object(zlc, "render_zuri_six_panel_split", side_effect=lambda **kw: Path(kw["out_mp4"]).write_bytes(b"0" * 16000)),
                     mock.patch.object(zlc, "assert_pip_region_animated", return_value=[12.0, 14.0]),

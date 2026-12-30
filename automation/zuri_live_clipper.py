@@ -252,6 +252,247 @@ def record_used_moment(
     return entries
 
 
+class ConversionSafetyError(RuntimeError):
+    """A conversion render failed a content guard and must not be published."""
+
+
+def clip_text(clip: dict[str, Any]) -> str:
+    if clip.get("transcript"):
+        return str(clip["transcript"])
+    for key in ("cues_en", "cues_es"):
+        parts = []
+        for c in clip.get(key) or []:
+            if isinstance(c, (list, tuple)) and len(c) >= 3:
+                parts.append(str(c[2]))
+            elif isinstance(c, dict) and c.get("text"):
+                parts.append(str(c["text"]))
+        if parts:
+            return " ".join(parts)
+    return ""
+
+
+def has_burned_english_text(clip: dict[str, Any]) -> bool:
+    # The known War Room source has large English kinetic typography in the footage.
+    return bool(clip.get("has_burned_english_text")) or str(clip.get("video_id") or "") == "uoEznOQXQfI"
+
+
+_INSTRUCTIONAL_CONCEPTS: tuple[str, ...] = (
+    r"\bset[ -]?ups?\b", r"\bconfirm\w*\b|\bconfirma\w*\b",
+    r"\b(?:entries|entry|enter|get in|entrada\w*|entrar)\b",
+    r"\b(?:risk\w*|riesgo|arriesg\w*)\b",
+    r"\b(?:stop[ -]loss|stops?)\b",
+    r"\b(?:pullbacks?|retroceso\w*)\b",
+    r"\b(?:pair\w*|emparej\w*)\b",
+    r"\b(?:candles?|velas?)\b",
+    r"\b(?:support|resistance|soporte|resistencia)\b",
+    r"\b(?:take profits?|profits?|wallet|billetera|ganancias)\b",
+    r"\b(?:position siz\w*|lot size|lotaje|bigger range|rango más amplio)\b",
+    r"\b(?:timer|temporizador|paints?|pinta)\b",
+    r"\b(?:survive|survival|sobreviv\w*|supervivencia)\b",
+    r"\b(?:demo|practice|practic\w*)\b",
+    r"\b(?:wait for|waiting for|watch for|only if|esper\w*)\b",
+    r"\b(?:buy|sell|compra\w*|venta\w*)\b",
+    r"\batm\b",
+)
+_SHOUTOUT_RE = re.compile(
+    r"\b(?:congratulations|congrats|shout[ -]?outs?|welcome back|welcome to the stream|"
+    r"follow me|subscribe|like and share|giveaway|felicidades|felicitaciones|"
+    r"saludos a|síganme|sígueme|suscr[ií]bete)\b", re.I
+)
+_MOTIVATION_RE = re.compile(
+    r"\b(?:ruthless|believe in yourself|dream\w*|never give up|steps ahead|"
+    r"prepare\w* for war|be prepared|you can do it|motivation|motivación|nunca te rindas)\b", re.I
+)
+
+
+def score_clip_content(clip: dict[str, Any]) -> int:
+    """Deterministic educational score: reward teaching, penalize shout-outs and pure motivation."""
+    text = clip_text(clip).lower()
+    hits = sum(1 for pat in _INSTRUCTIONAL_CONCEPTS if re.search(pat, text, re.I))
+    shoutouts = len(_SHOUTOUT_RE.findall(text))
+    motivation = len(_MOTIVATION_RE.findall(text))
+    score = min(hits, 10) * 2 - shoutouts * 8 - motivation * 2
+    if hits <= 1:
+        score -= 4
+    return int(score)
+
+
+# ---------------------------------------------------------------------------
+# Word-timestamp sentence boundaries
+# ---------------------------------------------------------------------------
+
+_DANGLING_END_WORDS = frozenset({
+    "and", "or", "but", "because", "the", "a", "an", "to", "of", "if", "when",
+    "that", "is", "are", "was", "were", "with", "for", "in", "on", "at", "my",
+    "your", "our", "their", "uh", "um", "so", "as", "than", "then", "i", "we",
+    "you", "it's", "gonna", "going", "will", "like", "what", "why", "how",
+    "y", "o", "pero", "porque", "el", "la", "los", "las", "de", "que", "si",
+})
+
+
+def _norm_word(word: str) -> str:
+    return re.sub(r"[^a-z0-9áéíóúñü%']+", "", str(word).lower().replace("’", "'"))
+
+
+def _terminal_punctuation(text: str) -> bool:
+    t = str(text or "").strip().rstrip('"”’)]')
+    if not t or t.endswith("...") or t.endswith("…"):
+        return False
+    return t[-1] in ".!?"
+
+
+def transcribe_clip_window(
+    audio_src: Path,
+    audio_start_s: float,
+    dur_s: float,
+    *,
+    whisper_model_name: str = "tiny.en",
+) -> dict[str, Any]:
+    """Transcribe one audio window once, retaining actual faster-whisper word timestamps."""
+    try:
+        from faster_whisper import WhisperModel  # type: ignore
+        import tempfile, wave
+        import numpy as np  # type: ignore
+    except Exception:
+        return {"words": [], "reason": "faster_whisper_unavailable", "available": 0.0}
+    info = probe_streams(audio_src) if audio_src and Path(audio_src).is_file() else {"has_audio": False, "duration": 0.0}
+    if not info.get("has_audio") or float(info.get("duration") or 0.0) < 2.0:
+        return {"words": [], "reason": "audio_unavailable", "available": 0.0}
+    a_seek = float(audio_start_s) if float(info["duration"]) > float(audio_start_s) + 3.0 else 0.0
+    available = max(0.0, float(info["duration"]) - a_seek)
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=True) as tf:
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-y", "-ss", f"{a_seek:.3f}", "-i", str(audio_src),
+            "-t", f"{min(float(dur_s), available):.3f}",
+            "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", tf.name,
+        ], check=True, capture_output=True, timeout=60)
+        with wave.open(tf.name, "rb") as wf:
+            pcm = wf.readframes(wf.getnframes())
+    audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+    if audio.size == 0 or float(np.sqrt(np.mean(audio * audio))) < 0.005:
+        return {"words": [], "reason": "silent_audio", "available": available}
+    model = WhisperModel(whisper_model_name, device="cpu", compute_type="int8")
+    segs, _ = model.transcribe(audio, beam_size=1, vad_filter=False, word_timestamps=True, language="en")
+    words: list[dict[str, Any]] = []
+    for seg in segs:
+        for w in seg.words or []:
+            txt = str(w.word).strip()
+            if txt:
+                words.append({"start": round(float(w.start), 3), "end": round(float(w.end), 3), "word": txt})
+    return {"words": words, "reason": "" if words else "no_spoken_words", "available": available}
+
+
+def _caption_sentence_matches(words: list[dict[str, Any]], cues_en: list[Any] | None) -> set[int]:
+    """Find spoken words matching translated-caption sentence endings when Whisper omits punctuation."""
+    import difflib
+
+    cap: list[tuple[str, bool, float]] = []
+    for cue in cues_en or []:
+        if not isinstance(cue, (list, tuple)) or len(cue) < 3:
+            continue
+        toks = str(cue[2]).split()
+        for j, tok in enumerate(toks):
+            n = _norm_word(tok)
+            if n:
+                frac = (j + 1) / max(1, len(toks))
+                t = float(cue[0]) + (float(cue[1]) - float(cue[0])) * frac
+                # A cue may split a sentence: only punctuation marks a real sentence end.
+                cap.append((n, _terminal_punctuation(tok), t))
+    spoken = [_norm_word(str(w["word"])) for w in words]
+    matches: set[int] = set()
+    sm = difflib.SequenceMatcher(None, [c[0] for c in cap], spoken, autojunk=False)
+    mapping: dict[int, int] = {}
+    for block in sm.get_matching_blocks():
+        for k in range(block.size):
+            mapping[block.a + k] = block.b + k
+    for ci, (_, is_end, t) in enumerate(cap):
+        if not is_end or ci not in mapping:
+            continue
+        wi = mapping[ci]
+        # Require two consecutive matching words immediately before this ending.
+        previous_matches = ci > 0 and mapping.get(ci - 1) == wi - 1
+        if previous_matches and abs(float(words[wi]["end"]) - t) <= 4.0:
+            raw = str(words[wi]["word"]).strip()
+            if not raw.endswith((",", ";", ":", "...", "…")):
+                matches.add(wi)
+    return matches
+
+
+def word_sentence_boundaries(
+    words: list[dict[str, Any]],
+    *,
+    cues_en: list[Any] | None = None,
+    min_dur_s: float = 28.0,
+    max_dur_s: float = 44.5,
+) -> list[dict[str, Any]]:
+    """Return safe cuts after complete spoken sentences, with a tail for the 0.35 s fade."""
+    caption_ends = _caption_sentence_matches(words, cues_en)
+    out: list[dict[str, Any]] = []
+    for i, w in enumerate(words):
+        end = float(w["end"])
+        raw = str(w["word"]).strip()
+        norm = _norm_word(raw)
+        nxt = float(words[i + 1]["start"]) if i + 1 < len(words) else None
+        gap = (nxt - end) if nxt is not None else None
+        punctuated = _terminal_punctuation(raw)
+        matched = i in caption_ends
+        long_pause = (
+            gap is not None and gap >= 1.2
+            and not raw.endswith((",", ";", ":", "...", "…"))
+            and norm not in _DANGLING_END_WORDS
+        )
+        if not (punctuated or matched or long_pause):
+            continue
+        # Never accept punctuation on a clearly unfinished connector.
+        if norm in {"and", "or", "but", "because", "the", "to", "of", "if", "when", "uh", "um"}:
+            continue
+        if end < min_dur_s - 1.0 or end > max_dur_s:
+            continue
+
+        if nxt is None:
+            # No evidence of what follows; only trust explicit punctuation, within the file.
+            if not punctuated:
+                continue
+            tail = min(0.55, max_dur_s - end)
+        else:
+            available_gap = nxt - end
+            if available_gap < -0.02:
+                continue
+            tail = min(0.55, max(0.0, available_gap - 0.04))
+        cut = end + tail
+        cut = min(cut, max_dur_s)
+        if cut < end or cut < min_dur_s or cut > max_dur_s:
+            continue
+        # Prefer room for the existing fade; a very short gap would attenuate the last word.
+        context = " ".join(str(x["word"]) for x in words[max(0, i - 11):i + 1])
+        out.append({
+            "cut": round(cut, 3),
+            "word_end": round(end, 3),
+            "next_word_start": round(nxt, 3) if nxt is not None else None,
+            "tail": round(cut - end, 3),
+            "sentence_end": context,
+            "evidence": "punctuation" if punctuated else ("caption_alignment" if matched else "speech_pause"),
+        })
+    return out
+
+
+def assert_clean_sentence_end(
+    cut: float,
+    words: list[dict[str, Any]],
+    *,
+    cues_en: list[Any] | None = None,
+    min_dur_s: float = 28.0,
+    max_dur_s: float = 44.5,
+) -> dict[str, Any]:
+    """Raise unless the final cut preserves a complete sentence and excludes the next word."""
+    for b in word_sentence_boundaries(words, cues_en=cues_en, min_dur_s=min_dur_s, max_dur_s=max_dur_s):
+        if abs(float(cut) - float(b["cut"])) <= 0.002:
+            crossed = any(float(w["start"]) < float(cut) < float(w["end"]) - 0.001 for w in words)
+            if not crossed:
+                return b
+    raise ConversionSafetyError(f"Clip end guard failed: {float(cut):.3f}s is not a complete sentence boundary")
+
+
 def select_unclipped_live_moment(
     manifest: dict[str, Any],
     lang: str,
@@ -279,21 +520,68 @@ def select_unclipped_live_moment(
 
     hist = history if history is not None else load_clip_history()
     d = when.date() if isinstance(when, dt.datetime) else when
+    if lang == "es":
+        pool = [c for c in pool if not has_burned_english_text(c)]
+        if not pool:
+            raise ConversionSafetyError("No Spanish-safe Coach Zuri clip without burned-in English text")
     slot_offset = {"morning_open": 0, "midday_recap": 1, "evening_zuri": 2}.get(str(slot or ""), 0)
     lang_offset = 0 if lang == "es" else 3
     start_idx = (d.toordinal() + slot_offset + lang_offset) % len(pool)
 
     # Rotate starting at deterministic daily/slot/lang offset and pick first unused moment
     ordered = [pool[(start_idx + i) % len(pool)] for i in range(len(pool))]
+
+    def tiers(candidates: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+        groups: list[list[dict[str, Any]]] = []
+        if lang == "es":
+            layouts = [
+                [c for c in candidates if c.get("layout") == "six_panel_split"],
+                [c for c in candidates if c.get("layout") != "six_panel_split"],
+            ]
+        else:
+            layouts = [candidates]
+        for group in layouts:
+            # Keep rotation among instructional clips; use low-value clips only as a last resort.
+            good = [c for c in group if score_clip_content(c) >= 4]
+            other = sorted(
+                [c for c in group if score_clip_content(c) < 4],
+                key=lambda c: -score_clip_content(c),
+            )
+            groups.extend([good, other])
+        return [g for g in groups if g]
+
+    unused: list[dict[str, Any]] = []
     for cand in ordered:
         vid = str(cand.get("video_id") or manifest.get("source_audio_video_id") or "")
-        s = float(cand.get("start_s", 0.0))
-        e = float(cand.get("end_s", 0.0))
-        if not is_moment_used(vid, s, e, hist, lang=lang):
-            return dict(cand)
+        st = float(cand.get("start_s", 0.0))
+        en = float(cand.get("end_s", 0.0))
+        if not is_moment_used(vid, st, en, hist, lang=lang):
+            unused.append(cand)
 
-    # If all moments for this lang have been used, cycle least-recently-used cleanly
-    return dict(ordered[0])
+    # Prefer any unused instructional clip over repeating one, then prefer clean chart layouts.
+    instructional_unused = [c for c in unused if score_clip_content(c) >= 4]
+    if instructional_unused:
+        return dict(tiers(instructional_unused)[0][0])
+
+    def last_used(c: dict[str, Any]) -> int:
+        latest = -1
+        vid = str(c.get("video_id") or manifest.get("source_audio_video_id") or "")
+        for i, entry in enumerate(hist):
+            if lang and entry.get("lang") and str(entry.get("lang")) != lang:
+                continue
+            if entry.get("clip_id") == c.get("id") or (
+                str(entry.get("video_id") or "") == vid
+                and is_moment_used(vid, float(c.get("start_s", 0)), float(c.get("end_s", 0)), [entry], lang=lang)
+            ):
+                latest = i
+        return latest
+
+    instructional = [c for c in ordered if score_clip_content(c) >= 4]
+    preferred = instructional or unused or ordered
+    group = tiers(preferred)[0]
+    if preferred is unused:
+        return dict(group[0])
+    return dict(min(group, key=last_used))
 
 
 # ---------------------------------------------------------------------------
@@ -449,6 +737,8 @@ def snap_clip_end_to_clean_boundary(
     min_dur_s: float = 28.0,
     max_dur_s: float = 46.0,
     search_window_s: float = 4.5,
+    word_timings: list[dict[str, Any]] | None = None,
+    source_cues_en: list[Any] | None = None,
 ) -> float:
     """Snap Coach Zuri's clip duration strictly to a clean sentence boundary or speech pause.
 
@@ -457,6 +747,22 @@ def snap_clip_end_to_clean_boundary(
     around target_dur_s. Always returns a duration within [min_dur_s, max_dur_s] (when
     target_dur_s >= min_dur_s).
     """
+    if word_timings is not None:
+        boundaries = word_sentence_boundaries(
+            word_timings,
+            cues_en=source_cues_en,
+            min_dur_s=float(min_dur_s),
+            max_dur_s=float(max_dur_s),
+        )
+        if not boundaries:
+            raise ConversionSafetyError(
+                f"No complete sentence boundary between {float(min_dur_s):.1f}s and {float(max_dur_s):.1f}s"
+            )
+        # Prefer a boundary with enough silence for the fade, then the latest one.
+        comfortable = [b for b in boundaries if b["tail"] >= 0.22]
+        chosen = max(comfortable or boundaries, key=lambda b: b["cut"])
+        return float(chosen["cut"])
+
     target = max(10.0, float(target_dur_s))
     lo = min(target, max(10.0, float(min_dur_s)))
     hi = max(lo, min(float(max_dur_s), target + 0.8))
@@ -679,6 +985,7 @@ def verify_captions_match_clip_window(
     cues_es: list[Any] | None = None,
     min_overlap: float = 0.22,
     whisper_model_name: str = "tiny.en",
+    precomputed_words: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Verify that caption cues genuinely match the actual English audio in [audio_start_s, audio_start_s+dur_s].
 
@@ -729,9 +1036,12 @@ def verify_captions_match_clip_window(
     if audio.size == 0 or float(np.sqrt(np.mean(audio * audio))) < 0.005:
         return {"verified": False, "reason": "silent_audio", "overlap": None}
 
-    model = WhisperModel(whisper_model_name, device="cpu", compute_type="int8")
-    segs, _ = model.transcribe(audio, beam_size=1, vad_filter=False)
-    transcript = " ".join(s.text.strip() for s in segs if s.text.strip()).strip()
+    if precomputed_words is not None:
+        transcript = " ".join(str(w["word"]).strip() for w in precomputed_words).strip()
+    else:
+        model = WhisperModel(whisper_model_name, device="cpu", compute_type="int8")
+        segs, _ = model.transcribe(audio, beam_size=1, vad_filter=False)
+        transcript = " ".join(s.text.strip() for s in segs if s.text.strip()).strip()
     tr_tokens = _content_tokens(transcript)
     if len(tr_tokens) < 4:
         return {"verified": False, "reason": "too_few_spoken_words", "overlap": None, "transcript_sample": transcript[:200]}

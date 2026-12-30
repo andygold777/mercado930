@@ -2313,6 +2313,64 @@ def _render_host_ab_segment(
     return out_mp4, round(tts_dur, 3), "closed_mouth_ken_burns_tts"
 
 
+def _conversion_safety_fallback(fn):
+    """Retry a failed content guard with a verified, bundled six-panel A+B clip."""
+    import functools
+    import inspect
+
+    sig = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def wrapped(*args, **kwargs):
+        import zuri_live_clipper as zlc
+
+        try:
+            return fn(*args, **kwargs)
+        except zlc.ConversionSafetyError as first_error:
+            bound = sig.bind(*args, **kwargs)
+            bound.apply_defaults()
+            call = dict(bound.arguments)
+            failed = {str(getattr(first_error, "clip_id", "") or "")}
+            print(f"[viral_clipping] content safety gate: {first_error}; retrying verified six-panel clip")
+            last_error = first_error
+            manifest = load_zuri_manifest(call.get("manifest_path"))
+            safe = [
+                c for c in manifest.get("live_stream_clips") or []
+                if c.get("layout") == "six_panel_split"
+                and c.get("fallback_video")
+                and c.get("transcript_verified")
+                and not zlc.has_burned_english_text(c)
+                and zlc.score_clip_content(c) >= 4
+            ]
+            safe.sort(key=lambda c: 0 if c.get("id") == "live_spx_paired_accuracy" else 1)
+            for cand in safe:
+                cid = str(cand.get("id"))
+                if cid in failed:
+                    continue
+                failed.add(cid)
+                retry = dict(call)
+                retry["clip_id"] = cid
+                retry["work"] = Path(call["work"]) / f"safety_{cid}"
+                try:
+                    result = fn(**retry)
+                except zlc.ConversionSafetyError as exc:
+                    last_error = exc
+                    continue
+                result["safety_fallback"] = {
+                    "used": True,
+                    "reason": str(first_error),
+                    "failed_clip_id": str(getattr(first_error, "clip_id", "") or ""),
+                    "selected_clip_id": cid,
+                }
+                return result
+            raise zlc.ConversionSafetyError(
+                f"Content safety gate blocked publication; no verified clip passed: {last_error}"
+            ) from last_error
+
+    return wrapped
+
+
+@_conversion_safety_fallback
 def render_viral_short(
     lang: str,
     work: Path,
@@ -2600,6 +2658,81 @@ def render_viral_short(
                 "refusing to substitute generic B-roll or mismatched clip audio"
             )
 
+        import conversion_upgrade as cu
+
+        if lang == "es" and zlc.has_burned_english_text(zuri_clip):
+            err = zlc.ConversionSafetyError(
+                f"Spanish Short rejected: {zuri_clip.get('id')} contains burned-in English text"
+            )
+            err.clip_id = str(zuri_clip.get("id") or "")
+            raise err
+
+        # Transcribe once before choosing the intro, rule and captions. All three
+        # are derived only from the portion of Coach Zuri's speech that will remain.
+        try:
+            pre_proof = cu.resolve_proof_asset(proof_asset)
+            pre_proof_dur = 2.8 if pre_proof is not None else 0.0
+            speech = zlc.transcribe_clip_window(
+                clip_audio_src, clip_a_start, min(45.5, max(44.5, z_end - z_start + 1.5))
+            )
+            spoken_words = list(speech.get("words") or [])
+            cues_en_full = list(zuri_clip.get("cues_en") or [])
+            boundary_min = 32.0 if is_host_ab else 30.0
+            boundary_max = (
+                min(43.5 - pre_proof_dur, 43.5)
+                if is_host_ab else float(SHORT_TARGET_MAX_S - closing_dur)
+            )
+            if float(speech.get("available") or 0) > 0:
+                boundary_max = min(boundary_max, float(speech["available"]))
+            end_boundary: dict[str, Any] = {}
+            early_z_dur: float | None = None
+            source_for_lesson = dict(zuri_clip)
+            if spoken_words:
+                early_z_dur = zlc.snap_clip_end_to_clean_boundary(
+                    clip_audio_src,
+                    clip_a_start,
+                    min(boundary_max, max(boundary_min, z_end - z_start)),
+                    cues=cues_en_full,
+                    min_dur_s=boundary_min,
+                    max_dur_s=boundary_max,
+                    word_timings=spoken_words,
+                    source_cues_en=cues_en_full,
+                )
+                end_boundary = zlc.assert_clean_sentence_end(
+                    early_z_dur, spoken_words, cues_en=cues_en_full,
+                    min_dur_s=boundary_min, max_dur_s=boundary_max,
+                )
+                source_for_lesson["spoken_words"] = [
+                    w for w in spoken_words if float(w["end"]) <= early_z_dur + 0.001
+                ]
+                for key in ("cues_en", "cues_es"):
+                    source_for_lesson[key] = [
+                        c for c in (zuri_clip.get(key) or [])
+                        if float(c[0]) < float(end_boundary["word_end"]) - 0.1
+                    ]
+            elif speech.get("reason") == "faster_whisper_unavailable":
+                raise zlc.ConversionSafetyError("Cannot verify sentence ending: faster-whisper is unavailable")
+            elif speech.get("reason") == "no_spoken_words":
+                raise zlc.ConversionSafetyError("Cannot verify sentence ending: no spoken words recognized")
+
+            conv_pkg = cu.build_conversion_package(
+                lang=lang,
+                zuri_clip=source_for_lesson,
+                when=when,
+                slot=str((package or {}).get("slot") or slot or ""),
+                weights_path=conversion_weights_path,
+                cta_override=cta_override,
+                proof_asset=proof_asset,
+            )
+            cu.assert_lesson_grounded(conv_pkg["lesson"], source_for_lesson, lang, dur_s=early_z_dur)
+        except Exception as exc:
+            if not isinstance(exc, zlc.ConversionSafetyError):
+                err = zlc.ConversionSafetyError(f"Conversion content guard failed: {exc}")
+                err.clip_id = str(zuri_clip.get("id") or "")
+                raise err from exc
+            exc.clip_id = str(zuri_clip.get("id") or "")
+            raise
+
         hook = select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)
         blazer_id = blazer_for_shirt(hook["shirt"])
         headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
@@ -2616,17 +2749,6 @@ def render_viral_short(
         cached_intro_clip: Path | None = None
         cached_outro_clip: Path | None = None
 
-        import conversion_upgrade as cu
-
-        conv_pkg = cu.build_conversion_package(
-            lang=lang,
-            zuri_clip=zuri_clip,
-            when=when,
-            slot=str((package or {}).get("slot") or slot or ""),
-            weights_path=conversion_weights_path,
-            cta_override=cta_override,
-            proof_asset=proof_asset,
-        )
         series_info = conv_pkg["series"]
         lesson_info = conv_pkg["lesson"]
         cta_info = conv_pkg["cta"]
@@ -2688,23 +2810,54 @@ def render_viral_short(
         # Snap Coach Zuri clip end strictly to a clean sentence boundary / speech pause
         # so Coach Zuri NEVER cuts off mid-word (e.g. "First...").
         cues_raw = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
-        z_dur = zlc.snap_clip_end_to_clean_boundary(
-            clip_audio_src,
-            clip_a_start,
-            z_dur,
-            cues=cues_raw,
-            min_dur_s=28.0 if is_host_ab else 30.0,
-            max_dur_s=(min(44.5, 55.5 - intro_dur - outro_dur) if is_host_ab else SHORT_TARGET_MAX_S - closing_dur),
-        )
+        if early_z_dur is not None:
+            z_dur = early_z_dur
+            try:
+                end_boundary = zlc.assert_clean_sentence_end(
+                    z_dur, spoken_words, cues_en=cues_en_full,
+                    min_dur_s=boundary_min, max_dur_s=boundary_max,
+                )
+                if is_host_ab and intro_dur + z_dur + outro_dur + proof_dur - 0.36 > 55.5:
+                    raise zlc.ConversionSafetyError("Final Short would exceed the 55-second target")
+            except zlc.ConversionSafetyError as exc:
+                exc.clip_id = str(zuri_clip.get("id") or "")
+                raise
+            visible_end = float(end_boundary["word_end"])
+            cues_raw = [c for c in cues_raw if float(c[0]) < visible_end - 0.1]
+        else:
+            # Only synthetic/silent test media reach this legacy path.
+            z_dur = zlc.snap_clip_end_to_clean_boundary(
+                clip_audio_src,
+                clip_a_start,
+                z_dur,
+                cues=cues_raw,
+                min_dur_s=28.0 if is_host_ab else 30.0,
+                max_dur_s=(min(44.5, 55.5 - intro_dur - outro_dur) if is_host_ab else SHORT_TARGET_MAX_S - closing_dur),
+            )
 
         # CRITICAL GUARD: verify captions genuinely match the resolved audio window
-        caption_verification = zlc.verify_captions_match_clip_window(
-            audio_src=clip_audio_src,
-            audio_start_s=clip_a_start,
-            dur_s=z_dur,
-            cues_en=zuri_clip.get("cues_en") or [],
-            cues_es=zuri_clip.get("cues_es") if lang == "es" else None,
-        )
+        try:
+            if spoken_words:
+                caption_verification = zlc.verify_captions_match_clip_window(
+                    audio_src=clip_audio_src,
+                    audio_start_s=clip_a_start,
+                    dur_s=z_dur,
+                    cues_en=[c for c in (zuri_clip.get("cues_en") or []) if float(c[0]) < z_dur - 0.15],
+                    cues_es=cues_raw if lang == "es" else None,
+                    precomputed_words=source_for_lesson["spoken_words"],
+                )
+            else:
+                caption_verification = zlc.verify_captions_match_clip_window(
+                    audio_src=clip_audio_src,
+                    audio_start_s=clip_a_start,
+                    dur_s=z_dur,
+                    cues_en=zuri_clip.get("cues_en") or [],
+                    cues_es=zuri_clip.get("cues_es") if lang == "es" else None,
+                )
+        except RuntimeError as exc:
+            err = zlc.ConversionSafetyError(str(exc))
+            err.clip_id = str(zuri_clip.get("id") or "")
+            raise err from exc
 
         zuri_cues = [
             (float(s), min(z_dur, float(e)), str(t), int(hl))
@@ -2873,6 +3026,12 @@ def render_viral_short(
             "outro_clip": str(cached_outro_clip.name) if is_host_ab and cached_outro_clip else "",
             "pip_motion_diffs": pip_motion_diffs,
             "caption_verification": caption_verification,
+            "end_boundary": end_boundary,
+            "content_score": zlc.score_clip_content(zuri_clip),
+            "has_burned_english_text": zlc.has_burned_english_text(zuri_clip),
+            "rule_source_quote": lesson_info.get("source_quote", ""),
+            "rule_source_start_s": lesson_info.get("source_start_s", ""),
+            "rule_source_end_s": lesson_info.get("source_end_s", ""),
             "rule_card": lesson_info["rule_card"],
             "apply_tomorrow": lesson_info["apply_tomorrow"],
             "cta_id": cta_info["id"],

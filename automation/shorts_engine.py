@@ -5792,6 +5792,11 @@ def main(argv=None) -> int:
             mode_used = "recap"
             log(f"Viral clipping render ok (format={v10_result.get('format_used')}, clip={v10_result.get('zuri_clip_id') or v10_result.get('breakdown_script_id')})")
         except Exception as e:
+            import zuri_live_clipper as _content_guard
+
+            if isinstance(e, _content_guard.ConversionSafetyError):
+                log(f"Content safety gate blocked auto-post: {e}")
+                return 1
             v10_result = None
             log(f"Viral clipping unavailable, falling back to v12/studio engine: {e}")
     if v10_result is None and engine_choice in ("studio", "viral") and args.mode != "clip":

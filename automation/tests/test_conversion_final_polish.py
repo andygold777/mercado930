@@ -1,0 +1,185 @@
+"""Regression tests for sentence endings, Spanish source selection and grounded rules."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+sys.path.insert(0, str(HERE.parent))
+
+import conversion_upgrade as cu
+import viral_clipping as vc
+import zuri_live_clipper as zlc
+
+
+def W(tokens):
+    return [{"start": s, "end": e, "word": w} for s, e, w in tokens]
+
+
+class FinalPolishTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.manifest = json.loads((REPO / "automation" / "zuri_clip_pool.json").read_text(encoding="utf-8"))
+        cls.clips = {c["id"]: c for c in cls.manifest["live_stream_clips"]}
+
+    def test_word_boundary_ends_on_complete_sentence(self):
+        words = W([
+            (30, 31, "Wait"), (31, 32, "here."),
+            (33, 34, "Use"), (34, 35.5, "entries."),
+            (37, 38.2, "because"), (40, 40.3, "And"),
+            (40.3, 41.5, "then"), (41.5, 43, "that"),
+        ])
+        cut = zlc.snap_clip_end_to_clean_boundary(
+            Path("/nonexistent"), 0, 42, min_dur_s=28, max_dur_s=43.5, word_timings=words
+        )
+        self.assertAlmostEqual(cut, 36.05, places=2)
+        end = zlc.assert_clean_sentence_end(cut, words, min_dur_s=28, max_dur_s=43.5)
+        self.assertEqual(end["word_end"], 35.5)
+        for bad in (35.0, 37.4, 38.7, 42.0):
+            with self.assertRaises(zlc.ConversionSafetyError):
+                zlc.assert_clean_sentence_end(bad, words, min_dur_s=28, max_dur_s=43.5)
+
+    def test_no_complete_sentence_fails_closed(self):
+        with self.assertRaises(zlc.ConversionSafetyError):
+            zlc.snap_clip_end_to_clean_boundary(
+                Path("/none"), 0, 40, min_dur_s=28, max_dur_s=43.5,
+                word_timings=W([(32, 33, "And"), (33, 34, "then"), (35.5, 36, "the")]),
+            )
+
+    def test_caption_alignment_recovers_missing_punctuation(self):
+        words = W([(35, 35.5, "We're"), (35.5, 36, "waiting"), (36, 36.2, "for"),
+                   (36.2, 36.5, "the"), (36.5, 37, "timer"), (37.6, 38, "Now"), (38, 39, "go")])
+        cut = zlc.snap_clip_end_to_clean_boundary(
+            Path("/none"), 0, 38, min_dur_s=32, max_dur_s=38.5,
+            word_timings=words, source_cues_en=[[35, 37.2, "We're waiting for the timer.", 0]],
+        )
+        self.assertGreater(cut, 37)
+        self.assertLess(cut, 37.6)
+
+    def test_spanish_selection_excludes_burned_english_after_history_exhaustion(self):
+        hist = []
+        for offset in range(12):
+            chosen = zlc.select_unclipped_live_moment(
+                self.manifest, "es", dt.date(2026, 12, 30) + dt.timedelta(days=offset), history=hist
+            )
+            self.assertFalse(zlc.has_burned_english_text(chosen))
+            self.assertEqual(chosen["layout"], "six_panel_split")
+            hist.append({"video_id": chosen["video_id"], "start_s": chosen["start_s"],
+                         "end_s": chosen["end_s"], "clip_id": chosen["id"], "lang": "es"})
+        english = zlc.select_unclipped_live_moment(
+            self.manifest, "en", dt.date(2026, 12, 30), history=[], clip_id="warroom_ruthless_risk_44s"
+        )
+        self.assertTrue(zlc.has_burned_english_text(english))
+
+    def test_instructional_content_outranks_shoutouts_and_motivation(self):
+        def clip(name, start, text):
+            return {"id": name, "layout": "six_panel_split", "video_id": name,
+                    "start_s": start, "end_s": start + 40, "transcript": text}
+        teaching = clip("lesson", 0, "Wait for the pullback and confirm the entry. Keep your risk small.")
+        shout = clip("shout", 100, "Nicole, congratulations on your $9. Shout out to everyone. Follow me.")
+        motivation = clip("motivation", 200, "The market is ruthless. Never give up. Believe in yourself.")
+        self.assertGreater(zlc.score_clip_content(teaching), zlc.score_clip_content(shout))
+        self.assertGreater(zlc.score_clip_content(teaching), zlc.score_clip_content(motivation))
+        self.assertLess(
+            zlc.score_clip_content(clip("mixed", 0, teaching["transcript"] + " Congratulations.")),
+            zlc.score_clip_content(teaching),
+        )
+        manifest = {"live_stream_clips": [shout, teaching, motivation]}
+        for i in range(3):
+            chosen = zlc.select_unclipped_live_moment(
+                manifest, "es", dt.date(2026, 12, 30) + dt.timedelta(days=i), history=[]
+            )
+            self.assertEqual(chosen["id"], "lesson")
+
+    def test_every_pool_rule_has_supporting_quote_and_rejects_tampering(self):
+        for clip in self.clips.values():
+            for lang in ("es", "en"):
+                lesson = cu.extract_clip_lesson(clip, lang)
+                self.assertTrue(lesson["source_quote"])
+                cu.assert_lesson_grounded(lesson, clip, lang)
+                changed = dict(lesson, rule_card="REGLA: Si no cortas la pérdida pequeña, el mercado te vacía la cuenta.")
+                with self.assertRaises(RuntimeError):
+                    cu.assert_lesson_grounded(changed, clip, lang)
+        ruthless = self.clips["warroom_ruthless_risk_44s"]
+        lesson = cu.extract_clip_lesson(ruthless, "es")
+        self.assertNotIn("cortas", lesson["rule_card"].lower())
+        with self.assertRaises(RuntimeError):
+            cu.assert_lesson_grounded(lesson, self.clips["live_spx_paired_accuracy"], "es")
+        with self.assertRaises(RuntimeError):
+            cu.assert_lesson_grounded(lesson, ruthless, "es", dur_s=1.0)
+        with self.assertRaises(RuntimeError):
+            cu.extract_clip_lesson({"headline_es": "PROTEGE TU CAPITAL"}, "es")
+
+    def test_actual_audio_overrides_unsupported_caption_rule(self):
+        clip = dict(self.clips["live_spx_paired_accuracy"])
+        clip["spoken_words"] = W([(0, .5, "The"), (.5, 1, "game"), (1, 1.5, "is"),
+                                  (1.5, 2, "survival"), (2, 2.5, "of"), (2.5, 3, "your"), (3, 3.5, "account.")])
+        lesson = cu.extract_clip_lesson(clip, "es")
+        self.assertEqual(lesson["rule_id"], "account_survival")
+        self.assertEqual(lesson["source_origin"], "audio")
+
+    def test_render_path_uses_whisper_words_for_end_boundary(self):
+        spoken = W([(0, 1, "I"), (1, 1.4, "like"), (1.4, 2, "SPX"), (2, 2.5, "paired"),
+                    (2.5, 3, "with"), (3, 3.4, "another"), (3.4, 4, "index."),
+                    (34, 35, "Wait"), (35, 36, "there."), (37, 38, "And"), (38, 42, "then")])
+        manifest = {"source_audio_video": "/nonexistent", "source_audio_video_id": "uoEznOQXQfI",
+                    "chart_sources": [], "live_stream_clips": list(self.clips.values())}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            media = root / "clip.mp4"
+            media.write_bytes(b"0" * 20000)
+            captured = {}
+
+            def stop_at_render(**kwargs):
+                captured.update(kwargs)
+                raise LookupError("stop after boundary verification")
+
+            with (
+                mock.patch.object(vc, "prepare_viral_manifest", return_value=manifest),
+                mock.patch.object(vc, "_render_closing_clip", return_value=root / "closing.mp4"),
+                mock.patch.object(vc, "_render_host_ab_segment", return_value=(media, 5.0, "real_ai_lipsync_clip")),
+                mock.patch.object(zlc, "download_youtube_segment", return_value=media),
+                mock.patch.object(zlc, "transcribe_clip_window", return_value={"words": spoken, "reason": "", "available": 45.0}),
+                mock.patch.object(zlc, "verify_captions_match_clip_window", return_value={"verified": True}),
+                mock.patch.object(zlc, "prepare_reaction_pip_video", return_value=(media, "muse_animated_reaction_pip")),
+                mock.patch.object(zlc, "render_zuri_six_panel_split", side_effect=stop_at_render),
+                mock.patch.object(zlc, "snap_clip_end_to_clean_boundary", wraps=zlc.snap_clip_end_to_clean_boundary) as snap,
+            ):
+                with self.assertRaises(LookupError):
+                    vc.render_viral_short("es", root / "work", root / "out.mp4",
+                                          clip_id="live_spx_paired_accuracy", record_history=False)
+            self.assertEqual(snap.call_args.kwargs["word_timings"], spoken)
+            self.assertAlmostEqual(captured["dur_s"], 36.55, places=2)
+            self.assertEqual(captured["fade_out_s"], 0.35)
+
+    def test_safety_gate_retries_verified_chart_clip_and_blocks_when_all_fail(self):
+        def fake(lang, work, out_mp4, *, clip_id=None, manifest_path=None):
+            if clip_id == "warroom_ruthless_risk_44s":
+                err = zlc.ConversionSafetyError("burned English")
+                err.clip_id = clip_id
+                raise err
+            return {"zuri_clip_id": clip_id}
+
+        result = vc._conversion_safety_fallback(fake)(
+            "es", Path("/tmp/x"), Path("/tmp/x.mp4"), clip_id="warroom_ruthless_risk_44s"
+        )
+        self.assertEqual(result["zuri_clip_id"], "live_spx_paired_accuracy")
+        self.assertTrue(result["safety_fallback"]["used"])
+
+        def always_fail(lang, work, out_mp4, *, clip_id=None, manifest_path=None):
+            err = zlc.ConversionSafetyError("failed")
+            err.clip_id = clip_id or ""
+            raise err
+
+        with self.assertRaises(zlc.ConversionSafetyError):
+            vc._conversion_safety_fallback(always_fail)("es", Path("/tmp/x"), Path("/tmp/x.mp4"))
+
+
+if __name__ == "__main__":
+    unittest.main()

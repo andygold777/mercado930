@@ -441,87 +441,336 @@ INTRO_HOOK_LIBRARY: dict[str, dict[str, Any]] = {
 }
 
 
-def extract_clip_lesson(zuri_clip: dict[str, Any] | None, lang: str) -> dict[str, str]:
-    """Derive one concrete rule + 'how to apply it tomorrow' from the chosen Coach Zuri clip.
+# Faithful rules: every requirement must occur together in one quoted passage.
+# Patterns cover both the coach's English audio (including common ASR spellings)
+# and Spanish captions used only when the audio transcript is unavailable.
+GROUNDED_RULES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "spx_pairing", "topics": ("spx_pairing",), "intro": "confirmation",
+        "evidence": (r"\bspx\b", r"\b(?:pair\w*|emparej\w*)\b"),
+        "reject": r"\b(?:don't|do not|never|no es|no emparej\w*)\s+(?:just\s+)?(?:pair|emparej)",
+        "es": "Empareja SPX con otro índice.",
+        "en": "Pair SPX with another index.",
+        "apply_es": "Cómo aplicarlo mañana: compara SPX con otro índice antes de operar.",
+        "apply_en": "How to apply it tomorrow: compare SPX with another index before trading.",
+        "context": r"\b(?:one of these|another|us30|us 30|nas100|nas 100|now it's 100|índice\w*)\b",
+    },
+    {
+        "id": "atm_pullback", "topics": ("nas_atm_risk", "atm_pullback"), "intro": "confirmation",
+        "evidence": (r"\batm\b", r"\b(?:bigger range|wider range|rango más amplio|rango mas amplio)\b",
+                     r"\b(?:do not|don't|dont|no)\s+(?:risk|arriesg\w*)\b"),
+        "es": "ATM tiene un rango más amplio; no arriesgues demasiado.",
+        "en": "ATM is a wider range; do not risk too much.",
+        "apply_es": "Cómo aplicarlo mañana: en ATM, reduce lo que arriesgas.",
+        "apply_en": "How to apply it tomorrow: risk less when trading ATM.",
+    },
+    {
+        "id": "wallet_barrier", "topics": ("barrier_discipline", "wallet_barrier"), "intro": "discipline",
+        "evidence": (r"\b(?:barrier|barrera)\w*", r"\b(?:wallet|billetera)\b", r"\b(?:profits?|ganancias)\b"),
+        "es": "Al acercarte a tu barrera, pasa las ganancias a tu billetera.",
+        "en": "Near your barrier, move your profits into your wallet.",
+        "apply_es": "Cómo aplicarlo mañana: si te acercas a tu barrera, aparta las ganancias en tu billetera.",
+        "apply_en": "How to apply it tomorrow: near your barrier, set profits aside in your wallet.",
+    },
+    {
+        "id": "demo_practice", "topics": ("demo_discipline",), "intro": "discipline",
+        "evidence": (r"\bdemo\b", r"\b(?:stay on demo|quédate en demo|sigan en demo|sigue en demo)\b"),
+        "es": "Si estás en demo, quédate en demo y practica.",
+        "en": "If you are on demo, stay on demo and practice.",
+        "apply_es": "Cómo aplicarlo mañana: si estás en demo, sigue practicando ahí.",
+        "apply_en": "How to apply it tomorrow: if you are on demo, keep practicing there.",
+    },
+    {
+        "id": "account_survival", "topics": ("account_survival",), "intro": "discipline",
+        "evidence": (r"\b(?:survival|supervivencia)\b", r"\b(?:account|cuenta)\b"),
+        "es": "En trading, lo principal es que tu cuenta sobreviva.",
+        "en": "The whole point of trading is the survival of your account.",
+        "apply_es": "Cómo aplicarlo mañana: antes de operar, prioriza la supervivencia de tu cuenta.",
+        "apply_en": "How to apply it tomorrow: prioritize your account's survival before trading.",
+    },
+    {
+        "id": "wait_for_timer", "topics": ("nas_atm_risk",), "intro": "confirmation",
+        "evidence": (r"\b(?:wait\w*|esper\w*)\b", r"\b(?:timer|temporizador)\b"),
+        "es": "Espera al temporizador.",
+        "en": "Wait for the timer.",
+        "apply_es": "Cómo aplicarlo mañana: espera al temporizador antes de entrar.",
+        "apply_en": "How to apply it tomorrow: wait for the timer before entering.",
+    },
+    {
+        "id": "stop_overrisk", "topics": ("demo_discipline",), "intro": "discipline",
+        "evidence": (r"\b(?:stop risking it all|deja de arriesgarlo todo|dejen de arriesgarlo todo)\b",),
+        "es": "Deja de arriesgarlo todo.",
+        "en": "Stop risking it all.",
+        "apply_es": "Cómo aplicarlo mañana: no arriesgues toda tu cuenta.",
+        "apply_en": "How to apply it tomorrow: do not risk your entire account.",
+    },
+    {
+        "id": "ruthless_market", "topics": ("ruthless_market",), "intro": "discipline",
+        "evidence": (r"\b(?:market|mercado)\b", r"\b(?:take your money|takes your money|quita\w* (?:el|tu) dinero)\b"),
+        "es": "El mercado puede quitarte tu dinero.",
+        "en": "The market can take your money.",
+        "apply_es": "Cómo aplicarlo mañana: recuerda que el mercado puede quitarte tu dinero.",
+        "apply_en": "How to apply it tomorrow: remember that the market can take your money.",
+    },
+    {
+        "id": "market_returns", "topics": ("ruthless_market",), "intro": "discipline",
+        "evidence": (r"\b(?:back in the markets? tomorrow|mañana volvemos al mercado)\b",),
+        "es": "Recuerda: mañana el mercado vuelve a abrir.",
+        "en": "Remember: we are back in the markets tomorrow.",
+        "apply_es": "Cómo aplicarlo mañana: recuerda que habrá otra sesión de mercado.",
+        "apply_en": "How to apply it tomorrow: remember there will be another market session.",
+    },
+)
 
-    Strictly grounded in the clip's actual transcript/cues. Never puts words in Coach Zuri's mouth
-    (e.g., never emits a 1% rule unless the clip transcript actually mentions 1%).
-    """
+
+def _quote_norm(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^\w%áéíóúüñ']+", " ", str(text or "").lower().replace("’", "'"))).strip()
+
+
+def _cue_entries(clip: dict[str, Any], key: str) -> list[str]:
+    out: list[str] = []
+    for cue in clip.get(key) or []:
+        if isinstance(cue, (list, tuple)) and len(cue) >= 3:
+            txt = str(cue[2]).strip()
+        elif isinstance(cue, dict):
+            txt = str(cue.get("text") or "").strip()
+        else:
+            txt = ""
+        if txt:
+            out.append(txt)
+    return out
+
+
+def _split_sentences(text: str) -> list[str]:
+    return [p.strip() for p in re.split(r"(?<=[.!?])\s+", str(text or "").strip()) if p.strip()]
+
+
+def _lesson_passages(clip: dict[str, Any], lang: str) -> list[dict[str, Any]]:
+    """Build contiguous quoted passages from the actual audio transcript or the clip's cues."""
+    units: list[dict[str, Any]] = []
+    origin = "cues"
+    words = clip.get("spoken_words")
+    if words:
+        origin = "audio"
+        cur: list[dict[str, Any]] = []
+        for i, w in enumerate(words):
+            cur.append(w)
+            raw = str(w.get("word") or "").strip()
+            nxt = words[i + 1] if i + 1 < len(words) else None
+            pause = float(nxt["start"]) - float(w["end"]) if nxt is not None else 0.0
+            if nxt is None or raw.endswith((".", "?", "!")) or pause >= 0.65 or (raw.endswith(",") and len(cur) >= 12):
+                units.append({
+                    "text": " ".join(str(x["word"]).strip() for x in cur),
+                    "start": float(cur[0]["start"]),
+                    "end": float(cur[-1]["end"]),
+                })
+                cur = []
+    elif str(clip.get("transcript") or "").strip():
+        origin = "transcript"
+        units = [{"text": t} for t in _split_sentences(str(clip["transcript"]))]
+    else:
+        for key in ("cues_en", f"cues_{lang}", "cues_es"):
+            entries = _cue_entries(clip, key)
+            if entries:
+                for cue in clip.get(key) or []:
+                    if isinstance(cue, (list, tuple)) and len(cue) >= 3:
+                        for t in _split_sentences(str(cue[2])):
+                            units.append({"text": t, "start": float(cue[0]), "end": float(cue[1])})
+                    elif isinstance(cue, dict) and cue.get("text"):
+                        units.extend({"text": t} for t in _split_sentences(str(cue["text"])))
+                origin = key
+                break
+
+    passages: list[dict[str, Any]] = []
+    for width in (1, 2, 3):
+        for i in range(0, len(units) - width + 1):
+            group = units[i:i + width]
+            text = " ".join(u["text"] for u in group).strip()
+            if width > 1 and len(text.split()) > 48:
+                continue
+            p: dict[str, Any] = {"text": text, "origin": origin}
+            if "start" in group[0]:
+                p["start"] = group[0]["start"]
+                p["end"] = group[-1]["end"]
+            passages.append(p)
+    return passages
+
+
+def _rule_matches(spec: dict[str, Any], text: str) -> bool:
+    low = str(text or "").lower().replace("’", "'")
+    if not all(re.search(pat, low) for pat in spec["evidence"]):
+        return False
+    if spec.get("context") and not re.search(spec["context"], low):
+        return False
+    if spec.get("reject") and re.search(spec["reject"], low):
+        return False
+    return True
+
+
+def _grounded_lesson(spec: dict[str, Any], passage: dict[str, Any], lang: str) -> dict[str, str]:
+    prefix = "REGLA: " if lang == "es" else "RULE: "
+    lesson = {
+        "rule_id": str(spec["id"]),
+        "intro_category": str(spec["intro"]),
+        "rule_card": prefix + str(spec[lang]),
+        "apply_tomorrow": str(spec[f"apply_{lang}"]),
+        "source_quote": str(passage["text"]),
+        "source_origin": str(passage["origin"]),
+        "rule_template": str(spec["id"]),
+    }
+    if "start" in passage:
+        lesson["source_start_s"] = f"{float(passage['start']):.3f}"
+        lesson["source_end_s"] = f"{float(passage['end']):.3f}"
+    check_language_separation(lesson["rule_card"], lang)
+    check_language_separation(lesson["apply_tomorrow"], lang)
+    return lesson
+
+
+def _clip_transcript_text(clip: dict[str, Any], lesson: dict[str, str], lang: str) -> str:
+    origin = lesson.get("source_origin", "")
+    if origin == "audio":
+        return " ".join(str(w.get("word") or "").strip() for w in clip.get("spoken_words") or [])
+    if origin == "transcript":
+        return str(clip.get("transcript") or "")
+    if origin in ("cues_en", "cues_es"):
+        return " ".join(" ".join(_split_sentences(t)) for t in _cue_entries(clip, origin))
+    return ""
+
+
+def assert_lesson_grounded(
+    lesson: dict[str, str],
+    clip: dict[str, Any],
+    lang: str,
+    *,
+    dur_s: float | None = None,
+) -> None:
+    """Reject a rule unless its quoted source is inside this window and supports the displayed rule."""
+    quote = str(lesson.get("source_quote") or "").strip()
+    full = _clip_transcript_text(clip, lesson, lang)
+    if not quote or not full or f" {_quote_norm(quote)} " not in f" {_quote_norm(full)} ":
+        raise RuntimeError("Rule card guard failed: source quote is missing from the clip transcript")
+    if dur_s is not None and lesson.get("source_end_s") not in (None, ""):
+        if float(lesson["source_end_s"]) > float(dur_s) + 0.05 or float(lesson.get("source_start_s") or 0) < 0:
+            raise RuntimeError("Rule card guard failed: source quote falls outside the rendered window")
+    template = lesson.get("rule_template") or ""
+    prefix = "REGLA: " if lang == "es" else "RULE: "
+    if template == "clip_paraphrase":
+        body = str(lesson.get("rule_card") or "")
+        if not body.startswith(prefix):
+            raise RuntimeError("Rule card guard failed: unexpected rule card")
+        shown = body[len(prefix):].strip()
+        # Generic cards are verbatim source captions (with terminal punctuation normalized).
+        if _quote_norm(shown) != _quote_norm(quote.rstrip(" .!?")):
+            # Spanish generic fallback stores the displayed Spanish caption separately only
+            # when it was paired with an English audio quote.
+            if not (
+                lang == "es"
+                and lesson.get("source_translation")
+                and _quote_norm(shown) == _quote_norm(str(lesson["source_translation"]).rstrip(" .!?"))
+                and any(_quote_norm(str(lesson["source_translation"])) == _quote_norm(t)
+                        for t in _cue_entries(clip, "cues_es"))
+            ):
+                raise RuntimeError("Rule card guard failed: displayed rule differs from its source")
+        return
+    spec = next((s for s in GROUNDED_RULES if s["id"] == template), None)
+    if spec is None or not _rule_matches(spec, quote):
+        raise RuntimeError("Rule card guard failed: quoted line does not support the rule")
+    if lesson.get("rule_card") != prefix + str(spec[lang]):
+        raise RuntimeError("Rule card guard failed: displayed rule was changed after grounding")
+    if lesson.get("apply_tomorrow") != str(spec[f"apply_{lang}"]):
+        raise RuntimeError("Rule card guard failed: application text was changed after grounding")
+
+
+def extract_clip_lesson(zuri_clip: dict[str, Any] | None, lang: str) -> dict[str, str]:
+    """Choose a rule tied to a quoted line actually present in the Coach Zuri clip window."""
     lang = "es" if lang == "es" else "en"
     clip = zuri_clip or {}
     topic = str(clip.get("topic") or "").strip().lower()
-    headline = str(clip.get(f"headline_{lang}") or clip.get("headline_en") or "").strip()
-    transcript_parts: list[str] = [
-        str(clip.get("transcript") or ""),
-    ]
-    cue_lines: list[str] = []
-    for cues_key in (f"cues_{lang}", "cues_en", "cues_es"):
-        for cue in (clip.get(cues_key) or []):
-            if isinstance(cue, (list, tuple)) and len(cue) >= 3:
-                txt = str(cue[2]).strip()
-                if txt:
-                    transcript_parts.append(txt)
-                    if cues_key == f"cues_{lang}":
-                        cue_lines.append(txt)
-            elif isinstance(cue, dict) and cue.get("text"):
-                txt = str(cue["text"]).strip()
-                if txt:
-                    transcript_parts.append(txt)
-                    if cues_key == f"cues_{lang}":
-                        cue_lines.append(txt)
-    # Include headline/topic only as secondary context when transcript is empty
-    transcript_blob = " ".join(transcript_parts).lower().strip()
-    blob = transcript_blob if transcript_blob else f"{topic} {headline} {clip.get('headline_es', '')} {clip.get('headline_en', '')}".lower()
+    passages = _lesson_passages(clip, lang)
+    ordered = sorted(GROUNDED_RULES, key=lambda s: 0 if topic in s["topics"] else 1)
+    for spec in ordered:
+        for passage in passages:
+            if _rule_matches(spec, passage["text"]):
+                lesson = _grounded_lesson(spec, passage, lang)
+                assert_lesson_grounded(lesson, clip, lang)
+                return lesson
 
-    best_key = ""
-    best_score = 0
-    for key, spec in RULE_LIBRARY.items():
-        kw_hits = sum(1 for kw in spec["keywords"] if kw in blob)
-        if kw_hits <= 0:
+    # No curated rule fits: repeat one complete statement from the clip itself.
+    # Never substitute a headline or an invented generic trading instruction.
+    candidates: list[tuple[dict[str, Any], str]] = []
+    if clip.get("spoken_words") and lang == "es":
+        import difflib
+
+        actual = list(clip["spoken_words"])
+        en = list(clip.get("cues_en") or [])
+        es = list(clip.get("cues_es") or [])
+        for j, cue in enumerate(en):
+            if j >= len(es):
+                break
+            st, en_t = float(cue[0]), float(cue[1])
+            selected = [w for w in actual if float(w["start"]) >= st - 0.35 and float(w["start"]) < en_t - 0.15]
+            if not selected:
+                continue
+            quote = " ".join(str(w["word"]) for w in selected)
+            a, b = set(_quote_norm(cue[2]).split()), set(_quote_norm(quote).split())
+            if not a or len(a & b) / len(a) < 0.55:
+                continue
+            candidates.append((
+                {"text": quote, "origin": "audio", "start": float(selected[0]["start"]), "end": float(selected[-1]["end"])},
+                str(es[j][2]),
+            ))
+    else:
+        key = f"cues_{lang}"
+        if not clip.get("spoken_words") and not clip.get("transcript"):
+            for t in _cue_entries(clip, key):
+                candidates.append(({"text": t, "origin": key}, t))
+        else:
+            for p in passages:
+                candidates.append((p, str(p["text"])))
+
+    for passage, shown in candidates:
+        text = str(shown).strip()
+        if len(text) > 95 or len(text.split()) < 3 or text.endswith(("...", "…", ",", ":")):
             continue
-        score = kw_hits * 2
-        if topic == key:
-            score += 4
-        elif key in topic or (topic and topic in key):
-            score += 2
-        if score > best_score:
-            best_score = score
-            best_key = key
-
-    if best_key and best_score > 0:
-        spec = RULE_LIBRARY[best_key]
-        rule_text = spec["rule_es"] if lang == "es" else spec["rule_en"]
-        apply_text = spec["apply_tomorrow_es"] if lang == "es" else spec["apply_tomorrow_en"]
-        check_language_separation(rule_text, lang)
-        check_language_separation(apply_text, lang)
-        return {
-            "rule_id": best_key,
-            "intro_category": str(spec.get("intro_category") or "confirmation"),
-            "rule_card": rule_text,
+        if lang == "es" and passage["origin"] == "transcript":
+            # A raw transcript without language information is not safe to display as Spanish.
+            continue
+        prefix = "REGLA: " if lang == "es" else "RULE: "
+        clean = text.rstrip(" .")
+        rule = prefix + clean + ("" if clean.endswith(("?", "!")) else ".")
+        apply_text = (
+            f"Cómo aplicarlo mañana: repasa esta frase antes de operar: «{clean}»"
+            if lang == "es"
+            else f"How to apply it tomorrow: review this line before trading: \"{clean}\""
+        )
+        if len(apply_text) > 150:
+            apply_text = (
+                "Cómo aplicarlo mañana: repasa esta frase antes de operar."
+                if lang == "es"
+                else "How to apply it tomorrow: review this line before trading."
+            )
+        lesson = {
+            "rule_id": "clip_paraphrase",
+            "intro_category": "discipline",
+            "rule_card": rule,
             "apply_tomorrow": apply_text,
+            "source_quote": str(passage["text"]),
+            "source_origin": str(passage["origin"]),
+            "rule_template": "clip_paraphrase",
         }
-
-    # Faithful paraphrase from the clip's own headline or key cue (never invent an unrelated rule)
-    source_line = headline or (cue_lines[0] if cue_lines else "")
-    source_line = re.sub(r"\s+", " ", source_line).strip(" .!?:;")
-    if not source_line:
-        source_line = "Protege tu cuenta operando con orden" if lang == "es" else "Protect your account by trading with discipline"
-    if len(source_line) > 74:
-        source_line = source_line[:71].rsplit(" ", 1)[0] + "..."
-    rule_text = f"REGLA: {source_line}." if lang == "es" else f"RULE: {source_line}."
-    apply_text = (
-        "Cómo aplicarlo mañana: sigue el plan del gráfico antes de hacer clic."
-        if lang == "es"
-        else "How to apply it tomorrow: follow the chart plan before clicking."
-    )
-    check_language_separation(rule_text, lang)
-    check_language_separation(apply_text, lang)
-    return {
-        "rule_id": "clip_paraphrase",
-        "intro_category": "discipline",
-        "rule_card": rule_text,
-        "apply_tomorrow": apply_text,
-    }
+        if lang == "es" and passage["origin"] == "audio":
+            lesson["source_translation"] = text
+        if "start" in passage:
+            lesson["source_start_s"] = f"{float(passage['start']):.3f}"
+            lesson["source_end_s"] = f"{float(passage['end']):.3f}"
+        try:
+            check_language_separation(rule, lang)
+            check_language_separation(apply_text, lang)
+            assert_lesson_grounded(lesson, clip, lang)
+        except ValueError:
+            continue
+        return lesson
+    raise RuntimeError("Rule card guard failed: no faithful rule can be tied to this clip's transcript")
 
 
 # ------------------------------------------------------------------ Point 2: Named Series Rotation
