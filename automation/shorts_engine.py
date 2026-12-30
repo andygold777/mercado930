@@ -5587,6 +5587,17 @@ def parse_args(argv=None):
         default="",
         help="Optional path to a pre-generated AI-animated creator reaction PiP MP4",
     )
+    p.add_argument(
+        "--proof-asset",
+        default="",
+        help="Optional path to a real Crucial Markets / VG proof screenshot or video supplied by Andres",
+    )
+    p.add_argument(
+        "--cta-override",
+        default="",
+        choices=["", "calculator", "telegram", "vg_crucial"],
+        help="Optional single-CTA override (default rotates by weekday: Mon/Wed calculator, Tue/Thu telegram, Fri vg_crucial)",
+    )
     return p.parse_args(argv)
 
 
@@ -5774,6 +5785,8 @@ def main(argv=None) -> int:
                 creator_hook_clip=(getattr(args, "creator_hook_clip", "") or None),
                 creator_outro_clip=(getattr(args, "creator_outro_clip", "") or None),
                 creator_reaction_clip=(getattr(args, "creator_reaction_clip", "") or None),
+                proof_asset=(getattr(args, "proof_asset", "") or None),
+                cta_override=(getattr(args, "cta_override", "") or None),
             )
             meta.update(v10_result)
             mode_used = "recap"
@@ -5870,6 +5883,27 @@ def main(argv=None) -> int:
             format_used=str(meta.get("format_used") or ""),
             session=str(slot or ""),
         )
+    if meta.get("series_name") and meta.get("cta_caption"):
+        s_name = str(meta["series_name"]).strip()
+        base_title = str(snippet.get("title") or "").strip()
+        if s_name and s_name.lower() not in base_title.lower():
+            prefixed = f"{s_name}: {base_title}"
+            snippet["title"] = prefixed[:98] if len(prefixed) > 98 else prefixed
+        conv_block_lines = [
+            str(meta.get("rule_card") or "").strip(),
+            str(meta.get("apply_tomorrow") or "").strip(),
+            str(meta.get("cta_caption") or "").strip(),
+            str(meta.get("affiliate_disclosure") or "").strip(),
+        ]
+        conv_block = "\n".join(line for line in conv_block_lines if line)
+        snippet["description"] = f"{conv_block}\n\n{snippet.get('description') or ''}".strip()
+        caption = (
+            f"{s_name} — {meta.get('pain_hook') or ''}\n"
+            f"{meta.get('rule_card') or ''}\n"
+            f"{meta.get('cta_caption') or ''}\n"
+            f"{meta.get('affiliate_disclosure') or ''} {meta.get('closing_disclaimer') or ''}"
+        ).strip()
+
     meta["youtube_title"] = snippet["title"]
     meta["youtube_description"] = snippet["description"]
     meta["youtube_snippet"] = snippet

@@ -2203,7 +2203,19 @@ def _render_host_ab_segment(
     """
     validate_copy(spoken_text, lang)
     env_key = "MERCADO930_CREATOR_INTRO_CLIP" if role == "intro" else "MERCADO930_CREATOR_OUTRO_CLIP"
-    cand_clip = explicit_clip or (os.environ.get(env_key) or "").strip() or None
+    cand_clip: str | Path | None = explicit_clip or (os.environ.get(env_key) or "").strip() or None
+    if cand_clip is None and lang == "es":
+        # Reuse existing pre-rendered Muse lip-synced clips (zero new Higgsfield generations per day)
+        reusable_name = (
+            "andres_blazer01_lipsync_es_sweep.mp4"
+            if role == "intro"
+            else "blazer_01_outro_muse_es.mp4"
+        )
+        for base_dir in (lh.CANONICAL_WARDROBE_DIR, lh.BLAZERS_DIR):
+            cand_path = base_dir / reusable_name
+            if cand_path.exists():
+                cand_clip = cand_path
+                break
     valid_clip = lh.validate_creator_hook_clip(cand_clip)
     blazer_portrait = lh.resolve_blazer_portrait_path(blazer_id)
 
@@ -2334,6 +2346,9 @@ def render_viral_short(
     history_path: Path | None = None,
     record_history: bool = True,
     paired_audio_path: Path | None = None,
+    proof_asset: str | Path | None = None,
+    cta_override: str | None = None,
+    conversion_weights_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Render one viral Short in Format A (reaction), Format B (pure_zuri), or Format C (candle_breakdown)."""
     lang = "es" if lang == "es" else "en"
@@ -2535,14 +2550,39 @@ def render_viral_short(
         outro_mode = "none"
         pip_mode = "none"
 
+        import conversion_upgrade as cu
+
+        conv_pkg = cu.build_conversion_package(
+            lang=lang,
+            zuri_clip=zuri_clip,
+            when=when,
+            slot=str((package or {}).get("slot") or slot or ""),
+            weights_path=conversion_weights_path,
+            cta_override=cta_override,
+            proof_asset=proof_asset,
+        )
+        series_info = conv_pkg["series"]
+        lesson_info = conv_pkg["lesson"]
+        cta_info = conv_pkg["cta"]
+        pain_hook_info = conv_pkg["pain_hook"]
+        proof_info = conv_pkg["proof"]
+        proof_dur = 2.8 if proof_info is not None else 0.0
+
         if is_host_ab:
-            intro_badge_png = zlc.render_host_intro_badge_png(lang=lang, out_png=work / "host_intro_badge.png")
+            intro_badge_png = zlc.render_host_intro_badge_png(
+                lang=lang,
+                out_png=work / "host_intro_badge.png",
+                series_badge=series_info["badge"],
+                pain_hook=pain_hook_info["text"],
+            )
             outro_overlay_png = zlc.render_host_cta_overlay_png(
                 lang=lang,
                 out_png=work / "host_cta_overlay.png",
-                cta_headline=CLOSING_CTA_HEADLINE[lang],
-                cta_pill=CLOSING_CTA_PILL[lang],
-                disclaimer=CLOSING_DISCLAIMER[lang],
+                cta_headline=cta_info["headline"],
+                cta_pill=cta_info["pill"],
+                disclaimer=cta_info["disclaimer"],
+                apply_tomorrow=lesson_info["apply_tomorrow"],
+                cta_reason=cta_info["reason"],
             )
             intro_out, intro_dur, intro_mode = _render_host_ab_segment(
                 role="intro",
@@ -2566,7 +2606,7 @@ def render_viral_short(
                 explicit_clip=creator_outro_clip,
                 show_captions=False,
             )
-            zuri_budget_max = min(43.5, max(30.0, 55.0 - intro_dur - outro_dur + 0.36))
+            zuri_budget_max = min(43.5 - proof_dur, max(28.0, 55.0 - intro_dur - outro_dur - proof_dur + 0.36))
             z_dur = min(zuri_budget_max, max(28.0, z_end - z_start))
         else:
             z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), max(12.0, z_end - z_start))
@@ -2615,7 +2655,7 @@ def render_viral_short(
                         z_start = float(zuri_clip["start_s"])
                         z_end = float(zuri_clip["end_s"])
                         if is_host_ab:
-                            zuri_budget_max = min(43.5, max(30.0, 55.0 - intro_dur - outro_dur + 0.36))
+                            zuri_budget_max = min(43.5 - proof_dur, max(28.0, 55.0 - intro_dur - outro_dur - proof_dur + 0.36))
                             z_dur = min(zuri_budget_max, max(28.0, z_end - z_start))
                         else:
                             z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), max(12.0, z_end - z_start))
@@ -2688,6 +2728,8 @@ def render_viral_short(
             top_label=top_label,
             bottom_label=bottom_label,
             reaction_pip=is_host_ab,
+            series_badge=series_info["badge"],
+            rule_card=lesson_info["rule_card"],
         )
 
         reaction_pip_mp4: Path | None = None
@@ -2731,11 +2773,29 @@ def render_viral_short(
                 fade_out_s=zlc.DEFAULT_AUDIO_FADE_OUT_S,
             )
 
+        proof_out: Path | None = None
+        if proof_info is not None:
+            proof_out = zlc.render_proof_slot_clip(
+                proof_asset=proof_info,
+                lang=lang,
+                dur_s=proof_dur,
+                work=work,
+                out_mp4=work / "part_proof.mp4",
+            )
+
         raw_out = work / "raw_final.mp4"
         if is_host_ab and intro_out is not None and outro_out is not None:
-            _concat_clips_seamless([intro_out, zuri_out, outro_out], raw_out, xfade_dur=0.18)
+            parts = [intro_out, zuri_out]
+            if proof_out is not None:
+                parts.append(proof_out)
+            parts.append(outro_out)
+            _concat_clips_seamless(parts, raw_out, xfade_dur=0.18)
         else:
-            _concat_clips_seamless([zuri_out, closing_mp4], raw_out, xfade_dur=0.18)
+            parts = [zuri_out]
+            if proof_out is not None:
+                parts.append(proof_out)
+            parts.append(closing_mp4)
+            _concat_clips_seamless(parts, raw_out, xfade_dur=0.18)
         _finalize_video_audio(raw_out, out_mp4)
 
         if record_history:
@@ -2771,11 +2831,27 @@ def render_viral_short(
             "headline": headline,
             "topic": zuri_clip["topic"],
             "duration_s": round(ffprobe_duration(out_mp4), 2),
-            "closing_cta_headline": CLOSING_CTA_HEADLINE[lang],
-            "closing_cta_pill": CLOSING_CTA_PILL[lang],
-            "closing_disclaimer": CLOSING_DISCLAIMER[lang],
+            "closing_cta_headline": cta_info["headline"],
+            "closing_cta_pill": cta_info["pill"],
+            "closing_disclaimer": cta_info["disclaimer"],
             "story_angle": resolved_story_angle,
             "story_hook": resolved_story_hook,
+            "series_id": series_info["id"],
+            "series_name": series_info["name"],
+            "series_badge": series_info["badge"],
+            "rule_id": lesson_info["rule_id"],
+            "rule_card": lesson_info["rule_card"],
+            "apply_tomorrow": lesson_info["apply_tomorrow"],
+            "cta_id": cta_info["id"],
+            "cta_keyword": cta_info["keyword"],
+            "cta_deeplink": cta_info["deeplink"],
+            "cta_caption": cta_info["caption_cta"],
+            "cta_reason": cta_info["reason"],
+            "affiliate_disclosure": cta_info["affiliate_disclosure"],
+            "pain_hook_id": pain_hook_info["id"],
+            "pain_hook": pain_hook_info["text"],
+            "proof_used": proof_out is not None,
+            "proof_asset": str(proof_info["path"]) if proof_info is not None else "",
         }
 
     # Format C: candle_breakdown (Fast MrBeast-paced 9:30 breakdown, 6 rotating scripts)
