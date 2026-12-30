@@ -238,6 +238,7 @@ class ZuriLiveClippingTests(unittest.TestCase):
             with (
                 mock.patch.object(zlc, "probe_streams", return_value={"has_video": True, "has_audio": True, "duration": 45.0}),
                 mock.patch.object(zlc, "_run", side_effect=fake_run),
+                mock.patch.object(zlc, "assert_pip_region_animated", return_value=[12.0, 14.0]),
             ):
                 zlc.render_zuri_six_panel_split(
                     video_src=v,
@@ -302,6 +303,7 @@ class ZuriLiveClippingTests(unittest.TestCase):
                 mock.patch.object(zlc, "snap_clip_end_to_clean_boundary", return_value=38.0),
                 mock.patch.object(zlc, "prepare_reaction_pip_video", return_value=(fake_pip, "muse_animated_reaction_pip")),
                 mock.patch.object(zlc, "render_zuri_six_panel_split", side_effect=fake_six_panel),
+                mock.patch.object(zlc, "assert_pip_region_animated", return_value=[12.0, 14.0]),
                 mock.patch.object(vc, "_concat_clips_seamless", side_effect=lambda parts, out, **_kw: Path(out).write_bytes(b"0" * 20000)),
                 mock.patch.object(vc, "_finalize_video_audio", side_effect=lambda src, dst: Path(dst).write_bytes(b"0" * 20000)),
                 mock.patch.object(vc, "ffprobe_duration", return_value=48.0),
@@ -444,6 +446,7 @@ class ZuriLiveClippingTests(unittest.TestCase):
                     mock.patch.object(zlc, "snap_clip_end_to_clean_boundary", return_value=38.0),
                     mock.patch.object(zlc, "prepare_reaction_pip_video", return_value=(fake_pip, "muse_animated_reaction_pip")),
                     mock.patch.object(zlc, "render_zuri_six_panel_split", side_effect=lambda **kw: Path(kw["out_mp4"]).write_bytes(b"0" * 16000)),
+                    mock.patch.object(zlc, "assert_pip_region_animated", return_value=[12.0, 14.0]),
                     mock.patch.object(vc, "_concat_clips_seamless", side_effect=lambda parts, out, **_kw: Path(out).write_bytes(b"0" * 20000)),
                     mock.patch.object(vc, "_finalize_video_audio", side_effect=lambda src, dst: Path(dst).write_bytes(b"0" * 20000)),
                     mock.patch.object(vc, "ffprobe_duration", return_value=4.3),

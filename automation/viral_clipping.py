@@ -2190,12 +2190,13 @@ def _render_host_ab_segment(
     work: Path,
     out_mp4: Path,
     explicit_clip: str | Path | None = None,
+    cached_clip: str | Path | None = None,
     show_captions: bool = False,
 ) -> tuple[Path, float, str]:
     """Render full-screen 1080x1920 Host Intro or Host CTA Outro for host_zuri_clip.
 
     Priority:
-      1. Real AI lip-synced clip passed via explicit_clip or env var.
+      1. Real AI lip-synced clip passed via explicit_clip, env var, or cached_clip (assets/avatars/).
       2. Live Higgsfield Muse Video 2.0 API when HIGGSFIELD_API_KEY is configured.
       3. Closed-mouth Ken Burns push-in on clean VG blazer portrait + Edge-TTS voiceover
          (ZERO out-of-sync moving lips, ZERO generic B-roll).
@@ -2203,19 +2204,7 @@ def _render_host_ab_segment(
     """
     validate_copy(spoken_text, lang)
     env_key = "MERCADO930_CREATOR_INTRO_CLIP" if role == "intro" else "MERCADO930_CREATOR_OUTRO_CLIP"
-    cand_clip: str | Path | None = explicit_clip or (os.environ.get(env_key) or "").strip() or None
-    if cand_clip is None and lang == "es":
-        # Reuse existing pre-rendered Muse lip-synced clips (zero new Higgsfield generations per day)
-        reusable_name = (
-            "andres_blazer01_lipsync_es_sweep.mp4"
-            if role == "intro"
-            else "blazer_01_outro_muse_es.mp4"
-        )
-        for base_dir in (lh.CANONICAL_WARDROBE_DIR, lh.BLAZERS_DIR):
-            cand_path = base_dir / reusable_name
-            if cand_path.exists():
-                cand_clip = cand_path
-                break
+    cand_clip: str | Path | None = explicit_clip or (os.environ.get(env_key) or "").strip() or cached_clip or None
     valid_clip = lh.validate_creator_hook_clip(cand_clip)
     blazer_portrait = lh.resolve_blazer_portrait_path(blazer_id)
 
@@ -2549,6 +2538,8 @@ def render_viral_short(
         intro_mode = "none"
         outro_mode = "none"
         pip_mode = "none"
+        cached_intro_clip: Path | None = None
+        cached_outro_clip: Path | None = None
 
         import conversion_upgrade as cu
 
@@ -2584,26 +2575,34 @@ def render_viral_short(
                 apply_tomorrow=lesson_info["apply_tomorrow"],
                 cta_reason=cta_info["reason"],
             )
+            cached_intro_clip = conv_pkg["intro_variant"].get("path") or cu.resolve_cached_intro_hook_clip(lesson_info["intro_category"], lang)
+            cached_outro_clip = conv_pkg["outro_variant"].get("path") or cu.resolve_cached_cta_outro_clip(cta_info["id"], lang)
+            if conv_pkg.get("blazer_id"):
+                blazer_id = str(conv_pkg["blazer_id"])
+            intro_spoken = str(pain_hook_info.get("spoken") or HOST_ZURI_INTRO_COPY[lang])
+            outro_spoken = str(cta_info.get("spoken_cta") or HOST_ZURI_OUTRO_COPY[lang])
             intro_out, intro_dur, intro_mode = _render_host_ab_segment(
                 role="intro",
                 lang=lang,
-                spoken_text=HOST_ZURI_INTRO_COPY[lang],
+                spoken_text=intro_spoken,
                 blazer_id=blazer_id,
                 overlay_png=intro_badge_png,
                 work=work,
                 out_mp4=work / "part_host_intro.mp4",
                 explicit_clip=creator_hook_clip,
+                cached_clip=cached_intro_clip,
                 show_captions=True,
             )
             outro_out, outro_dur, outro_mode = _render_host_ab_segment(
                 role="outro",
                 lang=lang,
-                spoken_text=HOST_ZURI_OUTRO_COPY[lang],
+                spoken_text=outro_spoken,
                 blazer_id=blazer_id,
                 overlay_png=outro_overlay_png,
                 work=work,
                 out_mp4=work / "part_host_outro.mp4",
                 explicit_clip=creator_outro_clip,
+                cached_clip=cached_outro_clip,
                 show_captions=False,
             )
             zuri_budget_max = min(43.5 - proof_dur, max(28.0, 55.0 - intro_dur - outro_dur - proof_dur + 0.36))
@@ -2730,6 +2729,7 @@ def render_viral_short(
             reaction_pip=is_host_ab,
             series_badge=series_info["badge"],
             rule_card=lesson_info["rule_card"],
+            style_preset=str((conv_pkg.get("style_preset") or {}).get("id") or "emerald_mid"),
         )
 
         reaction_pip_mp4: Path | None = None
@@ -2798,6 +2798,14 @@ def render_viral_short(
             _concat_clips_seamless(parts, raw_out, xfade_dur=0.18)
         _finalize_video_audio(raw_out, out_mp4)
 
+        pip_motion_diffs: list[float] = []
+        if is_host_ab:
+            pip_motion_diffs = zlc.assert_pip_region_animated(
+                out_mp4,
+                start_s=max(0.5, intro_dur + 0.5),
+                dur_s=max(4.0, z_dur - 1.0),
+            )
+
         if record_history:
             zlc.record_used_moment(
                 video_id=source_vid,
@@ -2807,6 +2815,17 @@ def render_viral_short(
                 lang=lang,
                 path=history_path,
             )
+            cu.record_freshness_usage({
+                "date": when.strftime("%Y-%m-%d"),
+                "lang": lang,
+                "intro_clip": str(cached_intro_clip.name) if is_host_ab and cached_intro_clip else "",
+                "outro_clip": str(cached_outro_clip.name) if is_host_ab and cached_outro_clip else "",
+            "style_preset": str((conv_pkg.get("style_preset") or {}).get("id") or "emerald_mid"),
+                "hook_text": str(pain_hook_info.get("text") or ""),
+                "blazer_id": str(blazer_id),
+                "series_id": str(series_info.get("id") or ""),
+                "style_preset": str((conv_pkg.get("style_preset") or {}).get("id") or "emerald_mid"),
+            })
 
         return {
             "engine_version": "viral_v3_host_zuri_ab" if is_host_ab else "viral_v2_zuri_clip",
@@ -2840,6 +2859,10 @@ def render_viral_short(
             "series_name": series_info["name"],
             "series_badge": series_info["badge"],
             "rule_id": lesson_info["rule_id"],
+            "intro_category": lesson_info["intro_category"],
+            "intro_clip": str(cached_intro_clip.name) if is_host_ab and cached_intro_clip else "",
+            "outro_clip": str(cached_outro_clip.name) if is_host_ab and cached_outro_clip else "",
+            "pip_motion_diffs": pip_motion_diffs,
             "rule_card": lesson_info["rule_card"],
             "apply_tomorrow": lesson_info["apply_tomorrow"],
             "cta_id": cta_info["id"],

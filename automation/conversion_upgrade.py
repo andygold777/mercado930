@@ -25,6 +25,195 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent
 DEFAULT_WEIGHTS_PATH = HERE / "state" / "conversion_weights.json"
 DEFAULT_PROOF_DIR = HERE / "assets" / "proof"
+AVATARS_DIR = REPO_ROOT / "assets" / "avatars"
+DEFAULT_FRESHNESS_HISTORY_PATH = HERE / "state" / "conversion_freshness_history.json"
+
+# Anti-repeat cooldown windows (in calendar days)
+CLIP_REPEAT_WINDOW_DAYS = 7
+HOOK_REPEAT_WINDOW_DAYS = 14
+BLAZER_REPEAT_WINDOW_DAYS = 1
+STYLE_REPEAT_WINDOW_DAYS = 1
+
+# Clean brand-consistent Art Deco rule-card & accent presets (rotated daily)
+OVERLAY_STYLE_PRESETS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "emerald_mid",
+        "position": "mid",
+        "fill_rgba": (7, 16, 14, 224),
+        "outline_rgba": (52, 211, 153, 230),
+        "text_rgba": (236, 253, 245, 255),
+    },
+    {
+        "id": "gold_mid",
+        "position": "mid",
+        "fill_rgba": (22, 18, 9, 232),
+        "outline_rgba": (212, 175, 55, 235),
+        "text_rgba": (254, 249, 195, 255),
+    },
+    {
+        "id": "cyan_top",
+        "position": "top",
+        "fill_rgba": (8, 20, 30, 230),
+        "outline_rgba": (56, 189, 248, 225),
+        "text_rgba": (224, 242, 254, 255),
+    },
+)
+
+# Multi-variant cached Muse 2.0 lip-synced intro clip pool (9 ES clips across blazer_01..05)
+INTRO_CLIP_POOL: dict[str, tuple[dict[str, str], ...]] = {
+    "confirmation": (
+        {
+            "file": "intro_hook_confirmation_es.mp4",
+            "blazer": "blazer_01_charcoal_white",
+            "spoken_es": "No entres solo porque el precio rompe. Mira cómo Zuri confirma antes de operar.",
+        },
+        {
+            "file": "intro_hook_confirmation_b02_es.mp4",
+            "blazer": "blazer_02_navy_black_knit",
+            "spoken_es": "Un solo gráfico puede engañarte. Mira cómo Zuri confirma dirección antes de entrar.",
+        },
+        {
+            "file": "intro_hook_confirmation_b03_es.mp4",
+            "blazer": "blazer_03_espresso_lightblue",
+            "spoken_es": "Antes de entrar a las nueve y media, revisa esta confirmación en vivo con Zuri.",
+        },
+    ),
+    "risk_control": (
+        {
+            "file": "intro_hook_risk_control_es.mp4",
+            "blazer": "blazer_01_charcoal_white",
+            "spoken_es": "Arriesgar de más en una sola entrada vacía tu cuenta. Mira esta regla del uno por ciento.",
+        },
+        {
+            "file": "intro_hook_risk_control_b04_es.mp4",
+            "blazer": "blazer_04_black_slate",
+            "spoken_es": "Si no calculas el lote antes del clic, el riesgo manda. Mira esta regla.",
+        },
+        {
+            "file": "intro_hook_risk_control_b05_es.mp4",
+            "blazer": "blazer_05_olive_offwhite",
+            "spoken_es": "Proteger tu cuenta vale más que una entrada. Mira cómo limitar el riesgo.",
+        },
+    ),
+    "discipline": (
+        {
+            "file": "intro_hook_discipline_es.mp4",
+            "blazer": "blazer_01_charcoal_white",
+            "spoken_es": "El mercado no perdona la impaciencia en la apertura. Mira esta regla que protege tu cuenta.",
+        },
+        {
+            "file": "intro_hook_discipline_b02_es.mp4",
+            "blazer": "blazer_02_navy_black_knit",
+            "spoken_es": "Esperar también es operar bien. Mira la regla de disciplina que aplica Zuri en vivo.",
+        },
+        {
+            "file": "intro_hook_discipline_b04_es.mp4",
+            "blazer": "blazer_04_black_slate",
+            "spoken_es": "No quemas cuentas por señales, sino por falta de disciplina. Mira esta regla.",
+        },
+    ),
+}
+
+# Multi-variant cached Muse 2.0 lip-synced CTA outro pool (9 ES clips: 3 per CTA across blazer_01..05)
+OUTRO_CLIP_POOL: dict[str, tuple[dict[str, str], ...]] = {
+    "calculator": (
+        {
+            "file": "outro_cta_calculator_es.mp4",
+            "blazer": "blazer_01_charcoal_white",
+            "spoken_es": "Escribe RIESGO al bot en Telegram para tu calculadora del uno por ciento gratis. Enlace en el perfil.",
+        },
+        {
+            "file": "outro_cta_calculator_b02_es.mp4",
+            "blazer": "blazer_02_navy_black_knit",
+            "spoken_es": "Calcula tu lote antes de entrar. Escribe RIESGO al bot gratis. Enlace en el perfil.",
+        },
+        {
+            "file": "outro_cta_calculator_b05_es.mp4",
+            "blazer": "blazer_05_olive_offwhite",
+            "spoken_es": "Llévate la calculadora del uno por ciento gratis. Escribe RIESGO al bot. Enlace en el perfil.",
+        },
+    ),
+    "telegram": (
+        {
+            "file": "outro_cta_telegram_es.mp4",
+            "blazer": "blazer_01_charcoal_white",
+            "spoken_es": "Únete al Telegram diario de Mercado novecientos treinta o escribe CALCULADORA al bot. Enlace en el perfil.",
+        },
+        {
+            "file": "outro_cta_telegram_b03_es.mp4",
+            "blazer": "blazer_03_espresso_lightblue",
+            "spoken_es": "Sigue el resumen diario en Telegram o escribe CALCULADORA al bot. Enlace en el perfil.",
+        },
+        {
+            "file": "outro_cta_telegram_b04_es.mp4",
+            "blazer": "blazer_04_black_slate",
+            "spoken_es": "Todo el análisis diario llega primero al Telegram de Mercado novecientos treinta. Enlace en el perfil.",
+        },
+    ),
+    "vg_crucial": (
+        {
+            "file": "outro_cta_vg_crucial_es.mp4",
+            "blazer": "blazer_01_charcoal_white",
+            "spoken_es": "Escribe VG o CRUCIAL al bot para Vector Games y Crucial Markets. Enlace en el perfil.",
+        },
+        {
+            "file": "outro_cta_vg_crucial_b03_es.mp4",
+            "blazer": "blazer_03_espresso_lightblue",
+            "spoken_es": "Conoce Vector Games y Crucial Markets escribiendo VG al bot de Telegram. Enlace en el perfil.",
+        },
+        {
+            "file": "outro_cta_vg_crucial_b05_es.mp4",
+            "blazer": "blazer_05_olive_offwhite",
+            "spoken_es": "¿Quieres conocer Vector Games y Crucial Markets? Escribe CRUCIAL al bot. Enlace en el perfil.",
+        },
+    ),
+}
+
+# Coherent on-screen hook banks per category/rule so hook text rotates cleanly without repeating within 14 days
+CATEGORY_HOOK_VARIANTS: dict[str, dict[str, tuple[str, ...]]] = {
+    "confirmation": {
+        "es": (
+            "NO ENTRES SIN CONFIRMACIÓN EN SPX",
+            "ESPERA CONFIRMACIÓN ANTES DEL CLIC",
+            "UN SOLO GRÁFICO PUEDE ENGAÑARTE A LAS 9:30",
+            "EMPAREJA LOS ÍNDICES ANTES DE OPERAR",
+        ),
+        "en": (
+            "DON'T ENTER SPX WITHOUT CONFIRMATION",
+            "WAIT FOR CONFIRMATION BEFORE CLICKING",
+            "ONE CHART ALONE CAN TRAP YOU AT 9:30",
+            "PAIR THE INDICES BEFORE YOU ENTER",
+        ),
+    },
+    "risk_control": {
+        "es": (
+            "ARRIESGAR DE MÁS VACÍA TU CUENTA",
+            "CALCULA TU LOTE AL 1% ANTES DEL CLIC",
+            "PROTEGE TU CAPITAL EN CADA APERTURA",
+            "UNA SOLA ENTRADA MAL MEDIDA CUESTA CARO",
+        ),
+        "en": (
+            "OVER-RISKING ONE TRADE DRAINS YOUR ACCOUNT",
+            "SIZE YOUR LOT AT 1% BEFORE CLICKING",
+            "PROTECT YOUR CAPITAL AT EVERY OPEN",
+            "ONE OVERSIZED TRADE COSTS YOUR WEEK",
+        ),
+    },
+    "discipline": {
+        "es": (
+            "LA IMPACIENCIA EN LA APERTURA CUESTA CARO",
+            "ESPERAR TAMBIÉN PROTEGE TU CUENTA",
+            "CORTA LA PÉRDIDA ANTES DE QUE CREZCA",
+            "SIN DISCIPLINA NO HAY CONSISTENCIA A LAS 9:30",
+        ),
+        "en": (
+            "IMPATIENCE AT THE OPEN COSTS YOUR ACCOUNT",
+            "WAITING PROTECTS YOUR ACCOUNT TOO",
+            "CUT SMALL LOSSES BEFORE THEY GROW",
+            "WITHOUT DISCIPLINE 9:30 DRAINS ACCOUNTS",
+        ),
+    },
+}
 
 # Canonical affiliate & funnel links
 LINKS: dict[str, str] = {
@@ -114,13 +303,15 @@ def validate_pain_hook(text: str, lang: str) -> None:
 # ------------------------------------------------------------------ Point 1: Curated Lesson / Rule Library
 RULE_LIBRARY: dict[str, dict[str, Any]] = {
     "spx_pairing": {
-        "keywords": ("spx", "nas100", "us30", "pair", "par", "índices", "indices", "alinea", "confirma", "confirm"),
-        "rule_es": "REGLA: Si SPX rompe y NAS100 no confirma, no entro.",
-        "rule_en": "RULE: If SPX breaks and NAS100 doesn't confirm, I don't enter.",
-        "apply_tomorrow_es": "Cómo aplicarlo mañana: revisa SPX junto a NAS100 y US30 antes del clic.",
-        "apply_tomorrow_en": "How to apply it tomorrow: check SPX beside NAS100 and US30 before clicking.",
+        "intro_category": "confirmation",
+        "keywords": ("spx", "nas100", "us30", "pair", "emparej", "par", "índices", "indices", "alinea", "confirma", "confirm", "misma dirección", "same direction"),
+        "rule_es": "REGLA: Opera SPX solo cuando NAS100 o US30 confirman la misma dirección.",
+        "rule_en": "RULE: Trade SPX only when NAS100 or US30 confirm the same direction.",
+        "apply_tomorrow_es": "Cómo aplicarlo mañana: empareja SPX con NAS100 o US30 antes del clic.",
+        "apply_tomorrow_en": "How to apply it tomorrow: pair SPX with NAS100 or US30 before clicking.",
     },
     "atm_pullback": {
+        "intro_category": "confirmation",
         "keywords": ("atm", "retroceso", "pullback", "primera vela", "chase", "perseguir", "zona"),
         "rule_es": "REGLA: Nunca persigas el impulso; espera el retroceso a zona ATM.",
         "rule_en": "RULE: Never chase the spike; wait for the pullback into ATM.",
@@ -128,6 +319,7 @@ RULE_LIBRARY: dict[str, dict[str, Any]] = {
         "apply_tomorrow_en": "How to apply it tomorrow: let the first candle go and wait for a closing pullback.",
     },
     "risk_1pct": {
+        "intro_category": "risk_control",
         "keywords": ("1%", "uno por ciento", "riesgo", "risk", "lote", "lot", "tamaño", "size", "cuenta", "account", "protege"),
         "rule_es": "REGLA: Máximo 1% de riesgo por operación, calculado antes de entrar.",
         "rule_en": "RULE: Cap every trade at 1% risk, sized before you click.",
@@ -135,6 +327,7 @@ RULE_LIBRARY: dict[str, dict[str, Any]] = {
         "apply_tomorrow_en": "How to apply it tomorrow: size your lot at 1% before 9:30 NY.",
     },
     "liquidity_trap": {
+        "intro_category": "discipline",
         "keywords": ("barrido", "sweep", "liquidez", "liquidity", "mecha", "wick", "trampa", "trap", "stop"),
         "rule_es": "REGLA: Sin cierre de vela tras el barrido de liquidez, no hay entrada.",
         "rule_en": "RULE: No candle close after the liquidity sweep means no entry.",
@@ -142,6 +335,7 @@ RULE_LIBRARY: dict[str, dict[str, Any]] = {
         "apply_tomorrow_en": "How to apply it tomorrow: wait for the full candle close after the opening wick.",
     },
     "candle_confirmation": {
+        "intro_category": "confirmation",
         "keywords": ("cierre", "close", "vela", "candle", "señal", "signal", "reloj", "clock", "timer"),
         "rule_es": "REGLA: La señal solo cuenta cuando cierra la vela, nunca a mitad.",
         "rule_en": "RULE: The signal only counts on the candle close, never mid-bar.",
@@ -149,6 +343,7 @@ RULE_LIBRARY: dict[str, dict[str, Any]] = {
         "apply_tomorrow_en": "How to apply it tomorrow: hands off until the candle clock finishes.",
     },
     "ruthless_market": {
+        "intro_category": "discipline",
         "keywords": ("ruthless", "perdona", "fund", "fondear", "backup", "respaldo", "disciplina", "discipline"),
         "rule_es": "REGLA: Si no cortas la pérdida pequeña, el mercado te vacía la cuenta.",
         "rule_en": "RULE: If you don't cut small losses, the market drains your account.",
@@ -156,11 +351,65 @@ RULE_LIBRARY: dict[str, dict[str, Any]] = {
         "apply_tomorrow_en": "How to apply it tomorrow: set your daily loss cap before opening the chart.",
     },
     "patience_wait": {
+        "intro_category": "discipline",
         "keywords": ("paciencia", "patience", "espera", "wait", "manos quietas", "demo", "pequeño", "small"),
         "rule_es": "REGLA: No operar un mal escenario también protege tu capital.",
         "rule_en": "RULE: Skipping a messy setup protects your capital too.",
         "apply_tomorrow_es": "Cómo aplicarlo mañana: si no ves confirmación limpia, cierra la plataforma.",
         "apply_tomorrow_en": "How to apply it tomorrow: if confirmation isn't clean, close the chart.",
+    },
+}
+
+# Reusable cached lip-synced intro hook categories (generated once via Muse 2.0, 0 daily generations)
+INTRO_HOOK_LIBRARY: dict[str, dict[str, Any]] = {
+    "confirmation": {
+        "id": "intro_confirmation",
+        "clip_es": "intro_hook_confirmation_es.mp4",
+        "clip_en": "intro_hook_confirmation_en.mp4",
+        "spoken_es": "No entres solo porque el precio rompe. Mira cómo Zuri confirma antes de operar.",
+        "spoken_en": "Don't enter just because price breaks. Watch how Zuri confirms before trading.",
+        "onscreen_es": "ESPERA CONFIRMACIÓN ANTES DEL CLIC",
+        "onscreen_en": "WAIT FOR CONFIRMATION BEFORE CLICKING",
+        "rule_onscreen_es": {
+            "spx_pairing": "NO ENTRES SIN CONFIRMACIÓN EN SPX",
+            "atm_pullback": "ESPERA EL RETROCESO A ZONA ATM",
+            "candle_confirmation": "ESPERA EL CIERRE DE VELA",
+        },
+        "rule_onscreen_en": {
+            "spx_pairing": "DON'T ENTER SPX WITHOUT CONFIRMATION",
+            "atm_pullback": "WAIT FOR THE ATM PULLBACK",
+            "candle_confirmation": "WAIT FOR THE CANDLE CLOSE",
+        },
+    },
+    "risk_control": {
+        "id": "intro_risk_control",
+        "clip_es": "intro_hook_risk_control_es.mp4",
+        "clip_en": "intro_hook_risk_control_en.mp4",
+        "spoken_es": "Arriesgar de más en una sola entrada vacía tu cuenta. Mira esta regla del uno por ciento.",
+        "spoken_en": "Risking too much on one trade drains your account. Watch this 1% risk rule.",
+        "onscreen_es": "ARRIESGAR DE MÁS VACÍA TU CUENTA",
+        "onscreen_en": "OVER-RISKING ONE TRADE DRAINS YOUR ACCOUNT",
+        "rule_onscreen_es": {},
+        "rule_onscreen_en": {},
+    },
+    "discipline": {
+        "id": "intro_discipline",
+        "clip_es": "intro_hook_discipline_es.mp4",
+        "clip_en": "intro_hook_discipline_en.mp4",
+        "spoken_es": "El mercado no perdona la impaciencia en la apertura. Mira esta regla que protege tu cuenta.",
+        "spoken_en": "The market punishes impatience at the open. Watch this discipline rule.",
+        "onscreen_es": "LA IMPACIENCIA EN LA APERTURA CUESTA CARO",
+        "onscreen_en": "IMPATIENCE AT THE OPEN COSTS YOUR ACCOUNT",
+        "rule_onscreen_es": {
+            "liquidity_trap": "ESPERA EL CIERRE TRAS EL BARRIDO",
+            "ruthless_market": "CORTA LA PÉRDIDA ANTES QUE CREZCA",
+            "patience_wait": "NO OPERAR UN MAL ESCENARIO PROTEGE",
+        },
+        "rule_onscreen_en": {
+            "liquidity_trap": "WAIT FOR THE CLOSE AFTER THE SWEEP",
+            "ruthless_market": "CUT SMALL LOSSES BEFORE THEY GROW",
+            "patience_wait": "SKIPPING MESSY SETUPS PROTECTS CAPITAL",
+        },
     },
 }
 
@@ -174,13 +423,19 @@ def extract_clip_lesson(zuri_clip: dict[str, Any] | None, lang: str) -> dict[str
     clip = zuri_clip or {}
     topic = str(clip.get("topic") or "").strip().lower()
     headline = str(clip.get(f"headline_{lang}") or clip.get("headline_en") or "")
-    cues = clip.get(f"cues_{lang}") or clip.get("cues_en") or []
-    transcript_parts: list[str] = [topic, headline]
-    for cue in cues:
-        if isinstance(cue, (list, tuple)) and len(cue) >= 3:
-            transcript_parts.append(str(cue[2]))
-        elif isinstance(cue, dict) and cue.get("text"):
-            transcript_parts.append(str(cue["text"]))
+    transcript_parts: list[str] = [
+        topic,
+        headline,
+        str(clip.get("headline_es") or ""),
+        str(clip.get("headline_en") or ""),
+        str(clip.get("transcript") or ""),
+    ]
+    for cues_key in (f"cues_{lang}", "cues_es", "cues_en"):
+        for cue in (clip.get(cues_key) or []):
+            if isinstance(cue, (list, tuple)) and len(cue) >= 3:
+                transcript_parts.append(str(cue[2]))
+            elif isinstance(cue, dict) and cue.get("text"):
+                transcript_parts.append(str(cue["text"]))
     blob = " ".join(transcript_parts).lower()
 
     best_key = ""
@@ -208,6 +463,7 @@ def extract_clip_lesson(zuri_clip: dict[str, Any] | None, lang: str) -> dict[str
     check_language_separation(apply_text, lang)
     return {
         "rule_id": best_key,
+        "intro_category": str(spec.get("intro_category") or "confirmation"),
         "rule_card": rule_text,
         "apply_tomorrow": apply_text,
     }
@@ -253,6 +509,8 @@ CTA_CATALOG: dict[str, dict[str, Any]] = {
         "headline_en": "FREE 1% RISK CALCULATOR",
         "pill_es": "ESCRIBE RIESGO A @mercado930_bot · EN EL PERFIL",
         "pill_en": "MESSAGE RISK TO @mercado930_bot · IN PROFILE",
+        "spoken_cta_es": "Escribe RIESGO al bot en Telegram para tu calculadora del uno por ciento gratis. Enlace en el perfil.",
+        "spoken_cta_en": "Message RISK to the Telegram bot for your free one percent calculator. Link in profile.",
         "caption_cta_es": (
             "Escribe RIESGO a @mercado930_bot en Telegram para recibir la calculadora del 1% gratis: "
             "https://t.me/mercado930_bot?start=riesgo (también en el perfil)."
@@ -274,6 +532,8 @@ CTA_CATALOG: dict[str, dict[str, Any]] = {
         "headline_en": "JOIN THE MERCADO 930 TELEGRAM",
         "pill_es": "ESCRIBE CALCULADORA A @mercado930_bot · EN EL PERFIL",
         "pill_en": "MESSAGE CALC TO @mercado930_bot · IN PROFILE",
+        "spoken_cta_es": "Únete al Telegram diario de Mercado novecientos treinta o escribe CALCULADORA al bot. Enlace en el perfil.",
+        "spoken_cta_en": "Join the daily Mercado 930 Telegram or message CALC to the bot. Link in profile.",
         "caption_cta_es": (
             "Únete al Telegram diario (https://t.me/mercado930) o escribe CALCULADORA a @mercado930_bot: "
             "https://t.me/mercado930_bot?start=calculadora (enlace en el perfil)."
@@ -296,6 +556,8 @@ CTA_CATALOG: dict[str, dict[str, Any]] = {
         "headline_en": "VECTOR GAMES + CRUCIAL MARKETS",
         "pill_es": "ESCRIBE VG O CRUCIAL A @mercado930_bot · EN EL PERFIL",
         "pill_en": "MESSAGE VG OR CRUCIAL TO @mercado930_bot · IN PROFILE",
+        "spoken_cta_es": "Escribe VG o CRUCIAL al bot para Vector Games y Crucial Markets. Enlace en el perfil.",
+        "spoken_cta_en": "Message VG or CRUCIAL to the bot for Vector Games and Crucial Markets. Link in profile.",
         "reason_es": "Esto lo analicé en la sesión en vivo de VG · Así abres cuenta en Crucial con riesgo controlado.",
         "reason_en": "I broke this down in the VG live session · Open a Crucial account with strict risk control.",
         "caption_cta_es": (
@@ -460,12 +722,13 @@ def select_cta_for_date(
     headline = spec["headline_es"] if lang == "es" else spec["headline_en"]
     pill = spec["pill_es"] if lang == "es" else spec["pill_en"]
     caption_cta = spec["caption_cta_es"] if lang == "es" else spec["caption_cta_en"]
+    spoken_cta = spec["spoken_cta_es"] if lang == "es" else spec["spoken_cta_en"]
     reason = (spec.get("reason_es") if lang == "es" else spec.get("reason_en")) or ""
     url = spec["url_es"] if lang == "es" else spec["url_en"]
     disclosure = AFFILIATE_DISCLOSURE[lang]
     disclaimer = EDUCATIONAL_DISCLAIMER[lang]
 
-    for piece in (headline, pill, caption_cta, reason, disclosure, disclaimer):
+    for piece in (headline, pill, caption_cta, spoken_cta, reason, disclosure, disclaimer):
         if piece:
             check_language_separation(piece, lang)
 
@@ -478,9 +741,47 @@ def select_cta_for_date(
         "pill": pill,
         "reason": reason,
         "caption_cta": caption_cta,
+        "spoken_cta": spoken_cta,
+        "outro_clip_name": f"outro_cta_{spec['id']}_{lang}.mp4",
         "affiliate_disclosure": disclosure,
         "disclaimer": disclaimer,
     }
+
+
+def resolve_cached_intro_hook_clip(
+    intro_category: str,
+    lang: str,
+    *,
+    avatars_dir: str | Path | None = None,
+) -> Path | None:
+    """Resolve the cached lip-synced Muse intro clip matching the rule category."""
+    lang = "es" if lang == "es" else "en"
+    cat = (intro_category or "confirmation").strip().lower()
+    if cat not in INTRO_HOOK_LIBRARY:
+        cat = "confirmation"
+    base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
+    cand = base / f"intro_hook_{cat}_{lang}.mp4"
+    if cand.is_file() and cand.stat().st_size >= 10_000:
+        return cand
+    return None
+
+
+def resolve_cached_cta_outro_clip(
+    cta_id: str,
+    lang: str,
+    *,
+    avatars_dir: str | Path | None = None,
+) -> Path | None:
+    """Resolve the cached lip-synced Muse CTA outro clip matching the selected CTA variant."""
+    lang = "es" if lang == "es" else "en"
+    cid = (cta_id or "calculator").strip().lower()
+    if cid not in CTA_CATALOG:
+        cid = "calculator"
+    base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
+    cand = base / f"outro_cta_{cid}_{lang}.mp4"
+    if cand.is_file() and cand.stat().st_size >= 10_000:
+        return cand
+    return None
 
 
 def select_pain_hook(
@@ -489,9 +790,32 @@ def select_pain_hook(
     *,
     weights: dict[str, float] | None = None,
     slot: str = "",
+    rule_id: str | None = None,
+    intro_category: str | None = None,
 ) -> dict[str, str]:
-    """Select one compliant pain-point hook for the given date/lang."""
+    """Select one compliant intro hook for the given date/lang (coherent with rule_id when provided)."""
     lang = "es" if lang == "es" else "en"
+    cat = (intro_category or "").strip().lower()
+    if not cat and rule_id and rule_id in RULE_LIBRARY:
+        cat = str(RULE_LIBRARY[rule_id].get("intro_category") or "")
+    if cat and cat in INTRO_HOOK_LIBRARY:
+        spec = INTRO_HOOK_LIBRARY[cat]
+        rule_overrides = spec["rule_onscreen_es"] if lang == "es" else spec["rule_onscreen_en"]
+        text = (
+            rule_overrides.get(rule_id or "")
+            or (spec["onscreen_es"] if lang == "es" else spec["onscreen_en"])
+        )
+        spoken = spec["spoken_es"] if lang == "es" else spec["spoken_en"]
+        validate_pain_hook(text, lang)
+        check_language_separation(spoken, lang)
+        return {
+            "id": f"{spec['id']}_{rule_id}" if rule_id else spec["id"],
+            "text": text,
+            "spoken": spoken,
+            "intro_category": cat,
+            "intro_clip_name": f"intro_hook_{cat}_{lang}.mp4",
+        }
+
     day = _as_date(when)
     catalog = PAIN_POINT_HOOKS[lang]
     if weights:
@@ -538,6 +862,232 @@ def resolve_proof_asset(
     return None
 
 
+
+# ------------------------------------------------------------------ Anti-Repeat Freshness Engine
+def load_freshness_history(path: str | Path | None = None) -> list[dict[str, Any]]:
+    """Load anti-repeat rotation history from automation/state/conversion_freshness_history.json."""
+    target = Path(path) if path else Path(os.environ.get("CONVERSION_FRESHNESS_HISTORY_PATH") or DEFAULT_FRESHNESS_HISTORY_PATH)
+    if not target.exists():
+        return []
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    if isinstance(raw, dict) and isinstance(raw.get("entries"), list):
+        return [e for e in raw["entries"] if isinstance(e, dict)]
+    if isinstance(raw, list):
+        return [e for e in raw if isinstance(e, dict)]
+    return []
+
+
+def record_freshness_usage(
+    entry: dict[str, Any],
+    path: str | Path | None = None,
+    *,
+    max_entries: int = 180,
+) -> Path:
+    """Append one rendered Short's freshness metadata to the anti-repeat history file."""
+    target = Path(path) if path else Path(os.environ.get("CONVERSION_FRESHNESS_HISTORY_PATH") or DEFAULT_FRESHNESS_HISTORY_PATH)
+    entries = load_freshness_history(target)
+    entries.append(dict(entry))
+    if len(entries) > max_entries:
+        entries = entries[-max_entries:]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({"entries": entries}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return target
+
+
+def _recent_usage_map(
+    history: list[dict[str, Any]],
+    field: str,
+    lang: str,
+    ref_date: dt.date,
+    window_days: int,
+) -> tuple[set[str], dict[str, int]]:
+    """Return (blocked_values_within_window, days_since_last_use_map)."""
+    blocked: set[str] = set()
+    last_days: dict[str, int] = {}
+    for e in history:
+        if e.get("lang") and str(e.get("lang")) != lang:
+            continue
+        val = str(e.get(field) or "").strip()
+        if not val:
+            continue
+        raw_d = str(e.get("date") or "").strip()[:10]
+        try:
+            ed = dt.date.fromisoformat(raw_d)
+        except ValueError:
+            continue
+        delta = (ref_date - ed).days
+        if delta < 0:
+            continue
+        if val not in last_days or delta < last_days[val]:
+            last_days[val] = delta
+        if delta <= window_days:
+            blocked.add(val)
+    return blocked, last_days
+
+
+def _pick_fresh_candidate(
+    candidates: list[Any],
+    key_fn,
+    blocked: set[str],
+    last_days: dict[str, int],
+    seed: str,
+) -> Any:
+    """Deterministically pick from candidates not in blocked; fallback to oldest-used."""
+    if not candidates:
+        raise ValueError("candidates must be non-empty")
+    eligible = [c for c in candidates if key_fn(c) not in blocked]
+    if not eligible:
+        # Fallback: pick among candidates with largest days-since-use (never used = 9999)
+        max_age = max(last_days.get(key_fn(c), 9999) for c in candidates)
+        eligible = [c for c in candidates if last_days.get(key_fn(c), 9999) == max_age]
+    digest = int(hashlib.sha256(seed.encode("utf-8")).hexdigest()[:8], 16)
+    return eligible[digest % len(eligible)]
+
+
+def select_fresh_intro_variant(
+    intro_category: str,
+    lang: str,
+    when: dt.datetime | dt.date | None = None,
+    *,
+    history: list[dict[str, Any]] | None = None,
+    avatars_dir: str | Path | None = None,
+    slot: str = "",
+) -> dict[str, Any]:
+    """Pick a fresh cached intro clip variant avoiding 7-day clip repeat and consecutive-day blazer repeat."""
+    lang = "es" if lang == "es" else "en"
+    cat = (intro_category or "confirmation").strip().lower()
+    if cat not in INTRO_CLIP_POOL:
+        cat = "confirmation"
+    day = _as_date(when)
+    hist = history if history is not None else []
+    base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
+
+    pool = list(INTRO_CLIP_POOL[cat]) if lang == "es" else []
+    existing = [v for v in pool if (base / v["file"]).is_file() and (base / v["file"]).stat().st_size >= 10_000]
+    if not existing:
+        spec = INTRO_HOOK_LIBRARY[cat]
+        return {
+            "file": f"intro_hook_{cat}_{lang}.mp4",
+            "path": None,
+            "blazer": "blazer_01_charcoal_white",
+            "spoken": spec["spoken_es"] if lang == "es" else spec["spoken_en"],
+        }
+
+    clip_blocked, clip_days = _recent_usage_map(hist, "intro_clip", lang, day, CLIP_REPEAT_WINDOW_DAYS)
+    blazer_blocked, _ = _recent_usage_map(hist, "blazer_id", lang, day, BLAZER_REPEAT_WINDOW_DAYS)
+
+    # Prefer variants fresh on BOTH clip (7d) and blazer (1d)
+    both_fresh = [v for v in existing if v["file"] not in clip_blocked and v["blazer"] not in blazer_blocked]
+    if both_fresh:
+        chosen = _pick_fresh_candidate(both_fresh, lambda v: v["file"], set(), clip_days, f"intro|{day.isoformat()}|{cat}|{slot}")
+    else:
+        chosen = _pick_fresh_candidate(existing, lambda v: v["file"], clip_blocked, clip_days, f"intro|{day.isoformat()}|{cat}|{slot}")
+    return {
+        "file": chosen["file"],
+        "path": base / chosen["file"],
+        "blazer": chosen["blazer"],
+        "spoken": chosen["spoken_es"],
+    }
+
+
+def select_fresh_outro_variant(
+    cta_id: str,
+    lang: str,
+    when: dt.datetime | dt.date | None = None,
+    *,
+    history: list[dict[str, Any]] | None = None,
+    avatars_dir: str | Path | None = None,
+    slot: str = "",
+) -> dict[str, Any]:
+    """Pick a fresh cached CTA outro clip variant avoiding 7-day clip repeat."""
+    lang = "es" if lang == "es" else "en"
+    cid = (cta_id or "calculator").strip().lower()
+    if cid not in OUTRO_CLIP_POOL:
+        cid = "calculator"
+    day = _as_date(when)
+    hist = history if history is not None else []
+    base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
+
+    pool = list(OUTRO_CLIP_POOL[cid]) if lang == "es" else []
+    existing = [v for v in pool if (base / v["file"]).is_file() and (base / v["file"]).stat().st_size >= 10_000]
+    if not existing:
+        spec = CTA_CATALOG[cid]
+        return {
+            "file": f"outro_cta_{cid}_{lang}.mp4",
+            "path": None,
+            "blazer": "blazer_01_charcoal_white",
+            "spoken": spec["spoken_cta_es"] if lang == "es" else spec["spoken_cta_en"],
+        }
+
+    clip_blocked, clip_days = _recent_usage_map(hist, "outro_clip", lang, day, CLIP_REPEAT_WINDOW_DAYS)
+    chosen = _pick_fresh_candidate(existing, lambda v: v["file"], clip_blocked, clip_days, f"outro|{day.isoformat()}|{cid}|{slot}")
+    return {
+        "file": chosen["file"],
+        "path": base / chosen["file"],
+        "blazer": chosen["blazer"],
+        "spoken": chosen["spoken_es"],
+    }
+
+
+def select_fresh_style_preset(
+    lang: str,
+    when: dt.datetime | dt.date | None = None,
+    *,
+    history: list[dict[str, Any]] | None = None,
+    slot: str = "",
+) -> dict[str, Any]:
+    """Select an Art Deco overlay style preset avoiding consecutive-day repeats."""
+    lang = "es" if lang == "es" else "en"
+    day = _as_date(when)
+    hist = history if history is not None else []
+    blocked, days_map = _recent_usage_map(hist, "style_preset", lang, day, STYLE_REPEAT_WINDOW_DAYS)
+    chosen = _pick_fresh_candidate(
+        list(OVERLAY_STYLE_PRESETS),
+        lambda s: s["id"],
+        blocked,
+        days_map,
+        f"style|{day.isoformat()}|{lang}|{slot}",
+    )
+    return dict(chosen)
+
+
+def select_fresh_hook_text(
+    intro_category: str,
+    rule_id: str,
+    lang: str,
+    when: dt.datetime | dt.date | None = None,
+    *,
+    history: list[dict[str, Any]] | None = None,
+    slot: str = "",
+) -> str:
+    """Select a coherent on-screen hook text avoiding repeats within 14 days."""
+    lang = "es" if lang == "es" else "en"
+    cat = (intro_category or "confirmation").strip().lower()
+    if cat not in CATEGORY_HOOK_VARIANTS:
+        cat = "confirmation"
+    day = _as_date(when)
+    hist = history if history is not None else []
+    candidates = list(CATEGORY_HOOK_VARIANTS[cat][lang])
+    # Put rule-specific primary hook first if not already in candidates
+    spec = INTRO_HOOK_LIBRARY[cat]
+    rule_ovr = (spec["rule_onscreen_es"] if lang == "es" else spec["rule_onscreen_en"]).get(rule_id)
+    if rule_ovr and rule_ovr not in candidates:
+        candidates.insert(0, rule_ovr)
+    blocked, days_map = _recent_usage_map(hist, "hook_text", lang, day, HOOK_REPEAT_WINDOW_DAYS)
+    chosen = _pick_fresh_candidate(
+        candidates,
+        lambda t: t,
+        blocked,
+        days_map,
+        f"hook_text|{day.isoformat()}|{cat}|{rule_id}|{slot}",
+    )
+    validate_pain_hook(chosen, lang)
+    return chosen
+
+
 def build_conversion_package(
     *,
     lang: str,
@@ -545,16 +1095,37 @@ def build_conversion_package(
     when: dt.datetime | dt.date | None = None,
     slot: str = "",
     weights_path: str | Path | None = None,
+    freshness_history_path: str | Path | None = None,
+    avatars_dir: str | Path | None = None,
     cta_override: str | None = None,
     proof_asset: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Assemble the complete deterministic 7-point conversion package for one Short."""
+    """Assemble the complete deterministic 7-point conversion + anti-repeat freshness package for one Short."""
     lang = "es" if lang == "es" else "en"
     weights = load_conversion_weights(weights_path)
+    history = load_freshness_history(freshness_history_path)
     lesson = extract_clip_lesson(zuri_clip, lang)
     series = select_series_for_date(lang, when, weights=weights.get("series"), slot=slot)
     cta = select_cta_for_date(lang, when, weights=weights.get("ctas"), override=cta_override)
-    pain_hook = select_pain_hook(lang, when, weights=weights.get("hooks"), slot=slot)
+    intro_variant = select_fresh_intro_variant(
+        lesson["intro_category"], lang, when, history=history, avatars_dir=avatars_dir, slot=slot
+    )
+    outro_variant = select_fresh_outro_variant(
+        cta["id"], lang, when, history=history, avatars_dir=avatars_dir, slot=slot
+    )
+    style_preset = select_fresh_style_preset(lang, when, history=history, slot=slot)
+    hook_text = select_fresh_hook_text(
+        lesson["intro_category"], lesson["rule_id"], lang, when, history=history, slot=slot
+    )
+    pain_hook = {
+        "id": f"intro_{lesson['intro_category']}_{lesson['rule_id']}",
+        "text": hook_text,
+        "spoken": intro_variant["spoken"],
+        "intro_category": lesson["intro_category"],
+        "intro_clip_name": intro_variant["file"],
+    }
+    cta["spoken_cta"] = outro_variant["spoken"]
+    cta["outro_clip_name"] = outro_variant["file"]
     proof = resolve_proof_asset(proof_asset)
     return {
         "lang": lang,
@@ -562,6 +1133,10 @@ def build_conversion_package(
         "series": series,
         "cta": cta,
         "pain_hook": pain_hook,
+        "intro_variant": intro_variant,
+        "outro_variant": outro_variant,
+        "style_preset": style_preset,
+        "blazer_id": intro_variant["blazer"],
         "proof": proof,
         "weights_loaded": bool(weights),
     }

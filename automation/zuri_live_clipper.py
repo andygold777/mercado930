@@ -564,14 +564,16 @@ def resolve_reaction_pip_clip(
     candidates.extend([
         AVATARS_DIR / f"{stem}_reaction_pip.mp4",
         AVATARS_DIR / f"{short_key}_reaction_pip.mp4",
+        AVATARS_DIR / "blazer_01_reaction_pip.mp4",
         CANONICAL_WARDROBE_DIR / f"{stem}_reaction_muse.mp4",
         CANONICAL_WARDROBE_DIR / f"{short_key}_reaction_muse.mp4",
-        AVATARS_DIR / "blazer_01_reaction_pip.mp4",
     ])
     for cand in candidates:
         info = probe_streams(cand)
         if info["has_video"] and info["duration"] >= 2.0:
-            return cand
+            diffs = measure_video_motion(cand)
+            if diffs and max(diffs) >= 0.8:
+                return cand
     return None
 
 
@@ -609,6 +611,39 @@ def measure_video_motion(
             continue
         total = sum(abs(a[k] - b[k]) for k in range(n))
         diffs.append(round(total / n, 3))
+    return diffs
+
+
+def assert_pip_region_animated(
+    video_path: Path,
+    *,
+    min_motion_diff: float = 0.8,
+    start_s: float = 0.0,
+    dur_s: float | None = None,
+    crop: str | None = None,
+) -> list[float]:
+    """Frame-diff the Reaction PiP region and raise RuntimeError if it is static."""
+    info = probe_streams(video_path)
+    total_dur = float(info.get("duration") or 0.0)
+    if not info.get("has_video") or total_dur < 1.0:
+        raise RuntimeError(f"Cannot verify PiP motion on invalid video: {video_path}")
+    seg_start = max(0.0, float(start_s))
+    seg_dur = float(dur_s) if dur_s is not None else max(0.8, total_dur - seg_start)
+    seg_end = min(total_dur - 0.15, seg_start + seg_dur)
+    span = max(0.6, seg_end - seg_start)
+    # Non-periodic ratios avoid hitting identical phases on a 10.0s loop
+    ratios = (0.09, 0.27, 0.48, 0.71, 0.91)
+    sample_times = [round(seg_start + span * r, 3) for r in ratios]
+    pip_crop = crop if crop is not None else f"{REACT_PIP_W}:{REACT_PIP_H}:{REACT_PIP_X}:{REACT_PIP_Y}"
+    diffs = measure_video_motion(video_path, sample_times, crop=pip_crop)
+    if not diffs:
+        raise RuntimeError(f"Reaction PiP motion check produced no frame diffs for {video_path}")
+    max_diff = max(diffs)
+    mean_diff = sum(diffs) / len(diffs)
+    if max_diff < min_motion_diff or mean_diff < (min_motion_diff * 0.5):
+        raise RuntimeError(
+            f"Reaction PiP region is static (diffs={diffs}, max={max_diff:.3f}, mean={mean_diff:.3f} < {min_motion_diff})"
+        )
     return diffs
 
 
@@ -799,6 +834,22 @@ def render_host_cta_overlay_png(
     return out_png
 
 
+def format_series_pill_text(*, lang: str, series_badge: str = "") -> str:
+    """Build the top series/live badge pill text with strict ES/EN separation (no English 'COACH' in ES)."""
+    is_es = (lang == "es")
+    if series_badge:
+        return (
+            f"{series_badge.upper()}  ·  ENTRENADOR ZURI"
+            if is_es
+            else f"{series_badge.upper()}  ·  COACH ZURI"
+        )
+    return (
+        "EN VIVO  ·  ENTRENADOR ZURI  ·  @VECTORGAMES_"
+        if is_es
+        else "LIVE  ·  COACH ZURI  ·  @VECTORGAMES_"
+    )
+
+
 def render_host_intro_badge_png(
     *,
     lang: str,
@@ -810,18 +861,7 @@ def render_host_intro_badge_png(
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(im)
 
-    if series_badge:
-        pill_text = (
-            f"{series_badge.upper()}  ·  COACH ZURI"
-            if lang == "es"
-            else f"{series_badge.upper()}  ·  COACH ZURI"
-        )
-    else:
-        pill_text = (
-            "EN VIVO  ·  COACH ZURI  ·  @VECTORGAMES_"
-            if lang == "es"
-            else "LIVE  ·  COACH ZURI  ·  @VECTORGAMES_"
-        )
+    pill_text = format_series_pill_text(lang=lang, series_badge=series_badge)
     pill_font = _load_font(22, bold=True)
     pbb = draw.textbbox((0, 0), pill_text, font=pill_font)
     pw = (pbb[2] - pbb[0]) + 56
@@ -911,6 +951,7 @@ def render_live_clip_frame_overlay(
     host_label: str = "",
     series_badge: str = "",
     rule_card: str = "",
+    style_preset: str = "emerald_mid",
 ) -> Path:
     """Render a crisp 1080x1920 RGBA studio frame for real Coach Zuri live clips."""
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -929,14 +970,7 @@ def render_live_clip_frame_overlay(
     draw.rectangle([0, header_h - 3, W, header_h], fill=(212, 175, 55, 220))
 
     # Named series + Live Coach Zuri badge pill
-    if series_badge:
-        pill_text = f"{series_badge.upper()}  ·  COACH ZURI"
-    else:
-        pill_text = (
-            "EN VIVO  ·  COACH ZURI  ·  @VECTORGAMES_"
-            if lang == "es"
-            else "LIVE  ·  COACH ZURI  ·  @VECTORGAMES_"
-        )
+    pill_text = format_series_pill_text(lang=lang, series_badge=series_badge)
     pill_font = _load_font(22, bold=True)
     pbb = draw.textbbox((0, 0), pill_text, font=pill_font)
     pw = (pbb[2] - pbb[0]) + 56
@@ -1077,24 +1111,34 @@ def render_live_clip_frame_overlay(
         fill=(148, 163, 184, 180),
     )
 
-    # On-screen concrete Rule Card over the real chart (clean emerald-bordered strip at bottom of top chart)
+    # On-screen concrete Rule Card over the real chart (rotates clean Art Deco accent & position presets)
     if rule_card:
+        preset_map = {
+            "emerald_mid": ("mid", (7, 16, 14, 224), (52, 211, 153, 230), (236, 253, 245, 255)),
+            "gold_mid": ("mid", (22, 18, 9, 232), (212, 175, 55, 235), (254, 249, 195, 255)),
+            "cyan_top": ("top", (8, 20, 30, 230), (56, 189, 248, 225), (224, 242, 254, 255)),
+        }
+        rc_pos, rc_fill, rc_outline, rc_text_col = preset_map.get(style_preset or "emerald_mid", preset_map["emerald_mid"])
         rc_font = _load_font(23, bold=True)
         rc_lines = _wrap_headline(draw, rule_card, rc_font, W - 92)
         rc_h = 22 + len(rc_lines) * 28
-        rc_y1 = (div_y - 8) if layout == "six_panel_split" else (stage_y - 12)
-        rc_y0 = max(header_h + 10, rc_y1 - rc_h)
+        if rc_pos == "top" and layout == "six_panel_split":
+            rc_y0 = top_y + 58
+            rc_y1 = min(div_y - 8, rc_y0 + rc_h)
+        else:
+            rc_y1 = (div_y - 8) if layout == "six_panel_split" else (stage_y - 12)
+            rc_y0 = max(header_h + 10, rc_y1 - rc_h)
         draw.rounded_rectangle(
             [24, rc_y0, W - 24, rc_y1],
             radius=14,
-            fill=(7, 16, 14, 224),
-            outline=(52, 211, 153, 230),
+            fill=rc_fill,
+            outline=rc_outline,
             width=2,
         )
         ry = rc_y0 + 10
         for line in rc_lines:
             bb = draw.textbbox((0, 0), line, font=rc_font)
-            draw.text(((W - (bb[2] - bb[0])) // 2, ry), line, font=rc_font, fill=(236, 253, 245, 255))
+            draw.text(((W - (bb[2] - bb[0])) // 2, ry), line, font=rc_font, fill=rc_text_col)
             ry += 28
 
     out_png.parent.mkdir(parents=True, exist_ok=True)
@@ -1289,6 +1333,8 @@ def render_zuri_six_panel_split(
         "-shortest", str(out_mp4),
     ])
     _run(cmd)
+    if use_pip:
+        assert_pip_region_animated(out_mp4, dur_s=dur_s)
     return out_mp4
 
 
@@ -1375,4 +1421,6 @@ def render_zuri_single_frame(
         "-shortest", str(out_mp4),
     ])
     _run(cmd)
+    if use_pip:
+        assert_pip_region_animated(out_mp4, dur_s=dur_s)
     return out_mp4
