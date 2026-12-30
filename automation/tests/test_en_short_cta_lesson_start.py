@@ -47,7 +47,7 @@ class EnglishShortFixesTests(unittest.TestCase):
                         self.assertEqual(spoken, "Size your lot before you enter. Grab the free 1% calculator, link in profile.")
                         self.assertEqual(cta["headline"], "FREE 1% CALCULATOR")
                         self.assertEqual(cta["pill"], "SIZE YOUR LOT BEFORE YOU ENTER · LINK IN PROFILE")
-                        link = "https://andygold777.github.io/mercado930/calculator/?utm_source=tiktok"
+                        link = "https://207-246-95-46.sslip.io/go/calc_en?src=tiktok&utm_source=tiktok&utm_medium=caption&utm_campaign=daily_short"
                         self.assertIn(link, cta["caption_cta"])
                         self.assertEqual(cta["deeplink"], link)
                         self.assertNotIn("mercado930_bot", json.dumps(cta))

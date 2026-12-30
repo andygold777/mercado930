@@ -13,11 +13,15 @@ Callbacks: step_1, step_2, step_3, lotaje, lot:*
 from __future__ import annotations
 
 import argparse
+import errno
+import hashlib
 import json
 import math
 import os
+import sqlite3
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -437,6 +441,109 @@ AFFILIATE_DISCLOSURE_ES = (
     "Algunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti."
 )
 FUNNEL_EVENTS_PATH = HERE / "cache" / "telegram_funnel_events.jsonl"
+DEFAULT_EVENTS_DB = HERE / "cache" / "telegram_events.sqlite"
+VPS_EVENTS_DB = Path("/var/lib/mercado930/telegram_events.sqlite")
+DEFAULT_USER_SALT = "mercado930-tg-user-salt-v1"
+
+
+def resolve_events_db_path(override: str | Path | None = None) -> Path:
+    if override:
+        return Path(override)
+    env = (os.environ.get("TG_EVENTS_DB_PATH") or "").strip()
+    if env:
+        return Path(env)
+    if VPS_EVENTS_DB.parent.exists() and os.access(str(VPS_EVENTS_DB.parent), os.W_OK):
+        return VPS_EVENTS_DB
+    return DEFAULT_EVENTS_DB
+
+
+def hash_user_id(user_or_chat_id: int | str | None, salt: str | None = None) -> str:
+    raw = str(user_or_chat_id or "").strip()
+    if not raw:
+        return ""
+    effective_salt = (
+        salt if salt is not None else (os.environ.get("TG_USER_ID_SALT") or DEFAULT_USER_SALT)
+    )
+    return hashlib.sha256(f"{effective_salt}:{raw}".encode("utf-8")).hexdigest()[:16]
+
+
+def _connect_events_db(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS bot_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts TEXT NOT NULL,
+            event_type TEXT NOT NULL,
+            keyword TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT '',
+            user_id_hash TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_events_ts ON bot_events(ts)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_events_kw ON bot_events(keyword)")
+    conn.commit()
+    return conn
+
+
+def summarize_bot_events(
+    db_path: str | Path | None = None,
+    days: int = 7,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Read SQLite bot_events counts for the last N days (only command/keyword + hashed user id)."""
+    target = resolve_events_db_path(db_path)
+    if not target.exists():
+        return {
+            "available": False,
+            "total": 0,
+            "unique_users": 0,
+            "by_keyword": {},
+            "by_event_type": {},
+            "path": str(target),
+        }
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=max(1, int(days)))
+    conn = _connect_events_db(target)
+    try:
+        rows = conn.execute(
+            "SELECT ts, event_type, keyword, user_id_hash FROM bot_events ORDER BY id ASC"
+        ).fetchall()
+    finally:
+        conn.close()
+    by_keyword: dict[str, int] = {}
+    by_event_type: dict[str, int] = {}
+    users: set[str] = set()
+    total = 0
+    for row in rows:
+        raw_ts = str(row["ts"] or "").strip()
+        try:
+            stamp = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            if stamp < cutoff:
+                continue
+        except ValueError:
+            pass
+        kw = str(row["keyword"] or "START").upper()
+        et = str(row["event_type"] or "command").lower()
+        uh = str(row["user_id_hash"] or "").strip()
+        by_keyword[kw] = by_keyword.get(kw, 0) + 1
+        by_event_type[et] = by_event_type.get(et, 0) + 1
+        if uh:
+            users.add(uh)
+        total += 1
+    return {
+        "available": True,
+        "total": total,
+        "unique_users": len(users),
+        "by_keyword": dict(sorted(by_keyword.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "by_event_type": dict(sorted(by_event_type.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "path": str(target),
+    }
 
 KEYWORD_ALIASES: dict[str, str] = {
     "riesgo": "RIESGO",
@@ -470,23 +577,50 @@ def extract_funnel_keyword(text: str | None) -> str | None:
     return None
 
 
-def _record_funnel_event(keyword: str, chat_id: int | str | None, source: str = "keyword") -> None:
-    """Append a lightweight JSONL event so automation/weekly_metrics.py can count Telegram /start & keywords."""
-    target_raw = (os.environ.get("TG_FUNNEL_EVENTS_PATH") or "").strip()
-    target = Path(target_raw) if target_raw else FUNNEL_EVENTS_PATH
+def _record_funnel_event(
+    keyword: str,
+    chat_id: int | str | None,
+    source: str = "keyword",
+    event_type: str = "keyword",
+    db_path: str | Path | None = None,
+) -> None:
+    """Persist command/keyword event to SQLite with hashed user id (never raw message text)."""
+    stamp = datetime.now(timezone.utc).isoformat()
+    norm_kw = str(keyword or "START").strip().upper()[:40]
+    norm_src = str(source or "keyword").strip().lower()[:40]
+    norm_type = str(event_type or "keyword").strip().lower()[:40]
+    uid_hash = hash_user_id(chat_id)
     try:
-        from datetime import datetime, timezone
-        target.parent.mkdir(parents=True, exist_ok=True)
-        row = {
-            "ts": datetime.now(timezone.utc).isoformat(),
-            "keyword": str(keyword or "START").upper(),
-            "source": source,
-            "chat_id_hash": str(abs(hash(str(chat_id or ""))) % 1000000),
-        }
-        with target.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        conn = _connect_events_db(resolve_events_db_path(db_path))
+        try:
+            conn.execute(
+                """
+                INSERT INTO bot_events (ts, event_type, keyword, source, user_id_hash)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (stamp, norm_type, norm_kw, norm_src, uid_hash),
+            )
+            conn.commit()
+        finally:
+            conn.close()
     except Exception:
         pass
+    target_raw = (os.environ.get("TG_FUNNEL_EVENTS_PATH") or "").strip()
+    if target_raw:
+        try:
+            target = Path(target_raw)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            row = {
+                "ts": stamp,
+                "event_type": norm_type,
+                "keyword": norm_kw,
+                "source": norm_src,
+                "chat_id_hash": uid_hash,
+            }
+            with target.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
 
 
 def build_keyword_reply(keyword: str) -> dict[str, Any]:
@@ -616,7 +750,7 @@ def route_update(update: dict[str, Any]) -> dict[str, Any] | None:
     text = message.get("text")
     funnel_kw = extract_funnel_keyword(text)
     if funnel_kw:
-        _record_funnel_event(funnel_kw, chat_id, source="start_or_keyword")
+        _record_funnel_event(funnel_kw, (message.get("from") or {}).get("id") or chat_id, source="start_or_keyword", event_type="keyword")
         payload = build_keyword_reply(funnel_kw)
         payload["chat_id"] = chat_id
         return payload
@@ -624,12 +758,14 @@ def route_update(update: dict[str, Any]) -> dict[str, Any] | None:
     if checklist_payload:
         return checklist_payload
     if extract_start_command(text):
-        _record_funnel_event("START", chat_id, source="start")
+        _record_funnel_event("START", (message.get("from") or {}).get("id") or chat_id, source="start", event_type="command")
         payload = build_step("step_1")
         payload["chat_id"] = chat_id
         payload["kind"] = "start"
         return payload
     if extract_lotaje_command(text):
+        sender_id = (message.get("from") or {}).get("id") or chat_id
+        _record_funnel_event("LOTAJE", sender_id, source="command", event_type="command")
         parsed = parse_lotaje_args(text)
         if not parsed or parsed.get("mode") == "interactive":
             payload = lotaje_balance_message()
@@ -717,7 +853,7 @@ def get_updates(offset: int | None, token: str, timeout: int = 25) -> list[dict[
     if offset is not None:
         params["offset"] = offset
     url = f"{API_ROOT}/bot{token}/getUpdates?{urllib.parse.urlencode(params)}"
-    req = urllib.request.Request(url, method="GET")
+    req = urllib.request.Request(url, method="GET", headers={"Connection": "close"})
     with urllib.request.urlopen(req, timeout=timeout + 15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     if not data.get("ok"):
@@ -726,9 +862,30 @@ def get_updates(offset: int | None, token: str, timeout: int = 25) -> list[dict[
     return result if isinstance(result, list) else []
 
 
+def _is_connection_reset(exc: BaseException) -> bool:
+    if isinstance(exc, ConnectionResetError):
+        return True
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, ConnectionResetError):
+        return True
+    if getattr(reason, "errno", None) == errno.ECONNRESET:
+        return True
+    if getattr(exc, "errno", None) == errno.ECONNRESET:
+        return True
+    msg = str(exc).lower()
+    return "errno 104" in msg or "connection reset by peer" in msg or "remotedisconnected" in msg
+
+
+def poll_backoff_seconds(consecutive_errors: int, *, reset_error: bool = False) -> float:
+    base = 2.0 if reset_error else 3.0
+    exp = min(max(1, int(consecutive_errors)), 5)
+    return min(60.0, base * (2 ** (exp - 1)))
+
+
 def poll_forever(token: str, once: bool = False) -> int:
     offset = None
     last_drip = 0.0
+    consecutive_errors = 0
     while True:
         now_mono = time.monotonic()
         if now_mono - last_drip >= checklist.DRIP_INTERVAL_S or last_drip == 0.0:
@@ -739,11 +896,16 @@ def poll_forever(token: str, once: bool = False) -> int:
             last_drip = now_mono
         try:
             updates = get_updates(offset, token, timeout=1 if once else 25)
+            consecutive_errors = 0
         except Exception as exc:
-            print(f"poll error: {exc}", file=sys.stderr)
+            consecutive_errors += 1
+            is_reset = _is_connection_reset(exc)
+            wait_s = poll_backoff_seconds(consecutive_errors, reset_error=is_reset)
+            tag = "poll reset (Errno 104)" if is_reset else "poll error"
+            print(f"{tag}: {exc} (backoff {wait_s:.0f}s, attempt {consecutive_errors})", file=sys.stderr)
             if once:
                 return 1
-            time.sleep(3)
+            time.sleep(wait_s)
             continue
         for update in updates:
             uid = update.get("update_id")

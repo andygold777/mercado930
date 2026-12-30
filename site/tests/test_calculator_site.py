@@ -154,8 +154,8 @@ def test_required_calculator_controls_and_affiliate_links() -> None:
             'data-instrument="CUSTOM"',
             'data-balance="500"',
             'data-risk="1"',
-            "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera",
-            "https://dashboard.crucialmarkets.com/r/401491",
+            "https://207-246-95-46.sslip.io/go/vg?",
+            "https://207-246-95-46.sslip.io/go/cm?",
             "../assets/ny-open.js" if path == EN_PAGE else "../../assets/ny-open.js",
         ):
             assert needle in markup, f"{path.name} missing {needle}"

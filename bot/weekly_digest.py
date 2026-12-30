@@ -26,6 +26,9 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import click_tracker as ct  # noqa: E402
 DEFAULT_DB = Path("/var/lib/mercado930/clicks.db")
 FALLBACK_DBS = (
     Path("/var/lib/mercado930/clicks.sqlite"),
@@ -144,8 +147,19 @@ def load_recent_clicks(
     conn.row_factory = sqlite3.Row
     try:
         try:
+            cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(clicks)").fetchall()}
+            if not cols:
+                return [], "unreadable"
+            wanted = [
+                c for c in (
+                    "id", "ts", "slug", "src", "hook_id", "video_id",
+                    "utm_source", "utm_medium", "utm_campaign", "utm_content",
+                    "user_agent", "ip_hash", "is_bot", "bot_reason",
+                )
+                if c in cols
+            ]
             raw_rows = conn.execute(
-                "SELECT id, ts, slug, src, hook_id, video_id FROM clicks ORDER BY id ASC"
+                f"SELECT {', '.join(wanted)} FROM clicks ORDER BY id ASC"
             ).fetchall()
         except sqlite3.Error:
             return [], "unreadable"
@@ -169,8 +183,13 @@ def summarize_clicks(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     path = resolve_db_path(db_path)
-    rows, status = load_recent_clicks(path, days=days, now=now)
+    raw_rows, status = load_recent_clicks(path, days=days, now=now)
+    rows = ct.annotate_bot_clicks(raw_rows)
+    human_rows = [r for r in rows if not r.get("is_bot")]
+    bot_rows = [r for r in rows if r.get("is_bot")]
     by_slug = _count(rows, "slug")
+    human_by_slug = _count(human_rows, "slug")
+    bot_by_slug = _count(bot_rows, "slug")
     by_src = _count(rows, "src")
     top_src = ""
     top_src_count = 0
@@ -186,7 +205,11 @@ def summarize_clicks(
         "status": status,
         "days": int(days),
         "total": len(rows),
+        "human_total": len(human_rows),
+        "bot_total": len(bot_rows),
         "by_slug": by_slug,
+        "human_by_slug": human_by_slug,
+        "bot_by_slug": bot_by_slug,
         "by_src": by_src,
         "top_src": top_src,
         "top_src_count": int(top_src_count),
@@ -271,6 +294,7 @@ def format_digest(
     click_report: dict[str, Any],
     hook_report: dict[str, Any] | None = None,
     outlier_report: dict[str, Any] | None = None,
+    metrics_report: dict[str, Any] | None = None,
 ) -> str:
     days = int(click_report.get("days") or LOOKBACK_DAYS)
     status = str(click_report.get("status") or "")
@@ -289,8 +313,15 @@ def format_digest(
         lines.append("No hay clics registrados en esta ventana.")
     else:
         total = int(click_report.get("total") or 0)
-        lines.append(f"Clics totales: {total}.")
-        breakdown = _slug_breakdown(click_report.get("by_slug") or {})
+        human_total = int(click_report.get("human_total") if click_report.get("human_total") is not None else total)
+        bot_total = int(click_report.get("bot_total") or 0)
+        if bot_total > 0:
+            lines.append(f"Clics totales: {total} (humanos: {human_total}, bots: {bot_total}).")
+            slug_map = click_report.get("human_by_slug") or click_report.get("by_slug") or {}
+        else:
+            lines.append(f"Clics totales: {total}.")
+            slug_map = click_report.get("by_slug") or {}
+        breakdown = _slug_breakdown(slug_map)
         if breakdown:
             lines.append(f"Por enlace: {breakdown}.")
         top_src = str(click_report.get("top_src") or "").strip()
@@ -318,6 +349,18 @@ def format_digest(
                 lines.append(outlier_line)
         except Exception:
             pass
+    if isinstance(metrics_report, dict):
+        parts: list[str] = []
+        yt = metrics_report.get("youtube") or {}
+        if yt.get("available"):
+            yt_n = len(yt.get("videos") or [])
+            yt_v = int(yt.get("total_views") or 0)
+            parts.append(f"YouTube: {yt_n} videos, {yt_v} vistas")
+        tg = metrics_report.get("telegram") or {}
+        if tg.get("available"):
+            parts.append(f"Bot Telegram: {int(tg.get('total') or 0)} eventos")
+        if parts:
+            lines.append(" · ".join(parts) + ".")
     lines.append(DISCLAIMER)
     # Keep the report inside 5–8 lines even if optional clauses pile up.
     if len(lines) > MAX_LINES:
@@ -361,7 +404,29 @@ def run_digest(
     clicks = summarize_clicks(db_path=db_path, days=days, now=now)
     hooks = load_hook_weights(weights_path)
     outliers = load_outlier_summary(performance_path)
-    text = format_digest(clicks, hooks, outliers)
+    metrics_res: dict[str, Any] | None = None
+    try:
+        auto_dir = str(REPO / "automation")
+        if auto_dir not in sys.path:
+            sys.path.insert(0, auto_dir)
+        import weekly_metrics as wm  # noqa: E402
+        want_write_metrics = (
+            (not bool(dry_run))
+            and (True if send is None else bool(send))
+            and bool(digest_chat_id())
+            and bool(bot_token())
+        )
+        metrics_res = wm.run_weekly_metrics(
+            days=days,
+            perf_path=performance_path,
+            db_path=db_path,
+            dry_run=not want_write_metrics,
+            now=now,
+            fetch_rss=(performance_path is None),
+        )
+    except Exception:
+        metrics_res = None
+    text = format_digest(clicks, hooks, outliers, metrics_report=metrics_res)
     report: dict[str, Any] = {
         "ok": True,
         "dry_run": bool(dry_run),
@@ -373,6 +438,11 @@ def run_digest(
             "path": hooks.get("path") or "",
         },
         "outliers": outliers,
+        "metrics": {
+            "available": bool(metrics_res),
+            "youtube": (metrics_res or {}).get("youtube") or {},
+            "telegram": (metrics_res or {}).get("telegram") or {},
+        },
         "chat_id_configured": bool(digest_chat_id()),
         "telegram": "skipped",
     }

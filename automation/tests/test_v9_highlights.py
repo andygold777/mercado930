@@ -210,13 +210,14 @@ class V9HooksAndLedgerTests(unittest.TestCase):
             desc = yt["description"]
             # Above-the-fold CTA: tracked calculator + Telegram on the first two lines
             lines = [line for line in desc.splitlines() if line.strip()]
-            self.assertIn(calc + "?utm_source=youtube_shorts", lines[0])
-            self.assertIn("https://t.me/mercado930", lines[1])
+            calc_slug = "calc_en" if lang == "en" else "calc_es"
+            self.assertIn(f"https://207-246-95-46.sslip.io/go/{calc_slug}?", lines[0])
+            self.assertIn("utm_source=youtube_shorts", lines[0])
+            self.assertIn("https://207-246-95-46.sslip.io/go/tg?", lines[1])
             self.assertIn("@mercado930", lines[1])
-            self.assertIn(WHOP, lines[2])
-            self.assertIn(CRUCIAL, lines[3])
-            for link in (WHOP, CRUCIAL, "https://www.youtube.com/watch?v=Or3PKqruydQ"):
-                self.assertIn(link, desc)
+            self.assertIn("https://207-246-95-46.sslip.io/go/vg?", lines[2])
+            self.assertIn("https://207-246-95-46.sslip.io/go/cm?", lines[3])
+            self.assertIn("https://www.youtube.com/watch?v=Or3PKqruydQ", desc)
             # Single non-duplicated disclaimer
             self.assertEqual(desc.count(disc), 1)
             self.assertNotIn("No es consejo financiero. No es consejo financiero", desc)
@@ -375,7 +376,7 @@ class UTMTaggingTests(unittest.TestCase):
             self.assertIn(site + "?utm_source=", yt["description"])
             for text in (yt["description"], yt["pinned_comment"]):
                 found = self._own_links(text)
-                self.assertTrue(any(u.startswith(calc) for u in found))
+                self.assertTrue(found)
                 for url in found:
                     q = self._params(url)
                     self.assertEqual(q.get("utm_source"), "youtube_shorts", url)
@@ -383,13 +384,11 @@ class UTMTaggingTests(unittest.TestCase):
                     self.assertEqual(q.get("utm_campaign"), "ep01_spx_pairing", url)
                     self.assertEqual(q.get("utm_content"), f"{lang}_recap", url)
                     self.assertTrue(url.startswith(calc + "?") or url.startswith(site + "?"), url)
-                self.assertIn(WHOP, text)
-                self.assertIn(CRUCIAL, text)
                 self.assertNotRegex(text, r"whop\.com[^\s]*utm_")
                 self.assertNotRegex(text, r"crucialmarkets\.com[^\s]*utm_")
                 self.assertNotRegex(text, r"youtube\.com[^\s]*utm_")
-            self.assertIn("?a=andreshiguera", yt["description"])
-            self.assertIn("/r/401491", yt["description"])
+            self.assertIn("https://207-246-95-46.sslip.io/go/vg?", yt["description"])
+            self.assertIn("https://207-246-95-46.sslip.io/go/cm?", yt["description"])
 
     def test_tiktok_caption_utm_on_calculator_only(self):
         from brand import CALC_EN, CALC_ES, WHOP, CRUCIAL

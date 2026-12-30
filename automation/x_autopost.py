@@ -59,6 +59,11 @@ from oauth1 import oauth1_header  # noqa: E402
 ET = ZoneInfo("America/New_York")
 W, H = 1200, 675
 OUT_DIR = REPO / "output" / "x"
+TRACKER_BASE = "https://207-246-95-46.sslip.io"
+CALC_ES = f"{TRACKER_BASE}/go/calc_es?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost"
+CRUCIAL = f"{TRACKER_BASE}/go/cm?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost"
+WHOP = f"{TRACKER_BASE}/go/vg?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost"
+
 MEDIA_UPLOAD = "https://upload.twitter.com/1.1/media/upload.json"
 TWEET_URL = "https://api.twitter.com/2/tweets"
 URL_RE = re.compile(r"https?://[^\s]+")

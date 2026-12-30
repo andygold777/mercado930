@@ -284,7 +284,7 @@ class CalculatorTelegramCardTests(unittest.TestCase):
         self.assertNotIn("Get the free daily", html)
         self.assertNotIn("Join @mercado930", html)
         self.assertIn('id="risk-form"', html)
-        self.assertIn("https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera", html)
+        self.assertIn("https://207-246-95-46.sslip.io/go/vg?", html)
 
     def test_english_card_sits_under_calculator_output(self):
         html = (REPO / "site" / "calculator" / "index.html").read_text(encoding="utf-8")

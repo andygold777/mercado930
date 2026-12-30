@@ -76,7 +76,7 @@ class ConversionUpgradeTests(unittest.TestCase):
                 if lang == "es":
                     self.assertIn("t.me/mercado930_bot?start=", cta["deeplink"])
                 else:
-                    self.assertEqual(cta["deeplink"], "https://andygold777.github.io/mercado930/calculator/?utm_source=tiktok")
+                    self.assertIn("207-246-95-46.sslip.io/go/calc_en", cta["deeplink"])
                 self.assertEqual(cta["disclaimer"], "Solo educativo." if lang == "es" else "Educational only.")
                 if lang == "es":
                     self.assertIn("en el perfil", cta["pill"].lower())
@@ -91,8 +91,8 @@ class ConversionUpgradeTests(unittest.TestCase):
                     cu.check_language_separation(cta["caption_cta"], "en")
 
         fri_es = cu.select_cta_for_date("es", dt.date(2027, 1, 1))
-        self.assertIn("whop.com/vglive/?a=andreshiguera", fri_es["caption_cta"])
-        self.assertIn("dashboard.crucialmarkets.com/r/401491", fri_es["caption_cta"])
+        self.assertIn("207-246-95-46.sslip.io/go/vglive", fri_es["caption_cta"])
+        self.assertIn("207-246-95-46.sslip.io/go/cm", fri_es["caption_cta"])
         self.assertTrue(fri_es["reason"])
 
     # --- Point 4: Telegram @mercado930_bot keyword funnel ---

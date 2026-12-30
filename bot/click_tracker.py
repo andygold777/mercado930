@@ -9,18 +9,21 @@ Usage:
   CLICK_TRACKER_HOST=127.0.0.1 CLICK_TRACKER_PORT=8787 python3 bot/click_tracker.py
 
 Env:
-  CLICK_TRACKER_HOST   default 127.0.0.1
-  CLICK_TRACKER_PORT   default 8787
-  CLICK_DB_PATH        default bot/cache/clicks.sqlite
-  CLICK_STATS_TOKEN    optional guard for GET /stats
-  MERCADO930_TRACKER_URL  public HTTPS base (default https://207-246-95-46.sslip.io)
+  CLICK_TRACKER_HOST        default 127.0.0.1
+  CLICK_TRACKER_PORT        default 8787
+  CLICK_DB_PATH             default bot/cache/clicks.sqlite
+  CLICK_STATS_TOKEN         optional guard for GET /stats
+  CLICK_IP_SALT             optional salt for SHA-256 IP hashing
+  MERCADO930_TRACKER_URL    public HTTPS base (default https://207-246-95-46.sslip.io)
   CLICK_TRACKER_PUBLIC_URL  legacy alias for the same public base
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 import urllib.parse
@@ -34,9 +37,13 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
 DEFAULT_DB = HERE / "cache" / "clicks.sqlite"
 DEFAULT_PUBLIC_TRACKER_URL = "https://207-246-95-46.sslip.io"
+DEFAULT_IP_SALT = "mercado930-click-salt-v1"
+BURST_WINDOW_SECONDS = 5.0
 
 WHOP_URL = "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera"
+WHOP_LIVE_URL = "https://whop.com/vglive/?a=andreshiguera"
 CRUCIAL_URL = "https://dashboard.crucialmarkets.com/r/401491"
+TRADINGVIEW_URL = "https://www.tradingview.com/?share_your_love=andreshiguera7777"
 CALC_ES = "https://andygold777.github.io/mercado930/es/calculadora/"
 CALC_EN = "https://andygold777.github.io/mercado930/calculator/"
 TELEGRAM_URL = "https://t.me/mercado930"
@@ -44,13 +51,30 @@ TELEGRAM_URL = "https://t.me/mercado930"
 # Exact slug -> destination. Query strings never choose the target.
 DESTINATIONS: dict[str, str] = {
     "vg": WHOP_URL,
+    "vglive": WHOP_LIVE_URL,
     "cm": CRUCIAL_URL,
+    "tv": TRADINGVIEW_URL,
     "calc_es": CALC_ES,
     "calc_en": CALC_EN,
     "tg": TELEGRAM_URL,
 }
 
 ALLOWED_SLUGS = frozenset(DESTINATIONS)
+
+BOT_UA_RE = re.compile(
+    r"(bot|crawler|spider|google|youtube|facebookexternalhit|twitterbot|slackbot|"
+    r"whatsapp|telegrambot|preview|headless|lighthouse|ahrefs|semrush|bingpreview|"
+    r"applebot|yandex|baiduspider|duckduckbot|bytespider|gptbot|claudebot|"
+    r"meta-externalagent|linkpreview|embedly|discordbot|mediapartners|adsbot)",
+    re.IGNORECASE,
+)
+
+CLI_UA_RE = re.compile(
+    r"(curl/|wget/|python-urllib|python-requests|python-httpx|aiohttp|"
+    r"go-http-client|java/|libwww-perl|okhttp|axios/|node-fetch|undici|scrapy|"
+    r"mercado930-)",
+    re.IGNORECASE,
+)
 
 
 def public_tracker_url() -> str:
@@ -134,6 +158,120 @@ def stats_token() -> str:
     return (os.environ.get("CLICK_STATS_TOKEN") or "").strip()
 
 
+def ip_salt() -> str:
+    return (os.environ.get("CLICK_IP_SALT") or DEFAULT_IP_SALT).strip() or DEFAULT_IP_SALT
+
+
+def hash_ip(raw_ip: str | None, salt: str | None = None) -> str:
+    ip = (raw_ip or "").strip()
+    if not ip:
+        return ""
+    if "," in ip:
+        ip = ip.split(",", 1)[0].strip()
+    if not ip:
+        return ""
+    effective_salt = (salt if salt is not None else ip_salt())
+    return hashlib.sha256(f"{effective_salt}:{ip}".encode("utf-8")).hexdigest()[:16]
+
+
+def classify_click_single(
+    *,
+    user_agent: str = "",
+    src: str = "",
+    utm_source: str = "",
+    utm_medium: str = "",
+) -> tuple[bool, str]:
+    """Classify a single click from UA and test/audit tags (excluding multi-row bursts)."""
+    if (
+        (utm_source or "").strip().lower() in {"audit", "test", "smoke"}
+        or (utm_medium or "").strip().lower() in {"test", "audit", "smoke"}
+        or (src or "").strip().lower() in {"test", "audit", "smoke"}
+    ):
+        return True, "test_audit"
+    ua = (user_agent or "").strip()
+    if ua:
+        if CLI_UA_RE.search(ua):
+            return True, "ua_cli"
+        if BOT_UA_RE.search(ua):
+            return True, "ua_bot"
+    return False, ""
+
+
+def annotate_bot_clicks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return copies of click rows annotated with is_bot (bool) and bot_reason (str).
+
+    Detects:
+      - Stored is_bot=1 flags
+      - Test/audit UTM tags
+      - Known crawler/bot and curl/python CLI user-agents
+      - Sub-5s multi-slug bursts (same ip_hash when present, else same utm_content/src)
+    """
+    annotated: list[dict[str, Any]] = []
+    parsed_times: list[datetime | None] = []
+    for row in rows:
+        item = dict(row)
+        is_bot = bool(item.get("is_bot"))
+        reason = str(item.get("bot_reason") or "").strip()
+        if not is_bot:
+            flagged, single_reason = classify_click_single(
+                user_agent=str(item.get("user_agent") or ""),
+                src=str(item.get("src") or ""),
+                utm_source=str(item.get("utm_source") or ""),
+                utm_medium=str(item.get("utm_medium") or ""),
+            )
+            if flagged:
+                is_bot = True
+                reason = single_reason
+        elif not reason:
+            reason = "flagged"
+        item["is_bot"] = is_bot
+        item["bot_reason"] = reason
+        annotated.append(item)
+        parsed_times.append(_parse_click_ts(str(item.get("ts") or "")))
+
+    # Group by (ip_hash) when available, else (utm_content, src) for historical rows.
+    groups: dict[tuple[str, str], list[int]] = {}
+    for idx, item in enumerate(annotated):
+        if parsed_times[idx] is None:
+            continue
+        iph = str(item.get("ip_hash") or "").strip()
+        if iph:
+            key = ("ip", iph)
+        else:
+            content = str(item.get("utm_content") or "").strip()
+            src = str(item.get("src") or "").strip()
+            if not content and not src:
+                continue
+            key = ("ctx", f"{content}|{src}")
+        groups.setdefault(key, []).append(idx)
+
+    for indices in groups.values():
+        if len(indices) < 2:
+            continue
+        indices.sort(key=lambda i: parsed_times[i] or datetime.min.replace(tzinfo=timezone.utc))
+        for pos, i in enumerate(indices):
+            t_i = parsed_times[i]
+            if t_i is None:
+                continue
+            window_indices = [i]
+            slugs = {str(annotated[i].get("slug") or "")}
+            for j in indices[pos + 1 :]:
+                t_j = parsed_times[j]
+                if t_j is None:
+                    continue
+                if (t_j - t_i).total_seconds() <= BURST_WINDOW_SECONDS:
+                    window_indices.append(j)
+                    slugs.add(str(annotated[j].get("slug") or ""))
+                else:
+                    break
+            if len(slugs) >= 2:
+                for idx in window_indices:
+                    if not annotated[idx]["is_bot"]:
+                        annotated[idx]["is_bot"] = True
+                        annotated[idx]["bot_reason"] = "burst_5s"
+    return annotated
+
+
 def _connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=10)
@@ -151,7 +289,11 @@ def _connect(path: Path) -> sqlite3.Connection:
             utm_source TEXT NOT NULL DEFAULT '',
             utm_medium TEXT NOT NULL DEFAULT '',
             utm_campaign TEXT NOT NULL DEFAULT '',
-            utm_content TEXT NOT NULL DEFAULT ''
+            utm_content TEXT NOT NULL DEFAULT '',
+            user_agent TEXT NOT NULL DEFAULT '',
+            ip_hash TEXT NOT NULL DEFAULT '',
+            is_bot INTEGER NOT NULL DEFAULT 0,
+            bot_reason TEXT NOT NULL DEFAULT ''
         )
         """
     )
@@ -165,11 +307,21 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 
 def _migrate_click_columns(conn: sqlite3.Connection) -> None:
-    """Idempotent ALTER TABLE for production DBs created before UTM columns."""
+    """Idempotent ALTER TABLE for production DBs created before UTM or bot columns."""
     existing = {str(row[1]) for row in conn.execute("PRAGMA table_info(clicks)").fetchall()}
-    for column in ("utm_source", "utm_medium", "utm_campaign", "utm_content"):
+    migrations = (
+        ("utm_source", "TEXT NOT NULL DEFAULT ''"),
+        ("utm_medium", "TEXT NOT NULL DEFAULT ''"),
+        ("utm_campaign", "TEXT NOT NULL DEFAULT ''"),
+        ("utm_content", "TEXT NOT NULL DEFAULT ''"),
+        ("user_agent", "TEXT NOT NULL DEFAULT ''"),
+        ("ip_hash", "TEXT NOT NULL DEFAULT ''"),
+        ("is_bot", "INTEGER NOT NULL DEFAULT 0"),
+        ("bot_reason", "TEXT NOT NULL DEFAULT ''"),
+    )
+    for column, ddl in migrations:
         if column not in existing:
-            conn.execute(f"ALTER TABLE clicks ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+            conn.execute(f"ALTER TABLE clicks ADD COLUMN {column} {ddl}")
 
 
 def resolve_destination(slug: str) -> str | None:
@@ -189,32 +341,79 @@ def record_click(
     utm_medium: str = "",
     utm_campaign: str = "",
     utm_content: str = "",
+    user_agent: str = "",
+    ip_hash: str = "",
 ) -> dict[str, Any]:
     """Insert one click row. Safe to call from the Telegram bot without HTTP."""
     dest = resolve_destination(slug)
     if not dest:
         raise ValueError(f"slug is not whitelisted: {slug}")
     path = resolve_db_path(db_path)
-    stamp = datetime.now(timezone.utc).isoformat()
+    now_utc = datetime.now(timezone.utc)
+    stamp = now_utc.isoformat()
+    norm_slug = slug.strip().lower()
+    norm_src = str(src or "")[:120]
+    norm_ua = str(user_agent or "")[:240]
+    norm_ip_hash = str(ip_hash or "")[:32]
+    norm_utm_source = str(utm_source or "")[:120]
+    norm_utm_medium = str(utm_medium or "")[:120]
+    norm_utm_campaign = str(utm_campaign or "")[:120]
+    norm_utm_content = str(utm_content or "")[:180]
+
+    is_bot, bot_reason = classify_click_single(
+        user_agent=norm_ua,
+        src=norm_src,
+        utm_source=norm_utm_source,
+        utm_medium=norm_utm_medium,
+    )
+
     conn = _connect(path)
     try:
+        if not is_bot:
+            cutoff_iso = (now_utc - timedelta(seconds=BURST_WINDOW_SECONDS)).isoformat()
+            if norm_ip_hash:
+                peers = conn.execute(
+                    "SELECT id, slug FROM clicks WHERE ts >= ? AND ip_hash = ? AND slug != ?",
+                    (cutoff_iso, norm_ip_hash, norm_slug),
+                ).fetchall()
+            elif norm_utm_content or norm_src:
+                peers = conn.execute(
+                    "SELECT id, slug FROM clicks WHERE ts >= ? AND utm_content = ? AND src = ? AND slug != ?",
+                    (cutoff_iso, norm_utm_content, norm_src, norm_slug),
+                ).fetchall()
+            else:
+                peers = []
+            if peers:
+                is_bot = True
+                bot_reason = "burst_5s"
+                peer_ids = [int(r["id"]) for r in peers]
+                conn.executemany(
+                    "UPDATE clicks SET is_bot = 1, bot_reason = CASE WHEN bot_reason = '' THEN 'burst_5s' ELSE bot_reason END WHERE id = ?",
+                    [(pid,) for pid in peer_ids],
+                )
+
         cur = conn.execute(
             """
             INSERT INTO clicks (
                 ts, slug, src, hook_id, video_id,
-                utm_source, utm_medium, utm_campaign, utm_content
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                utm_source, utm_medium, utm_campaign, utm_content,
+                user_agent, ip_hash, is_bot, bot_reason
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 stamp,
-                slug.strip().lower(),
-                str(src or "")[:120],
+                norm_slug,
+                norm_src,
                 str(hook_id or "")[:120],
                 str(video_id or "")[:64],
-                str(utm_source or "")[:120],
-                str(utm_medium or "")[:120],
-                str(utm_campaign or "")[:120],
-                str(utm_content or "")[:180],
+                norm_utm_source,
+                norm_utm_medium,
+                norm_utm_campaign,
+                norm_utm_content,
+                norm_ua,
+                norm_ip_hash,
+                1 if is_bot else 0,
+                bot_reason,
             ),
         )
         conn.commit()
@@ -224,14 +423,18 @@ def record_click(
     return {
         "id": row_id,
         "ts": stamp,
-        "slug": slug.strip().lower(),
-        "src": str(src or ""),
+        "slug": norm_slug,
+        "src": norm_src,
         "hook_id": str(hook_id or ""),
         "video_id": str(video_id or ""),
-        "utm_source": str(utm_source or ""),
-        "utm_medium": str(utm_medium or ""),
-        "utm_campaign": str(utm_campaign or ""),
-        "utm_content": str(utm_content or ""),
+        "utm_source": norm_utm_source,
+        "utm_medium": norm_utm_medium,
+        "utm_campaign": norm_utm_campaign,
+        "utm_content": norm_utm_content,
+        "user_agent": norm_ua,
+        "ip_hash": norm_ip_hash,
+        "is_bot": is_bot,
+        "bot_reason": bot_reason,
         "destination": dest,
         "db_path": str(path),
     }
@@ -246,7 +449,8 @@ def load_clicks(path: str | Path | None = None) -> list[dict[str, Any]]:
         rows = conn.execute(
             """
             SELECT id, ts, slug, src, hook_id, video_id,
-                   utm_source, utm_medium, utm_campaign, utm_content
+                   utm_source, utm_medium, utm_campaign, utm_content,
+                   user_agent, ip_hash, is_bot, bot_reason
             FROM clicks ORDER BY id ASC
             """
         ).fetchall()
@@ -283,14 +487,20 @@ def stats_summary(path: str | Path | None = None, days: int | None = None) -> di
                 continue
             filtered.append(row)
         rows = filtered
+    annotated = annotate_bot_clicks(rows)
     by_slug: dict[str, int] = {}
+    human_by_slug: dict[str, int] = {}
+    bot_by_slug: dict[str, int] = {}
+    bot_reasons: dict[str, int] = {}
     by_src: dict[str, int] = {}
     by_hook: dict[str, int] = {}
     by_utm_content: dict[str, int] = {}
     by_utm_source: dict[str, int] = {}
     by_utm_medium: dict[str, int] = {}
     by_utm_campaign: dict[str, int] = {}
-    for row in rows:
+    human_total = 0
+    bot_total = 0
+    for row in annotated:
         slug = str(row.get("slug") or "")
         src = str(row.get("src") or "") or "(none)"
         hook = str(row.get("hook_id") or "") or "(none)"
@@ -305,10 +515,23 @@ def stats_summary(path: str | Path | None = None, days: int | None = None) -> di
         by_utm_source[source] = by_utm_source.get(source, 0) + 1
         by_utm_medium[medium] = by_utm_medium.get(medium, 0) + 1
         by_utm_campaign[campaign] = by_utm_campaign.get(campaign, 0) + 1
-    payload = {
+        if row.get("is_bot"):
+            bot_total += 1
+            bot_by_slug[slug] = bot_by_slug.get(slug, 0) + 1
+            br = str(row.get("bot_reason") or "flagged")
+            bot_reasons[br] = bot_reasons.get(br, 0) + 1
+        else:
+            human_total += 1
+            human_by_slug[slug] = human_by_slug.get(slug, 0) + 1
+    payload: dict[str, Any] = {
         "ok": True,
-        "total": len(rows),
+        "total": len(annotated),
+        "human_total": human_total,
+        "bot_total": bot_total,
         "by_slug": dict(sorted(by_slug.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "human_by_slug": dict(sorted(human_by_slug.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "bot_by_slug": dict(sorted(bot_by_slug.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "bot_reasons": dict(sorted(bot_reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
         "by_src": dict(sorted(by_src.items(), key=lambda kv: (-kv[1], kv[0]))),
         "by_hook_id": dict(sorted(by_hook.items(), key=lambda kv: (-kv[1], kv[0]))),
         "by_utm_content": dict(sorted(by_utm_content.items(), key=lambda kv: (-kv[1], kv[0]))),
@@ -348,21 +571,33 @@ def _authorized_stats(handler: BaseHTTPRequestHandler, query: dict[str, str]) ->
     return provided == expected
 
 
+def _extract_client_ip(handler: BaseHTTPRequestHandler) -> str:
+    xff = (handler.headers.get("X-Forwarded-For") or "").strip()
+    if xff:
+        return xff.split(",", 1)[0].strip()
+    xri = (handler.headers.get("X-Real-IP") or "").strip()
+    if xri:
+        return xri
+    addr = getattr(handler, "client_address", None)
+    if isinstance(addr, tuple) and addr:
+        return str(addr[0] or "")
+    return ""
+
+
 class ClickTrackerHandler(BaseHTTPRequestHandler):
     db_file: Path = DEFAULT_DB
 
     def log_message(self, fmt: str, *args: Any) -> None:
-        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+        sys.stderr.write(f"{self.address_string()} - {fmt % args}\n")
 
     def _send(self, code: int, body: bytes, content_type: str, extra: dict[str, str] | None = None) -> None:
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        if extra:
-            for key, value in extra.items():
-                self.send_header(key, value)
+        self.send_header("X-Robots-Tag", "noindex, nofollow")
+        for key, value in (extra or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -375,8 +610,8 @@ class ClickTrackerHandler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self) -> None:  # noqa: N802
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path or "/"
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path.rstrip("/") or "/"
         query = _query_map(parsed.query)
 
         if path == "/health":
@@ -387,48 +622,52 @@ class ClickTrackerHandler(BaseHTTPRequestHandler):
             if not _authorized_stats(self, query):
                 self._json(401, {"ok": False, "error": "unauthorized"})
                 return
-            days_raw = (query.get("days") or "").strip()
-            days = None
-            if days_raw:
+            days_arg: int | None = None
+            raw_days = (query.get("days") or "").strip()
+            if raw_days:
                 try:
-                    days = int(days_raw)
+                    days_arg = max(1, int(raw_days))
                 except ValueError:
-                    days = 7
-            self._json(200, stats_summary(self.db_file, days=days))
+                    days_arg = None
+            self._json(200, stats_summary(self.db_file, days=days_arg))
             return
 
         if path.startswith("/go/"):
-            slug = urllib.parse.unquote(path[4:]).strip().strip("/")
-            # Reject nested paths, schemes, and anything outside the whitelist.
-            if (not slug) or ("/" in slug) or (":" in slug) or ("\\" in slug):
-                self._json(404, {"ok": False, "error": "unknown destination"})
+            slug = path[4:].strip().lower()
+            if "/" in slug or not slug:
+                self._json(404, {"ok": False, "error": "unknown_slug"})
                 return
             dest = resolve_destination(slug)
             if not dest:
-                self._json(404, {"ok": False, "error": "unknown destination"})
+                self._json(404, {"ok": False, "error": "unknown_slug"})
                 return
-            try:
-                record_click(
-                    slug,
-                    src=query.get("src") or query.get("utm_medium") or "",
-                    hook_id=query.get("hook") or query.get("hook_id") or "",
-                    video_id=query.get("vid") or query.get("video_id") or "",
-                    db_path=self.db_file,
-                    utm_source=query.get("utm_source") or "",
-                    utm_medium=query.get("utm_medium") or "",
-                    utm_campaign=query.get("utm_campaign") or "",
-                    utm_content=query.get("utm_content") or "",
-                )
-            except Exception as exc:
-                self._json(500, {"ok": False, "error": str(exc)})
-                return
-            self._send(302, b"", "text/plain; charset=utf-8", extra={"Location": dest})
+            ua = (self.headers.get("User-Agent") or "").strip()
+            client_ip = _extract_client_ip(self)
+            record_click(
+                slug=slug,
+                src=query.get("src", ""),
+                hook_id=query.get("hook", "") or query.get("hook_id", ""),
+                video_id=query.get("vid", "") or query.get("video_id", ""),
+                db_path=self.db_file,
+                utm_source=query.get("utm_source", ""),
+                utm_medium=query.get("utm_medium", ""),
+                utm_campaign=query.get("utm_campaign", ""),
+                utm_content=query.get("utm_content", ""),
+                user_agent=ua,
+                ip_hash=hash_ip(client_ip),
+            )
+            self._send(
+                302,
+                b"",
+                "text/plain; charset=utf-8",
+                extra={"Location": dest, "Referrer-Policy": "no-referrer"},
+            )
             return
 
-        self._json(404, {"ok": False, "error": "not found"})
+        self._json(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self) -> None:  # noqa: N802
-        self._json(405, {"ok": False, "error": "method not allowed"})
+        self._json(405, {"ok": False, "error": "method_not_allowed"})
 
 
 def make_server(
@@ -437,20 +676,21 @@ def make_server(
     db_file: str | Path | None = None,
 ) -> ThreadingHTTPServer:
     bind_host = host if host is not None else tracker_host()
-    bind_port = tracker_port() if port is None else int(port)
-    target = resolve_db_path(db_file)
-    _connect(target).close()
+    bind_port = port if port is not None else tracker_port()
+    target_db = resolve_db_path(db_file)
+    _connect(target_db).close()
 
     class BoundHandler(ClickTrackerHandler):
-        db_file = target
+        pass
 
+    BoundHandler.db_file = target_db
     server = ThreadingHTTPServer((bind_host, bind_port), BoundHandler)
-    server.db_file = target  # type: ignore[attr-defined]
+    server.db_file = target_db  # type: ignore[attr-defined]
     return server
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Mercado 930 click tracker")
+    parser = argparse.ArgumentParser(description="Mercado 930 click-attribution tracker")
     parser.add_argument("--host", default=None)
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--db", default=None)
@@ -459,14 +699,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    host = args.host or tracker_host()
-    port = tracker_port() if args.port is None else int(args.port)
-    server = make_server(host=host, port=port, db_file=args.db)
+    server = make_server(host=args.host, port=args.port, db_file=args.db)
+    host, port = server.server_address[:2]
     print(f"click tracker listening on http://{host}:{port} db={server.db_file}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("click tracker stopped", flush=True)
+        return 0
     finally:
         server.server_close()
     return 0

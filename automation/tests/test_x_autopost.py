@@ -64,7 +64,7 @@ class CopyRotationTests(unittest.TestCase):
         self.assertTrue("capital" in afk["tweet"].lower() or "garant" in afk["tweet"].lower())
         power = xp.pick_copy(now, "midday", pillar="powerup")
         self.assertIn("400%", power["tweet"] + power["headline"] + power["sub"])
-        self.assertIn("dashboard.crucialmarkets.com/r/401491", power["tweet"])
+        self.assertIn("207-246-95-46.sslip.io/go/cm", power["tweet"])
 
     def test_copy_and_card_data_have_no_rpg_guild_terms(self):
         banned = ("gremio", "guild", "quest log", "weekend raid")
@@ -88,9 +88,9 @@ class CopyRotationTests(unittest.TestCase):
         now = dt.datetime(2026, 12, 23, 18, 30, tzinfo=ET)
         links = {
             "boss": "https://andygold777.github.io/mercado930/es/",
-            "powerup": "https://dashboard.crucialmarkets.com/r/401491",
-            "afk": "https://dashboard.crucialmarkets.com/r/401491",
-            "shield": "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera",
+            "powerup": "https://207-246-95-46.sslip.io/go/cm?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost",
+            "afk": "https://207-246-95-46.sslip.io/go/cm?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost",
+            "shield": "https://207-246-95-46.sslip.io/go/vg?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost",
             "recap": "https://youtube.com/@vectorgames_",
         }
         # Every pillar's variant pool must include its natural CTA at least once.
