@@ -2220,7 +2220,7 @@ def _render_host_ab_segment(
             (
                 f"[0:v]trim=0:{seg_dur:.3f},setpts=PTS-STARTPTS,fps={FPS},"
                 f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,"
-                f"crop={W}:{H},eq=contrast=1.03:saturation=1.04[bg];"
+                f"crop={W}:{H},curves=all='0/0 0.72/0.70 0.90/0.84 1/0.92',vignette=PI/6:eval=init,eq=contrast=1.03:saturation=1.04[bg];"
                 f"[bg][1:v]overlay=0:0,format=yuv420p[v];"
                 f"[0:a]atrim=0:{seg_dur:.3f},asetpts=PTS-STARTPTS,"
                 f"highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=9,"
@@ -2524,13 +2524,88 @@ def render_viral_short(
         z_end = float(zuri_clip["end_s"])
         layout = str(zuri_clip.get("layout") or "single_frame")
 
+        # Resolve REAL Coach Zuri video + audio FIRST (before conversion_upgrade / intro / captions)
+        # so that if a clip's YouTube download fails and it has no exact-window fallback_video,
+        # we switch to a verified local-backed clip and derive the rule card, intro, and captions
+        # strictly from THAT clip's actual audio window (ZERO mismatched captions or rules).
+        clip_video_src: Path | None = None
+        clip_audio_src: Path | None = None
+        clip_v_start = z_start
+        clip_a_start = z_start
+        provisional_dur = min(44.5, max(28.0, z_end - z_start))
+
+        def _try_resolve_clip_media(cand_clip: dict[str, Any]) -> tuple[Path | None, Path | None, float, float, str]:
+            c_vid = str(cand_clip.get("video_id") or manifest.get("source_audio_video_id") or ZURI_SOURCE_VIDEO_ID)
+            c_start = float(cand_clip["start_s"])
+            c_end = float(cand_clip["end_s"])
+            c_layout = str(cand_clip.get("layout") or "single_frame")
+            c_dur = min(44.5, max(28.0, c_end - c_start))
+            if c_layout == "six_panel_split":
+                seg = zlc.download_youtube_segment(
+                    c_vid, c_start, c_start + c_dur + 1.5, work / f"{c_vid}_{int(c_start)}.mp4"
+                )
+                if seg is not None:
+                    return seg, seg, 0.0, 0.0, c_layout
+                fb_raw = str(cand_clip.get("fallback_video") or "")
+                fb_vid = resolve_chart_source_path(fb_raw) if fb_raw else None
+                fb_info = zlc.probe_streams(fb_vid) if fb_vid is not None else {"has_video": False, "has_audio": False}
+                if fb_vid is not None and fb_info["has_video"] and fb_info["has_audio"]:
+                    return fb_vid, fb_vid, 0.0, 0.0, c_layout
+                if fb_vid is not None and paired_audio_path is not None and _usable_media(paired_audio_path):
+                    return fb_vid, Path(paired_audio_path), 0.0, 0.0, c_layout
+                return None, None, c_start, c_start, c_layout
+            else:
+                if _usable_media(zuri_src) and c_vid == str(manifest.get("source_audio_video_id") or ZURI_SOURCE_VIDEO_ID):
+                    return zuri_src, zuri_src, c_start, c_start, c_layout
+                seg = zlc.download_youtube_segment(
+                    c_vid, c_start, c_start + c_dur + 1.5, work / f"{c_vid}_{int(c_start)}.mp4"
+                )
+                if seg is not None:
+                    return seg, seg, 0.0, 0.0, c_layout
+                if _usable_media(zuri_src):
+                    return zuri_src, zuri_src, c_start, c_start, c_layout
+                return None, None, c_start, c_start, c_layout
+
+        clip_video_src, clip_audio_src, clip_v_start, clip_a_start, layout = _try_resolve_clip_media(zuri_clip)
+
+        # If download failed and selected clip had no exact-window local fallback, pick a verified
+        # local-backed clip from live_stream_clips (exact audio+video window match guaranteed).
+        if clip_video_src is None or clip_audio_src is None:
+            local_pool: list[dict[str, Any]] = []
+            for cand in (manifest.get("live_stream_clips") or []):
+                if cand.get("id") == zuri_clip.get("id"):
+                    continue
+                c_layout = str(cand.get("layout") or "single_frame")
+                if c_layout == "six_panel_split":
+                    fb_raw = str(cand.get("fallback_video") or "")
+                    fb_vid = resolve_chart_source_path(fb_raw) if fb_raw else None
+                    fb_info = zlc.probe_streams(fb_vid) if fb_vid is not None else {"has_video": False, "has_audio": False}
+                    if fb_vid is not None and fb_info["has_video"] and fb_info["has_audio"]:
+                        local_pool.append(cand)
+                elif _usable_media(zuri_src) and str(cand.get("video_id") or "") == str(manifest.get("source_audio_video_id") or ZURI_SOURCE_VIDEO_ID):
+                    local_pool.append(cand)
+            if local_pool:
+                zuri_clip = zlc.select_unclipped_live_moment(
+                    {"live_stream_clips": local_pool, "source_audio_video_id": manifest.get("source_audio_video_id")},
+                    lang, when, history=hist, slot=slot,
+                )
+                source_vid = str(zuri_clip.get("video_id") or manifest.get("source_audio_video_id") or ZURI_SOURCE_VIDEO_ID)
+                z_start = float(zuri_clip["start_s"])
+                z_end = float(zuri_clip["end_s"])
+                clip_video_src, clip_audio_src, clip_v_start, clip_a_start, layout = _try_resolve_clip_media(zuri_clip)
+
+        if clip_video_src is None or clip_audio_src is None:
+            raise RuntimeError(
+                f"Real Coach Zuri video source unavailable for {source_vid} ({z_start}-{z_end}s); "
+                "refusing to substitute generic B-roll or mismatched clip audio"
+            )
+
         hook = select_andres_hook(lang, when, shirt_override=shirt_override, slot=slot)
         blazer_id = blazer_for_shirt(hook["shirt"])
         headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
         validate_copy(headline, lang)
 
-        # Render Host Intro (A) & Host CTA Outro (A) first for host_zuri_clip so Coach Zuri duration
-        # fits strictly inside 40-55s (under 60s max).
+        # Render Host Intro (A) & Host CTA Outro (A) derived strictly from the RESOLVED zuri_clip
         intro_out: Path | None = None
         outro_out: Path | None = None
         intro_dur = 0.0
@@ -2610,81 +2685,6 @@ def render_viral_short(
         else:
             z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), max(12.0, z_end - z_start))
 
-        # Resolve REAL Coach Zuri video + audio (never generic B-roll)
-        clip_video_src: Path | None = None
-        clip_audio_src: Path | None = None
-        clip_v_start = z_start
-        clip_a_start = z_start
-
-        if layout == "six_panel_split":
-            seg = zlc.download_youtube_segment(
-                source_vid, z_start, z_start + z_dur + 1.5, work / f"{source_vid}_{int(z_start)}.mp4"
-            )
-            if seg is not None:
-                clip_video_src = seg
-                clip_audio_src = seg
-                clip_v_start = 0.0
-                clip_a_start = 0.0
-            else:
-                fb_raw = str(zuri_clip.get("fallback_video") or "")
-                fb_vid = resolve_chart_source_path(fb_raw) if fb_raw else None
-                fb_info = zlc.probe_streams(fb_vid) if fb_vid is not None else {"has_video": False, "has_audio": False}
-                if fb_vid is not None and fb_info["has_video"] and fb_info["has_audio"]:
-                    clip_video_src = fb_vid
-                    clip_audio_src = fb_vid
-                    clip_v_start = 0.0
-                    clip_a_start = 0.0
-                elif fb_vid is not None and paired_audio_path is not None and _usable_media(paired_audio_path):
-                    clip_video_src = fb_vid
-                    clip_audio_src = Path(paired_audio_path)
-                    clip_v_start = 0.0
-                    clip_a_start = 0.0
-                elif _usable_media(zuri_src):
-                    single_pool = [
-                        c for c in (manifest.get("live_stream_clips") or [])
-                        if c.get("layout") == "single_frame"
-                        and str(c.get("video_id") or "") == str(manifest.get("source_audio_video_id") or ZURI_SOURCE_VIDEO_ID)
-                    ]
-                    if single_pool:
-                        zuri_clip = zlc.select_unclipped_live_moment(
-                            {"live_stream_clips": single_pool, "source_audio_video_id": manifest.get("source_audio_video_id")},
-                            lang, when, history=hist, slot=slot,
-                        )
-                        source_vid = str(zuri_clip.get("video_id") or ZURI_SOURCE_VIDEO_ID)
-                        z_start = float(zuri_clip["start_s"])
-                        z_end = float(zuri_clip["end_s"])
-                        if is_host_ab:
-                            zuri_budget_max = min(43.5 - proof_dur, max(28.0, 55.0 - intro_dur - outro_dur - proof_dur + 0.36))
-                            z_dur = min(zuri_budget_max, max(28.0, z_end - z_start))
-                        else:
-                            z_dur = min(max(12.0, SHORT_TARGET_MAX_S - closing_dur), max(12.0, z_end - z_start))
-                        headline = zuri_clip["headline_es"] if lang == "es" else zuri_clip["headline_en"]
-                        validate_copy(headline, lang)
-                    layout = "single_frame"
-                    clip_video_src = zuri_src
-                    clip_audio_src = zuri_src
-                    clip_v_start = z_start
-                    clip_a_start = z_start
-        else:
-            if _usable_media(zuri_src):
-                clip_video_src = zuri_src
-                clip_audio_src = zuri_src
-            else:
-                seg = zlc.download_youtube_segment(
-                    source_vid, z_start, z_start + z_dur + 1.5, work / f"{source_vid}_{int(z_start)}.mp4"
-                )
-                if seg is not None:
-                    clip_video_src = seg
-                    clip_audio_src = seg
-                    clip_v_start = 0.0
-                    clip_a_start = 0.0
-
-        if clip_video_src is None or clip_audio_src is None:
-            raise RuntimeError(
-                f"Real Coach Zuri video source unavailable for {source_vid} ({z_start}-{z_end}s); "
-                "refusing to substitute generic B-roll"
-            )
-
         # Snap Coach Zuri clip end strictly to a clean sentence boundary / speech pause
         # so Coach Zuri NEVER cuts off mid-word (e.g. "First...").
         cues_raw = zuri_clip["cues_es"] if lang == "es" else zuri_clip["cues_en"]
@@ -2695,6 +2695,15 @@ def render_viral_short(
             cues=cues_raw,
             min_dur_s=28.0 if is_host_ab else 30.0,
             max_dur_s=(min(44.5, 55.5 - intro_dur - outro_dur) if is_host_ab else SHORT_TARGET_MAX_S - closing_dur),
+        )
+
+        # CRITICAL GUARD: verify captions genuinely match the resolved audio window
+        caption_verification = zlc.verify_captions_match_clip_window(
+            audio_src=clip_audio_src,
+            audio_start_s=clip_a_start,
+            dur_s=z_dur,
+            cues_en=zuri_clip.get("cues_en") or [],
+            cues_es=zuri_clip.get("cues_es") if lang == "es" else None,
         )
 
         zuri_cues = [
@@ -2863,6 +2872,7 @@ def render_viral_short(
             "intro_clip": str(cached_intro_clip.name) if is_host_ab and cached_intro_clip else "",
             "outro_clip": str(cached_outro_clip.name) if is_host_ab and cached_outro_clip else "",
             "pip_motion_diffs": pip_motion_diffs,
+            "caption_verification": caption_verification,
             "rule_card": lesson_info["rule_card"],
             "apply_tomorrow": lesson_info["apply_tomorrow"],
             "cta_id": cta_info["id"],

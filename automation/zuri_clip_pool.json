@@ -1556,127 +1556,128 @@
       "cues_en": [
         [
           0,
-          3.8,
+          4.3,
           "We got a possible sell on NAS100.",
-          4
+          6
         ],
         [
-          3.8,
-          7.2,
-          "Watch for the pullback first.",
+          4.3,
+          5.6,
+          "Watch for the pullback.",
           3
         ],
         [
-          7.2,
-          11.4,
+          5.6,
+          9.5,
           "Understand how ATM works: bigger range.",
-          4
+          2
         ],
         [
-          11.4,
-          15.8,
+          9.5,
+          11.8,
           "So do NOT risk an arm and a leg.",
           2
         ],
         [
-          15.8,
-          20.5,
-          "Two minutes until our first sell setup.",
+          11.8,
+          17.5,
+          "Playing ATM takes discipline, stay ready.",
           1
         ],
         [
-          20.5,
-          25.5,
-          "Wait for the confirmation, stay disciplined.",
-          3
-        ],
-        [
-          25.5,
-          29.8,
-          "Newest traders: watch out on NAS100.",
-          5
-        ],
-        [
-          29.8,
-          34.8,
-          "Accounts $500 to $1,000: play SPX instead.",
-          6
-        ],
-        [
-          34.8,
-          39.8,
-          "ONLY if this signal paints on the close.",
+          17.5,
+          25.4,
+          "Two minutes until our first sell setup.",
           0
         ],
         [
-          39.8,
-          45.5,
-          "We wait for the timer, enter small, stay clean.",
-          4
+          25.4,
+          29.5,
+          "Newest people, watch out: this is NAS100.",
+          6
+        ],
+        [
+          29.5,
+          34,
+          "Smaller accounts under $500, play SPX.",
+          5
+        ],
+        [
+          34,
+          40.5,
+          "Only if it paints. We wait for the timer.",
+          7
+        ],
+        [
+          40.5,
+          46.8,
+          "Get in, get out, entry is small on the pullback.",
+          6
         ]
       ],
       "cues_es": [
         [
           0,
-          3.8,
+          4.3,
           "Atentos: posible venta en NAS100.",
           4
         ],
         [
-          3.8,
-          7.2,
-          "Primero espera el retroceso limpio.",
-          3
+          4.3,
+          5.6,
+          "Espera el retroceso primero.",
+          2
         ],
         [
-          7.2,
-          11.4,
+          5.6,
+          9.5,
           "Entiende ATM: tiene un rango más amplio.",
           1
         ],
         [
-          11.4,
-          15.8,
-          "Por eso NO arriesgues de más por operación.",
+          9.5,
+          11.8,
+          "Por eso NO arriesgues de más.",
           2
         ],
         [
-          15.8,
-          20.5,
-          "Faltan 2 minutos para la primera venta.",
+          11.8,
+          17.5,
+          "Operar ATM exige orden, mantente listo.",
           1
         ],
         [
-          20.5,
-          25.5,
-          "Sigue el plan paso a paso con disciplina.",
+          17.5,
+          25.4,
+          "Faltan dos minutos para la primera venta.",
+          1
+        ],
+        [
+          25.4,
+          29.5,
+          "Para los nuevos, cuidado: esto es NAS100.",
           6
         ],
         [
-          25.5,
-          29.8,
-          "Nuevos traders: mucho cuidado en NAS100.",
+          29.5,
+          34,
+          "Cuentas pequeñas, mejor operen SPX.",
+          4
+        ],
+        [
+          34,
+          40.5,
+          "Solo si pinta. Esperamos el temporizador.",
           5
         ],
         [
-          29.8,
-          34.8,
-          "Cuentas de $500 a $1,000: operen SPX.",
-          6
-        ],
-        [
-          34.8,
-          39.8,
-          "SOLO si la señal cierra al terminar la vela.",
-          0
-        ],
-        [
-          39.8,
-          45.5,
-          "Esperamos el reloj, entramos pequeño y sin afán.",
-          4
+          40.5,
+          46.8,
+          "Entramos pequeño en el retroceso y salimos limpio.",
+          1
         ]
-      ]
+      ],
+      "transcript_verified": true
     },
     {
       "id": "live_spx_paired_accuracy",
@@ -1693,127 +1694,128 @@
       "cues_en": [
         [
           0,
-          3.2,
-          "Coach, why did you take the SPX?",
-          6
+          5.2,
+          "Why did you take SPX? I pair it with another index.",
+          4
         ],
         [
-          3.2,
-          7,
-          "Because I pair SPX with US30 or NAS100.",
-          3
-        ],
-        [
-          7,
-          11.5,
-          "ATM sell with ATM sell.",
+          6.8,
+          10.2,
+          "Meaning ATM sell with ATM sell.",
           1
         ],
         [
-          11.5,
-          15.2,
+          11.2,
+          14,
           "ATM buy with ATM buy.",
-          1
+          0
         ],
         [
-          15.2,
-          18.5,
+          14.5,
+          17.2,
           "VG buy with VG buy.",
-          1
+          0
         ],
         [
-          18.5,
-          22.8,
+          17.4,
+          19.9,
           "SPX is really simple on that part.",
-          3
+          0
         ],
         [
-          22.8,
-          27.5,
+          20,
+          22.6,
           "Can you trade it alone? Yes, you can.",
           4
         ],
         [
-          27.5,
-          32,
+          22.7,
+          29.2,
           "Way higher accuracy when it is PAIRED.",
           6
         ],
         [
-          32,
-          37.5,
-          "SPX follows US30 sometimes and NAS100 sometimes.",
+          30.2,
+          35,
+          "SPX follows US30 at times and NAS100 at times.",
           2
         ],
         [
-          37.5,
-          43,
-          "Pair it when both move in the same direction.",
-          0
+          35.2,
+          40.2,
+          "You don't know which side, so pair it when it goes.",
+          7
+        ],
+        [
+          42.8,
+          45,
+          "Take profits once you really understand it.",
+          1
         ]
       ],
       "cues_es": [
         [
           0,
-          3.2,
-          "Coach, ¿por qué tomaste esa entrada en SPX?",
-          6
+          5.2,
+          "¿Por qué tomé SPX? Porque lo emparejo con otro índice.",
+          3
         ],
         [
-          3.2,
-          7,
-          "Porque emparejo SPX con US30 o NAS100.",
+          6.8,
+          10.2,
+          "Es decir, venta ATM con venta ATM.",
+          3
+        ],
+        [
+          11.2,
+          14,
+          "Compra ATM con compra ATM.",
+          1
+        ],
+        [
+          14.5,
+          17.2,
+          "Compra VG con compra VG.",
+          1
+        ],
+        [
+          17.4,
+          19.9,
+          "En esa parte SPX es muy simple.",
+          3
+        ],
+        [
+          20,
+          22.6,
+          "¿Puedes operarlo solo? Sí, se puede.",
           2
         ],
         [
-          7,
-          11.5,
-          "Venta ATM confirmada con venta ATM.",
-          1
-        ],
-        [
-          11.5,
-          15.2,
-          "Compra ATM confirmada con compra ATM.",
-          1
-        ],
-        [
-          15.2,
-          18.5,
-          "Compra VG confirmada con compra VG.",
-          1
-        ],
-        [
-          18.5,
-          22.8,
-          "En esa parte SPX es súper directo.",
-          3
-        ],
-        [
-          22.8,
-          27.5,
-          "¿Puedes operarlo solo? Sí, pero sin filtro.",
-          3
-        ],
-        [
-          27.5,
-          32,
-          "La precisión sube muchísimo al EMPAREJARLO.",
+          22.7,
+          29.2,
+          "Pero tiene mucha mayor precisión EMPAREJADO.",
           5
         ],
         [
-          32,
-          37.5,
-          "A veces SPX sigue a US30 y a veces a NAS100.",
-          2
+          30.2,
+          35,
+          "SPX a veces sigue a US30 y a veces a NAS100.",
+          0
         ],
         [
-          37.5,
-          43,
-          "Empareja siempre cuando ambos confirman dirección.",
-          0
+          35.2,
+          40.2,
+          "No sabes qué lado sigue, así que emparéjalo en movimiento.",
+          7
+        ],
+        [
+          42.8,
+          45,
+          "Toma ganancias cuando realmente lo entiendas.",
+          1
         ]
-      ]
+      ],
+      "transcript_verified": true
     },
     {
       "id": "live_demo_stop_risking_all",
@@ -1823,7 +1825,6 @@
       "layout": "six_panel_split",
       "top_panel": "us30_1m",
       "bottom_panel": "nas_1m",
-      "fallback_video": "assets/class_clips/Or3PKqruydQ_nas_atm.mp4",
       "headline_en": "STOP RISKING IT ALL ON ONE TRADE",
       "headline_es": "DEJA DE ARRIESGARLO TODO",
       "topic": "demo_discipline",
@@ -1936,7 +1937,6 @@
       "layout": "six_panel_split",
       "top_panel": "spx_1m",
       "bottom_panel": "nas_1m",
-      "fallback_video": "assets/class_clips/Or3PKqruydQ_spx_pair.mp4",
       "headline_en": "YOU ARE NOT A BAD TRADER",
       "headline_es": "NO ERES UN MAL TRADER",
       "topic": "account_survival",
@@ -2041,91 +2041,104 @@
       "cues_en": [
         [
           0,
-          4.3,
+          3.9,
           "Some don't like my method. I know it WORKS.",
           8
         ],
         [
-          4.3,
-          9.6,
+          4,
+          8.8,
           "Think I'm ruthless? The market is 10X MORE.",
           6
         ],
         [
-          9.6,
-          15.9,
-          "They take your account and ask you to fund again.",
-          3
-        ],
-        [
-          15.9,
-          22.5,
-          "No plan means the market drains every reserve.",
-          5
-        ],
-        [
-          22.5,
-          29.5,
-          "Respect your stop loss before you click.",
+          9,
+          11.4,
+          "It takes your money and tells you to fund again.",
           2
         ],
         [
-          29.5,
-          36.5,
-          "Risk 1% max so one loss never breaks you.",
-          1
+          11.4,
+          18.8,
+          "It takes your kids fund and backup funds too.",
+          4
         ],
         [
-          36.5,
-          44,
-          "Discipline protects what emotion destroys.",
-          0
+          19.1,
+          24.7,
+          "Remember this: we are back in the markets tomorrow.",
+          8
+        ],
+        [
+          24.9,
+          29.8,
+          "And the next day, and the next. Be prepared for war.",
+          8
+        ],
+        [
+          30,
+          35.5,
+          "Congrats on your $9. Don't look at it as just $9.",
+          3
+        ],
+        [
+          35.5,
+          43.9,
+          "You are nine steps ahead, and $9 turns into $90.",
+          3
         ]
       ],
       "cues_es": [
         [
           0,
-          4.3,
+          3.9,
           "A algunos no les gusta mi método, pero FUNCIONA.",
           8
         ],
         [
-          4.3,
-          9.6,
+          4,
+          8.8,
           "¿Crees que soy duro? El mercado es 10X PEOR.",
           8
         ],
         [
-          9.6,
-          15.9,
-          "Te quita la cuenta y te pide fondearla otra vez.",
+          9,
+          11.4,
+          "Te quita el dinero y te pide fondear otra vez.",
           3
         ],
         [
-          15.9,
-          22.5,
-          "Sin plan, el mercado drena cada reserva.",
+          11.4,
+          18.8,
+          "Se lleva tus ahorros y tus fondos de respaldo también.",
+          3
+        ],
+        [
+          19.1,
+          24.7,
+          "Recuerda esto: mañana volvemos al mercado.",
+          4
+        ],
+        [
+          24.9,
+          29.8,
+          "Y al día siguiente también. Prepárate bien.",
           5
         ],
         [
-          22.5,
-          29.5,
-          "Respeta tu stop antes de hacer clic.",
-          2
+          30,
+          35.5,
+          "Felicidades por tus $9. No lo veas como poco.",
+          3
         ],
         [
-          29.5,
-          36.5,
-          "Arriesga máximo 1% para seguir en juego.",
+          35.5,
+          43.9,
+          "Vas nueve pasos adelante, y esos $9 se vuelven $90.",
           2
-        ],
-        [
-          36.5,
-          44,
-          "La disciplina protege lo que la emoción rompe.",
-          1
         ]
-      ]
+      ],
+      "transcript_verified": true
     },
     {
       "id": "warroom_barrier_rebuild_44s",
@@ -2139,79 +2152,104 @@
       "cues_en": [
         [
           0,
-          6,
-          "You build your account up, then CRASH it.",
-          6
+          5.8,
+          "We're talking about live money barriers and how to pass them.",
+          5
         ],
         [
-          6,
-          12.5,
-          "Hit the barrier, reset, and repeat the cycle.",
-          2
+          6.4,
+          11,
+          "Maybe your barrier is $3,700.",
+          3
         ],
         [
-          12.5,
-          19.5,
-          "That is NOT a strategy problem. It is sizing.",
-          8
+          11,
+          16.5,
+          "Every time you push for $4,000, you blow it right after.",
+          5
         ],
         [
-          19.5,
-          26.5,
-          "Over-leveraging turns one candle into a wipeout.",
+          16.6,
+          20.6,
+          "You rebuild it and repeat the exact same cycle.",
+          1
+        ],
+        [
+          20.6,
+          26.8,
+          "We all hit a barrier. Here is what you do.",
+          4
+        ],
+        [
+          27,
+          34.4,
+          "Close to your barrier, move profits into your wallet.",
+          5
+        ],
+        [
+          34.4,
+          38.6,
+          "Out of sight, out of mind. You make $100 the next day.",
           0
         ],
         [
-          26.5,
-          34.5,
-          "Keep your lot size fixed to 1% risk.",
-          6
-        ],
-        [
-          34.5,
-          44,
-          "Break the barrier with patience, not bigger lots.",
-          2
+          38.8,
+          43.5,
+          "Put it in your wallet and protect your base balance.",
+          4
         ]
       ],
       "cues_es": [
         [
           0,
-          6,
-          "Subes tu cuenta y luego la DERRUMBAS.",
-          6
-        ],
-        [
-          6,
-          12.5,
-          "Chocas con la barrera, reinicias y repites.",
+          5.8,
+          "Hablemos de las barreras de dinero real y cómo superarlas.",
           3
         ],
         [
-          12.5,
-          19.5,
-          "NO es falta de estrategia: es exceso de lote.",
-          0
+          6.4,
+          11,
+          "Tal vez tu barrera está en $3,700.",
+          3
         ],
         [
-          19.5,
-          26.5,
-          "Sobrelotear convierte una sola vela en desastre.",
-          0
+          11,
+          16.5,
+          "Cada vez que buscas $4,000, todo se viene abajo.",
+          4
         ],
         [
-          26.5,
-          34.5,
-          "Mantén tu lotaje fijo al 1% de riesgo.",
-          5
+          16.6,
+          20.6,
+          "La reconstruyes y repites el mismo ciclo una y otra vez.",
+          1
         ],
         [
-          34.5,
-          44,
-          "Rompe la barrera con paciencia, no con más lote.",
+          20.6,
+          26.8,
+          "Todos chocamos con una barrera. Esto es lo que haces.",
+          4
+        ],
+        [
+          27,
+          34.4,
+          "Cerca de tu barrera, pasa las ganancias a tu billetera.",
+          4
+        ],
+        [
+          34.4,
+          38.6,
+          "Fuera de vista, fuera de mente. Ganas $100 al otro día.",
           2
+        ],
+        [
+          38.8,
+          43.5,
+          "Lo guardas en tu billetera y proteges tu balance base.",
+          4
         ]
-      ]
+      ],
+      "transcript_verified": true
     }
   ]
 }
