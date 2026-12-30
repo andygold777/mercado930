@@ -59,6 +59,21 @@ OVERLAY_STYLE_PRESETS: tuple[dict[str, Any], ...] = (
     },
 )
 
+# Cached clips excluded from rotation after visual hair/rim-light audit (Dec 30, 2026):
+# blazer_01 (*_es.mp4) and blazer_05 (*_b05_es.mp4) showed puffy side hair / rim glow.
+# Kept 9 cleanest b02/b03/b04 clips (1-2 per intro category and per CTA variant).
+EXCLUDED_AVATAR_CLIPS: frozenset[str] = frozenset({
+    "intro_hook_confirmation_es.mp4",
+    "intro_hook_discipline_es.mp4",
+    "intro_hook_risk_control_es.mp4",
+    "intro_hook_risk_control_b05_es.mp4",
+    "outro_cta_calculator_es.mp4",
+    "outro_cta_calculator_b05_es.mp4",
+    "outro_cta_telegram_es.mp4",
+    "outro_cta_vg_crucial_es.mp4",
+    "outro_cta_vg_crucial_b05_es.mp4",
+})
+
 # Multi-variant cached Muse 2.0 lip-synced intro clip pool (9 ES clips across blazer_01..05)
 INTRO_CLIP_POOL: dict[str, tuple[dict[str, str], ...]] = {
     "confirmation": (
@@ -312,19 +327,31 @@ RULE_LIBRARY: dict[str, dict[str, Any]] = {
     },
     "atm_pullback": {
         "intro_category": "confirmation",
-        "keywords": ("atm", "retroceso", "pullback", "primera vela", "chase", "perseguir", "zona"),
-        "rule_es": "REGLA: Nunca persigas el impulso; espera el retroceso a zona ATM.",
-        "rule_en": "RULE: Never chase the spike; wait for the pullback into ATM.",
-        "apply_tomorrow_es": "Cómo aplicarlo mañana: deja pasar la primera vela y espera retorno con cierre.",
-        "apply_tomorrow_en": "How to apply it tomorrow: let the first candle go and wait for a closing pullback.",
+        "keywords": (
+            "atm", "retroceso", "pullback", "bigger range", "rango más amplio",
+            "arm and a leg", "nas100", "timer", "temporizador", "paints", "pinta",
+            "entry is small", "entramos pequeño", "primera vela", "chase", "perseguir", "zona",
+        ),
+        "rule_es": "REGLA: En rango ATM, espera el retroceso y entra pequeño sin arriesgar de más.",
+        "rule_en": "RULE: In a wider ATM range, wait for the pullback and keep your entry small.",
+        "apply_tomorrow_es": "Cómo aplicarlo mañana: espera el temporizador y el retroceso antes de entrar.",
+        "apply_tomorrow_en": "How to apply it tomorrow: wait for the timer and pullback before entering.",
     },
     "risk_1pct": {
         "intro_category": "risk_control",
-        "keywords": ("1%", "uno por ciento", "riesgo", "risk", "lote", "lot", "tamaño", "size", "cuenta", "account", "protege"),
+        "keywords": ("1%", "one percent", "uno por ciento"),
         "rule_es": "REGLA: Máximo 1% de riesgo por operación, calculado antes de entrar.",
         "rule_en": "RULE: Cap every trade at 1% risk, sized before you click.",
         "apply_tomorrow_es": "Cómo aplicarlo mañana: calcula tu lotaje al 1% antes de las 9:30 NY.",
-        "apply_tomorrow_en": "How to apply it tomorrow: size your lot at 1% before 9:30 NY.",
+        "apply_tomorrow_en": "How to apply it tomorrow: calculate your 1% lot size before 9:30 NY.",
+    },
+    "wallet_barrier": {
+        "intro_category": "discipline",
+        "keywords": ("barrier", "barrera", "wallet", "billetera", "3,700", "3700", "base balance", "balance base"),
+        "rule_es": "REGLA: Al acercarte a tu barrera de cuenta, retira ganancias a tu billetera.",
+        "rule_en": "RULE: Near your account barrier, move profits to your wallet out of sight.",
+        "apply_tomorrow_es": "Cómo aplicarlo mañana: aparta las ganancias por encima de tu balance base.",
+        "apply_tomorrow_en": "How to apply it tomorrow: set aside profits above your base balance.",
     },
     "liquidity_trap": {
         "intro_category": "discipline",
@@ -417,53 +444,81 @@ INTRO_HOOK_LIBRARY: dict[str, dict[str, Any]] = {
 def extract_clip_lesson(zuri_clip: dict[str, Any] | None, lang: str) -> dict[str, str]:
     """Derive one concrete rule + 'how to apply it tomorrow' from the chosen Coach Zuri clip.
 
-    Strictly grounded in the clip's topic, headline, and transcript cues. Never invents facts.
+    Strictly grounded in the clip's actual transcript/cues. Never puts words in Coach Zuri's mouth
+    (e.g., never emits a 1% rule unless the clip transcript actually mentions 1%).
     """
     lang = "es" if lang == "es" else "en"
     clip = zuri_clip or {}
     topic = str(clip.get("topic") or "").strip().lower()
-    headline = str(clip.get(f"headline_{lang}") or clip.get("headline_en") or "")
+    headline = str(clip.get(f"headline_{lang}") or clip.get("headline_en") or "").strip()
     transcript_parts: list[str] = [
-        topic,
-        headline,
-        str(clip.get("headline_es") or ""),
-        str(clip.get("headline_en") or ""),
         str(clip.get("transcript") or ""),
     ]
-    for cues_key in (f"cues_{lang}", "cues_es", "cues_en"):
+    cue_lines: list[str] = []
+    for cues_key in (f"cues_{lang}", "cues_en", "cues_es"):
         for cue in (clip.get(cues_key) or []):
             if isinstance(cue, (list, tuple)) and len(cue) >= 3:
-                transcript_parts.append(str(cue[2]))
+                txt = str(cue[2]).strip()
+                if txt:
+                    transcript_parts.append(txt)
+                    if cues_key == f"cues_{lang}":
+                        cue_lines.append(txt)
             elif isinstance(cue, dict) and cue.get("text"):
-                transcript_parts.append(str(cue["text"]))
-    blob = " ".join(transcript_parts).lower()
+                txt = str(cue["text"]).strip()
+                if txt:
+                    transcript_parts.append(txt)
+                    if cues_key == f"cues_{lang}":
+                        cue_lines.append(txt)
+    # Include headline/topic only as secondary context when transcript is empty
+    transcript_blob = " ".join(transcript_parts).lower().strip()
+    blob = transcript_blob if transcript_blob else f"{topic} {headline} {clip.get('headline_es', '')} {clip.get('headline_en', '')}".lower()
 
     best_key = ""
-    best_score = -1
+    best_score = 0
     for key, spec in RULE_LIBRARY.items():
-        score = 0
+        kw_hits = sum(1 for kw in spec["keywords"] if kw in blob)
+        if kw_hits <= 0:
+            continue
+        score = kw_hits * 2
         if topic == key:
-            score += 6
+            score += 4
         elif key in topic or (topic and topic in key):
-            score += 3
-        for kw in spec["keywords"]:
-            if kw in blob:
-                score += 2
+            score += 2
         if score > best_score:
             best_score = score
             best_key = key
 
-    if not best_key or best_score <= 0:
-        best_key = "risk_1pct"
+    if best_key and best_score > 0:
+        spec = RULE_LIBRARY[best_key]
+        rule_text = spec["rule_es"] if lang == "es" else spec["rule_en"]
+        apply_text = spec["apply_tomorrow_es"] if lang == "es" else spec["apply_tomorrow_en"]
+        check_language_separation(rule_text, lang)
+        check_language_separation(apply_text, lang)
+        return {
+            "rule_id": best_key,
+            "intro_category": str(spec.get("intro_category") or "confirmation"),
+            "rule_card": rule_text,
+            "apply_tomorrow": apply_text,
+        }
 
-    spec = RULE_LIBRARY[best_key]
-    rule_text = spec["rule_es"] if lang == "es" else spec["rule_en"]
-    apply_text = spec["apply_tomorrow_es"] if lang == "es" else spec["apply_tomorrow_en"]
+    # Faithful paraphrase from the clip's own headline or key cue (never invent an unrelated rule)
+    source_line = headline or (cue_lines[0] if cue_lines else "")
+    source_line = re.sub(r"\s+", " ", source_line).strip(" .!?:;")
+    if not source_line:
+        source_line = "Protege tu cuenta operando con orden" if lang == "es" else "Protect your account by trading with discipline"
+    if len(source_line) > 74:
+        source_line = source_line[:71].rsplit(" ", 1)[0] + "..."
+    rule_text = f"REGLA: {source_line}." if lang == "es" else f"RULE: {source_line}."
+    apply_text = (
+        "Cómo aplicarlo mañana: sigue el plan del gráfico antes de hacer clic."
+        if lang == "es"
+        else "How to apply it tomorrow: follow the chart plan before clicking."
+    )
     check_language_separation(rule_text, lang)
     check_language_separation(apply_text, lang)
     return {
-        "rule_id": best_key,
-        "intro_category": str(spec.get("intro_category") or "confirmation"),
+        "rule_id": "clip_paraphrase",
+        "intro_category": "discipline",
         "rule_card": rule_text,
         "apply_tomorrow": apply_text,
     }
@@ -760,8 +815,15 @@ def resolve_cached_intro_hook_clip(
     if cat not in INTRO_HOOK_LIBRARY:
         cat = "confirmation"
     base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
+    for variant in (INTRO_CLIP_POOL.get(cat, ()) if lang == "es" else ()):
+        fname = variant["file"]
+        if fname in EXCLUDED_AVATAR_CLIPS:
+            continue
+        cand = base / fname
+        if cand.is_file() and cand.stat().st_size >= 10_000:
+            return cand
     cand = base / f"intro_hook_{cat}_{lang}.mp4"
-    if cand.is_file() and cand.stat().st_size >= 10_000:
+    if cand.name not in EXCLUDED_AVATAR_CLIPS and cand.is_file() and cand.stat().st_size >= 10_000:
         return cand
     return None
 
@@ -778,8 +840,15 @@ def resolve_cached_cta_outro_clip(
     if cid not in CTA_CATALOG:
         cid = "calculator"
     base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
+    for variant in (OUTRO_CLIP_POOL.get(cid, ()) if lang == "es" else ()):
+        fname = variant["file"]
+        if fname in EXCLUDED_AVATAR_CLIPS:
+            continue
+        cand = base / fname
+        if cand.is_file() and cand.stat().st_size >= 10_000:
+            return cand
     cand = base / f"outro_cta_{cid}_{lang}.mp4"
-    if cand.is_file() and cand.stat().st_size >= 10_000:
+    if cand.name not in EXCLUDED_AVATAR_CLIPS and cand.is_file() and cand.stat().st_size >= 10_000:
         return cand
     return None
 
@@ -966,7 +1035,12 @@ def select_fresh_intro_variant(
     base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
 
     pool = list(INTRO_CLIP_POOL[cat]) if lang == "es" else []
-    existing = [v for v in pool if (base / v["file"]).is_file() and (base / v["file"]).stat().st_size >= 10_000]
+    existing = [
+        v for v in pool
+        if v["file"] not in EXCLUDED_AVATAR_CLIPS
+        and (base / v["file"]).is_file()
+        and (base / v["file"]).stat().st_size >= 10_000
+    ]
     if not existing:
         spec = INTRO_HOOK_LIBRARY[cat]
         return {
@@ -1012,7 +1086,12 @@ def select_fresh_outro_variant(
     base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
 
     pool = list(OUTRO_CLIP_POOL[cid]) if lang == "es" else []
-    existing = [v for v in pool if (base / v["file"]).is_file() and (base / v["file"]).stat().st_size >= 10_000]
+    existing = [
+        v for v in pool
+        if v["file"] not in EXCLUDED_AVATAR_CLIPS
+        and (base / v["file"]).is_file()
+        and (base / v["file"]).stat().st_size >= 10_000
+    ]
     if not existing:
         spec = CTA_CATALOG[cid]
         return {
@@ -1114,13 +1193,14 @@ def build_conversion_package(
         cta["id"], lang, when, history=history, avatars_dir=avatars_dir, slot=slot
     )
     style_preset = select_fresh_style_preset(lang, when, history=history, slot=slot)
-    hook_text = select_fresh_hook_text(
-        lesson["intro_category"], lesson["rule_id"], lang, when, history=history, slot=slot
-    )
+    # Bind on-screen intro hook text strictly to the spoken intro audio (zero mismatch)
+    spoken_intro = str(intro_variant["spoken"]).strip()
+    hook_text = spoken_intro.upper()
+    validate_pain_hook(hook_text, lang)
     pain_hook = {
         "id": f"intro_{lesson['intro_category']}_{lesson['rule_id']}",
         "text": hook_text,
-        "spoken": intro_variant["spoken"],
+        "spoken": spoken_intro,
         "intro_category": lesson["intro_category"],
         "intro_clip_name": intro_variant["file"],
     }

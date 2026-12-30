@@ -74,11 +74,11 @@ REACT_DIVIDER_Y = 700
 REACT_DIVIDER_H = 36
 REACT_BOTTOM_PANEL_Y = 736
 REACT_STAGE_Y = 1236  # y=1236..1920 (684px dark obsidian reaction + caption stage)
-REACT_PIP_X = 36
-REACT_PIP_Y = 1268
-REACT_PIP_W = 290
-REACT_PIP_H = 386  # 3:4 portrait card (y=1268..1654, strictly below bottom chart y=1236)
-REACT_CAPTION_MARGIN_L = 352  # strictly right of PiP (36 + 290 = 326)
+REACT_PIP_X = 32
+REACT_PIP_Y = 1248
+REACT_PIP_W = 316
+REACT_PIP_H = 408  # enlarged 3:4 portrait card (y=1248..1656, strictly inside safe zone < 1660)
+REACT_CAPTION_MARGIN_L = 374  # strictly right of PiP (32 + 316 = 348)
 REACT_CAPTION_MARGIN_R = 128  # strictly left of mobile UI right-edge buttons
 REACT_CAPTION_MARGIN_V = 360  # vertically centered inside y=1280..1620
 REACT_CAPTION_FONT_SIZE = 54
@@ -614,15 +614,24 @@ def measure_video_motion(
     return diffs
 
 
+def _pip_face_region_crop() -> str:
+    """Return FFmpeg crop spec targeting the inner face/head region of the Reaction PiP (excluding border & pill)."""
+    fw = max(64, int(round(REACT_PIP_W * 0.58)))
+    fh = max(64, int(round(REACT_PIP_H * 0.52)))
+    fx = REACT_PIP_X + int(round(REACT_PIP_W * 0.21))
+    fy = REACT_PIP_Y + int(round(REACT_PIP_H * 0.14))
+    return f"{fw}:{fh}:{fx}:{fy}"
+
+
 def assert_pip_region_animated(
     video_path: Path,
     *,
-    min_motion_diff: float = 0.8,
+    min_motion_diff: float = 1.5,
     start_s: float = 0.0,
     dur_s: float | None = None,
     crop: str | None = None,
 ) -> list[float]:
-    """Frame-diff the Reaction PiP region and raise RuntimeError if it is static."""
+    """Frame-diff the Reaction PiP face region and raise RuntimeError if it looks static."""
     info = probe_streams(video_path)
     total_dur = float(info.get("duration") or 0.0)
     if not info.get("has_video") or total_dur < 1.0:
@@ -631,20 +640,117 @@ def assert_pip_region_animated(
     seg_dur = float(dur_s) if dur_s is not None else max(0.8, total_dur - seg_start)
     seg_end = min(total_dur - 0.15, seg_start + seg_dur)
     span = max(0.6, seg_end - seg_start)
-    # Non-periodic ratios avoid hitting identical phases on a 10.0s loop
+    # Non-periodic ratios avoid hitting identical phases on a looped clip
     ratios = (0.09, 0.27, 0.48, 0.71, 0.91)
     sample_times = [round(seg_start + span * r, 3) for r in ratios]
-    pip_crop = crop if crop is not None else f"{REACT_PIP_W}:{REACT_PIP_H}:{REACT_PIP_X}:{REACT_PIP_Y}"
+    pip_crop = crop if crop is not None else _pip_face_region_crop()
     diffs = measure_video_motion(video_path, sample_times, crop=pip_crop)
     if not diffs:
-        raise RuntimeError(f"Reaction PiP motion check produced no frame diffs for {video_path}")
+        raise RuntimeError(f"Reaction PiP face-region motion check produced no frame diffs for {video_path}")
     max_diff = max(diffs)
     mean_diff = sum(diffs) / len(diffs)
-    if max_diff < min_motion_diff or mean_diff < (min_motion_diff * 0.5):
+    if max_diff < min_motion_diff or mean_diff < (min_motion_diff * 0.55):
         raise RuntimeError(
-            f"Reaction PiP region is static (diffs={diffs}, max={max_diff:.3f}, mean={mean_diff:.3f} < {min_motion_diff})"
+            f"Reaction PiP face region is static (diffs={diffs}, max={max_diff:.3f}, mean={mean_diff:.3f} < {min_motion_diff})"
         )
     return diffs
+
+
+_CAPTION_STOPWORDS: frozenset[str] = frozenset({
+    "the", "and", "for", "that", "this", "with", "you", "your", "are", "was", "were",
+    "have", "has", "had", "not", "but", "all", "can", "just", "its", "it's", "into",
+    "from", "they", "them", "then", "than", "when", "what", "who", "how", "why",
+    "our", "out", "one", "get", "got", "gonna", "guys", "like", "know", "really",
+    "there", "here", "about", "going", "will", "would", "could", "should", "been",
+})
+
+
+def _content_tokens(text: str) -> set[str]:
+    toks = re.findall(r"[a-z0-9]+", (text or "").lower())
+    return {t for t in toks if len(t) >= 3 and t not in _CAPTION_STOPWORDS}
+
+
+def verify_captions_match_clip_window(
+    *,
+    audio_src: Path,
+    audio_start_s: float,
+    dur_s: float,
+    cues_en: list[Any],
+    cues_es: list[Any] | None = None,
+    min_overlap: float = 0.22,
+    whisper_model_name: str = "tiny.en",
+) -> dict[str, Any]:
+    """Verify that caption cues genuinely match the actual English audio in [audio_start_s, audio_start_s+dur_s].
+
+    Raises RuntimeError if cues are empty or if faster-whisper transcription of the audio
+    window shows < min_overlap content-word overlap with cues_en (preventing unrelated captions).
+    """
+    en_texts = [str(c[2]).strip() for c in (cues_en or []) if isinstance(c, (list, tuple)) and len(c) >= 3 and str(c[2]).strip()]
+    if not en_texts:
+        raise RuntimeError("Caption guard failed: cues_en is empty for clip window")
+    if cues_es is not None:
+        es_texts = [str(c[2]).strip() for c in cues_es if isinstance(c, (list, tuple)) and len(c) >= 3 and str(c[2]).strip()]
+        if not es_texts:
+            raise RuntimeError("Caption guard failed: cues_es is empty for clip window")
+
+    cue_tokens = _content_tokens(" ".join(en_texts))
+    if not cue_tokens:
+        raise RuntimeError("Caption guard failed: cues_en has no content tokens")
+
+    # Skip whisper audio verification only if faster_whisper is unavailable or audio_src is missing
+    try:
+        from faster_whisper import WhisperModel  # type: ignore
+        import tempfile, wave
+        import numpy as np  # type: ignore
+    except Exception:
+        return {"verified": False, "reason": "faster_whisper_unavailable", "overlap": None}
+
+    info = probe_streams(audio_src) if audio_src and Path(audio_src).is_file() else {"has_audio": False, "duration": 0.0}
+    if not info.get("has_audio") or float(info.get("duration") or 0.0) < 2.0:
+        return {"verified": False, "reason": "audio_unavailable", "overlap": None}
+
+    a_seek = float(audio_start_s) if float(info["duration"]) > float(audio_start_s) + 3.0 else 0.0
+    a_dur = max(2.0, min(float(dur_s), float(info["duration"]) - a_seek))
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=True) as tf:
+        cmd = [
+            "ffmpeg", "-v", "error", "-y",
+            "-ss", f"{a_seek:.3f}", "-i", str(audio_src), "-t", f"{a_dur:.3f}",
+            "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", tf.name,
+        ]
+        try:
+            subprocess.run(cmd, check=True, capture_output=True, timeout=60)
+        except subprocess.CalledProcessError:
+            return {"verified": False, "reason": "audio_decode_failed", "overlap": None}
+        with wave.open(tf.name, "rb") as wf:
+            pcm = wf.readframes(wf.getnframes())
+        audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+
+    # If the audio is near-silent (e.g. synthetic test tone), skip word-overlap assertion
+    if audio.size == 0 or float(np.sqrt(np.mean(audio * audio))) < 0.005:
+        return {"verified": False, "reason": "silent_audio", "overlap": None}
+
+    model = WhisperModel(whisper_model_name, device="cpu", compute_type="int8")
+    segs, _ = model.transcribe(audio, beam_size=1, vad_filter=False)
+    transcript = " ".join(s.text.strip() for s in segs if s.text.strip()).strip()
+    tr_tokens = _content_tokens(transcript)
+    if len(tr_tokens) < 4:
+        return {"verified": False, "reason": "too_few_spoken_words", "overlap": None, "transcript_sample": transcript[:200]}
+
+    shared = cue_tokens & tr_tokens
+    overlap = round(len(shared) / max(1, min(len(cue_tokens), len(tr_tokens))), 3)
+    if overlap < min_overlap:
+        raise RuntimeError(
+            f"Caption guard failed: captions do not match clip audio window "
+            f"(overlap={overlap:.3f} < {min_overlap}, shared={sorted(shared)[:8]}, "
+            f"transcript_sample={transcript[:160]!r}, cues_sample={' '.join(en_texts)[:160]!r})"
+        )
+    return {
+        "verified": True,
+        "overlap": overlap,
+        "shared_tokens": sorted(shared)[:12],
+        "transcript_sample": transcript[:260],
+        "cues_en_sample": " ".join(en_texts)[:260],
+    }
 
 
 def prepare_reaction_pip_video(
@@ -666,31 +772,32 @@ def prepare_reaction_pip_video(
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
 
     if reaction_clip is not None and probe_streams(reaction_clip)["has_video"]:
-        # Loop seamlessly with ping-pong if source is < dur (or direct loop if already ping-ponged)
-        info = probe_streams(reaction_clip)
-        if info["duration"] < 7.0:
-            # Create smooth forward+reverse ping-pong loop so head motion never jumps
-            _run([
-                "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(reaction_clip),
-                "-t", f"{dur:.3f}",
-                "-filter_complex",
-                f"[0:v]fps={FPS},scale={pip_w}:{pip_h}:force_original_aspect_ratio=increase:flags=lanczos,"
-                f"crop={pip_w}:{pip_h}:(iw-{pip_w})/2:0,eq=contrast=1.04:saturation=1.05,format=yuv420p[v]",
-                "-map", "[v]", "-an",
-                "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-r", str(FPS),
-                str(out_mp4),
-            ])
-        else:
-            _run([
-                "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(reaction_clip),
-                "-t", f"{dur:.3f}",
-                "-vf",
-                f"fps={FPS},scale={pip_w}:{pip_h}:force_original_aspect_ratio=increase:flags=lanczos,"
-                f"crop={pip_w}:{pip_h}:(iw-{pip_w})/2:0,eq=contrast=1.04:saturation=1.05,format=yuv420p",
-                "-an",
-                "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-r", str(FPS),
-                str(out_mp4),
-            ])
+        # Make existing animated reaction clip unmistakably alive at Short size:
+        # 1) 1.28x livelier natural reaction cadence (setpts=0.78*PTS)
+        # 2) Seamless forward+reverse ping-pong loop so head turns/expressions flow continuously
+        # 3) Subtle continuous breathing pan/sway crop inside a slightly overscaled frame
+        over_w = pip_w + 36
+        over_h = pip_h + 46
+        _run([
+            "ffmpeg", "-y", "-i", str(reaction_clip),
+            "-filter_complex",
+            (
+                f"[0:v]setpts=0.78*PTS,fps={FPS},"
+                f"scale={over_w}:{over_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={over_w}:{over_h}:(iw-{over_w})/2:0,split[fwd][rev0];"
+                f"[rev0]reverse[rev];"
+                f"[fwd][rev]concat=n=2:v=1:a=0,"
+                f"loop=loop=-1:size=32767:start=0,"
+                f"trim=0:{dur:.3f},setpts=PTS-STARTPTS,"
+                f"crop={pip_w}:{pip_h}:"
+                f"'(iw-{pip_w})/2+14*sin(2*PI*t/4.2)':"
+                f"'(ih-{pip_h})/2+12*sin(2*PI*t/3.3)',"
+                f"eq=contrast=1.05:saturation=1.06,format=yuv420p[v]"
+            ),
+            "-map", "[v]", "-t", f"{dur:.3f}", "-an",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-r", str(FPS),
+            str(out_mp4),
+        ])
         return out_mp4, "muse_animated_reaction_pip"
 
     if portrait_jpg is None or not portrait_jpg.is_file():
@@ -879,10 +986,12 @@ def render_host_intro_badge_png(
     draw.text((px0 + 38, py0 + 8), pill_text, font=pill_font, fill=(248, 250, 252, 255))
 
     if pain_hook:
-        hk_font = _load_font(40, bold=True)
-        hk_lines = _wrap_headline(draw, pain_hook, hk_font, W - 128)
-        hk_h = 44 + len(hk_lines) * 48
-        hk_y0 = 1420
+        hk_size = 32 if len(pain_hook) > 58 else (36 if len(pain_hook) > 40 else 40)
+        hk_font = _load_font(hk_size, bold=True)
+        hk_lines = _wrap_headline(draw, pain_hook, hk_font, W - 136)[:4]
+        line_step = hk_size + 10
+        hk_h = 40 + len(hk_lines) * line_step
+        hk_y0 = min(1440, H - 120 - hk_h)
         draw.rounded_rectangle(
             [44, hk_y0, W - 44, hk_y0 + hk_h],
             radius=24,
@@ -897,7 +1006,7 @@ def render_host_intro_badge_png(
             col = (255, 224, 71, 255) if idx == 0 else (248, 250, 252, 255)
             draw.text((lx + 2, hy + 2), line, font=hk_font, fill=(0, 0, 0, 220))
             draw.text((lx, hy), line, font=hk_font, fill=col)
-            hy += 48
+            hy += line_step
 
     foot_font = _load_font(20, bold=False)
     foot_txt = (

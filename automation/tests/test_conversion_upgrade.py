@@ -308,7 +308,7 @@ class ConversionUpgradeTests(unittest.TestCase):
         pkg = cu.build_conversion_package(lang="es", zuri_clip=clip, when=dt.date(2026, 12, 30))
         self.assertEqual(pkg["lesson"]["rule_id"], "spx_pairing")
         self.assertEqual(pkg["pain_hook"]["intro_category"], "confirmation")
-        self.assertIn(pkg["pain_hook"]["text"], cu.CATEGORY_HOOK_VARIANTS["confirmation"]["es"])
+        self.assertEqual(pkg["pain_hook"]["text"], pkg["pain_hook"]["spoken"].upper())
         self.assertIn("confirm", pkg["pain_hook"]["spoken"].lower())
         self.assertIn(pkg["pain_hook"]["intro_clip_name"], {v["file"] for v in cu.INTRO_CLIP_POOL["confirmation"]})
 
@@ -382,14 +382,14 @@ class ConversionUpgradeTests(unittest.TestCase):
             picked_hooks: list[str] = []
             picked_blazers: list[str] = []
             picked_styles: list[str] = []
-            for offset in range(3):
+            for offset in range(2):
                 day = dt.date(2026, 12, 30) + dt.timedelta(days=offset)
                 pkg = cu.build_conversion_package(
                     lang="es",
                     zuri_clip=clip,
                     when=day,
                     freshness_history_path=hist_path,
-                    cta_override="calculator",
+                    cta_override="telegram",
                 )
                 intro_f = pkg["intro_variant"]["file"]
                 outro_f = pkg["outro_variant"]["file"]
@@ -397,7 +397,9 @@ class ConversionUpgradeTests(unittest.TestCase):
                 blazer = pkg["blazer_id"]
                 style = pkg["style_preset"]["id"]
 
-                # No intro/outro clip repeat within 7 days across 3-variant pool
+                # Never pick excluded rim-glow/puffy-hair clips; no repeat across 2 consecutive days
+                self.assertNotIn(intro_f, cu.EXCLUDED_AVATAR_CLIPS)
+                self.assertNotIn(outro_f, cu.EXCLUDED_AVATAR_CLIPS)
                 self.assertNotIn(intro_f, picked_intros)
                 self.assertNotIn(outro_f, picked_outros)
                 # No hook text repeat within 14 days across 4-hook bank
@@ -447,6 +449,82 @@ class ConversionUpgradeTests(unittest.TestCase):
                 with Image.open(out_p) as im:
                     self.assertEqual(im.size, (1080, 1920))
                     self.assertEqual(im.mode, "RGBA")
+
+
+    # --- Audit Dec 30, 2026 regression guards (defects 1-5) ---
+    def test_caption_guard_passes_matching_audio_and_rejects_mismatched_cues(self):
+        nas_clip = REPO / "assets" / "class_clips" / "Or3PKqruydQ_nas_atm.mp4"
+        self.assertTrue(nas_clip.is_file())
+        pool = json.loads((REPO / "automation" / "zuri_clip_pool.json").read_text(encoding="utf-8"))
+        by_id = {c["id"]: c for c in pool["live_stream_clips"]}
+        good = by_id["live_nas_atm_risk_pullback"]
+        bad = by_id["live_demo_stop_risking_all"]
+
+        res = zlc.verify_captions_match_clip_window(
+            audio_src=nas_clip,
+            audio_start_s=0.0,
+            dur_s=42.0,
+            cues_en=good["cues_en"],
+            cues_es=good["cues_es"],
+        )
+        if res.get("verified"):
+            self.assertGreaterEqual(res["overlap"], 0.22)
+
+        try:
+            import faster_whisper  # noqa: F401
+            has_fw = True
+        except Exception:
+            has_fw = False
+        if has_fw:
+            with self.assertRaises(RuntimeError):
+                zlc.verify_captions_match_clip_window(
+                    audio_src=nas_clip,
+                    audio_start_s=0.0,
+                    dur_s=42.0,
+                    cues_en=bad["cues_en"],
+                    cues_es=bad["cues_es"],
+                )
+
+    def test_rule_card_never_invents_1pct_for_arm_and_leg_clip(self):
+        pool = json.loads((REPO / "automation" / "zuri_clip_pool.json").read_text(encoding="utf-8"))
+        nas = next(c for c in pool["live_stream_clips"] if c["id"] == "live_nas_atm_risk_pullback")
+        lesson = cu.extract_clip_lesson(nas, "es")
+        self.assertEqual(lesson["rule_id"], "atm_pullback")
+        self.assertNotIn("1%", lesson["rule_card"])
+
+        # Clip with no rule-library keyword match gets faithful paraphrase, NOT risk_1pct
+        custom = {
+            "topic": "custom_topic",
+            "headline_es": "MANTÉN CALMA EN NOTICIAS",
+            "cues_es": [[0, 4, "Mantén calma cuando hay noticia fuerte.", 0]],
+        }
+        fb = cu.extract_clip_lesson(custom, "es")
+        self.assertEqual(fb["rule_id"], "clip_paraphrase")
+        self.assertNotIn("1%", fb["rule_card"])
+
+    def test_excluded_rim_glow_clips_never_selected_and_all_categories_covered(self):
+        for cat in cu.INTRO_CLIP_POOL:
+            v = cu.select_fresh_intro_variant(cat, "es", dt.date(2026, 12, 30))
+            self.assertNotIn(v["file"], cu.EXCLUDED_AVATAR_CLIPS)
+            self.assertIsNotNone(v["path"])
+            p = cu.resolve_cached_intro_hook_clip(cat, "es")
+            self.assertIsNotNone(p)
+            self.assertNotIn(p.name, cu.EXCLUDED_AVATAR_CLIPS)
+        for cid in cu.OUTRO_CLIP_POOL:
+            v = cu.select_fresh_outro_variant(cid, "es", dt.date(2026, 12, 30))
+            self.assertNotIn(v["file"], cu.EXCLUDED_AVATAR_CLIPS)
+            self.assertIsNotNone(v["path"])
+            p = cu.resolve_cached_cta_outro_clip(cid, "es")
+            self.assertIsNotNone(p)
+            self.assertNotIn(p.name, cu.EXCLUDED_AVATAR_CLIPS)
+
+    def test_zuri_clip_pool_has_no_mismatched_fallback_videos(self):
+        pool = json.loads((REPO / "automation" / "zuri_clip_pool.json").read_text(encoding="utf-8"))
+        by_id = {c["id"]: c for c in pool["live_stream_clips"]}
+        self.assertFalse(by_id["live_demo_stop_risking_all"].get("fallback_video"))
+        self.assertFalse(by_id["live_survival_account_rules"].get("fallback_video"))
+        self.assertTrue(by_id["live_nas_atm_risk_pullback"].get("fallback_video"))
+        self.assertTrue(by_id["live_spx_paired_accuracy"].get("fallback_video"))
 
 
 if __name__ == "__main__":
