@@ -271,7 +271,8 @@ class ZuriLiveClippingTests(unittest.TestCase):
             self.assertTrue(info["has_audio"], f"{fname} missing Coach Zuri audio stream")
             self.assertGreaterEqual(info["duration"], 40.0)
 
-    def test_six_panel_fallback_prefers_native_clip_audio_over_unrelated_paired_audio(self):
+    @mock.patch("zuri_live_clipper.resolve_reaction_pip_clip", return_value=Path(__file__).resolve().parents[2] / "assets/avatars/blazer_01_reaction_pip.mp4")
+    def test_six_panel_fallback_prefers_native_clip_audio_over_unrelated_paired_audio(self, _reaction_mock):
         captured = {}
         def fake_six_panel(**kw):
             captured["video_src"] = kw["video_src"]
@@ -407,7 +408,8 @@ class ZuriLiveClippingTests(unittest.TestCase):
                     self.assertIn(",ass='", intro_fc)
                     self.assertNotIn(",ass='", outro_fc)
 
-    def test_host_zuri_clip_en_and_es_without_prerendered_creator_clips_runs_fallback(self):
+    @mock.patch("zuri_live_clipper.resolve_reaction_pip_clip", return_value=Path(__file__).resolve().parents[2] / "assets/avatars/blazer_01_reaction_pip.mp4")
+    def test_host_zuri_clip_en_and_es_without_prerendered_creator_clips_runs_fallback(self, _reaction_mock):
         """End-to-end regression: render_viral_short(format='host_zuri_clip') works for EN and ES without pre-rendered creator clips."""
         import lipsync_hook as lh
 

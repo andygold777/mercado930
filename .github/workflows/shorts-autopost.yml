@@ -175,6 +175,10 @@ jobs:
           download_asset "oyxLPuhnB7M_spx_timer_buy.mp4" "assets/class_clips" 1000000 true
           download_asset "qVcM2U_6d8U_us30_pullback.mp4" "assets/class_clips" 1000000 true
           download_asset "u3NiIE_QvNY_vg_boxes_avg.mp4" "assets/class_clips" 1000000 true
+          # Edited lesson clips are committed to the repository.
+          for edited in "Or3PKqruydQ_candle_close_lesson.mp4" "oyxLPuhnB7M_spx_timer_buy_lesson.mp4"; do
+            test -s "assets/class_clips/$edited" || { echo "Missing edited lesson clip: $edited"; exit 1; }
+          done
           ls -lh assets/zuri/uoEznOQXQfI.mp4 assets/class_clips/Or3PKqruydQ_nas_atm.mp4 assets/class_clips/Or3PKqruydQ_spx_pair.mp4 assets/class_clips/Or3PKqruydQ_demo_practice.mp4
 
       - name: Verify viral clipping assets

@@ -71,8 +71,12 @@ class ConversionUpgradeTests(unittest.TestCase):
         for day, want_id in expected.items():
             for lang in ("es", "en"):
                 cta = cu.select_cta_for_date(lang, day)
-                self.assertEqual(cta["id"], want_id, f"day={day} lang={lang}")
-                self.assertIn("t.me/mercado930_bot?start=", cta["deeplink"])
+                expected_id = want_id if lang == "es" else "calculator"
+                self.assertEqual(cta["id"], expected_id, f"day={day} lang={lang}")
+                if lang == "es":
+                    self.assertIn("t.me/mercado930_bot?start=", cta["deeplink"])
+                else:
+                    self.assertEqual(cta["deeplink"], "https://andygold777.github.io/mercado930/calculator/?utm_source=tiktok")
                 self.assertEqual(cta["disclaimer"], "Solo educativo." if lang == "es" else "Educational only.")
                 if lang == "es":
                     self.assertIn("en el perfil", cta["pill"].lower())

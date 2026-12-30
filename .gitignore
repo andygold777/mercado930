@@ -37,6 +37,8 @@ assets/class_clips/*.mp4
 !assets/class_clips/Or3PKqruydQ_nas_atm.mp4
 !assets/class_clips/Or3PKqruydQ_spx_pair.mp4
 !assets/class_clips/Or3PKqruydQ_demo_practice.mp4
+!assets/class_clips/Or3PKqruydQ_candle_close_lesson.mp4
+!assets/class_clips/oyxLPuhnB7M_spx_timer_buy_lesson.mp4
 
 # Runtime YouTube Shorts outlier feedback ledger (cached in GHA)
 automation/state/performance_history.json

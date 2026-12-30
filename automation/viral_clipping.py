@@ -2362,6 +2362,26 @@ def _conversion_safety_fallback(fn):
                 return (latest, 0 if c.get("id") == "live_spx_paired_accuracy" else 1)
 
             safe.sort(key=fallback_order)
+            if lang == "en":
+                import conversion_upgrade as cu
+                intro = cu.INTRO_CLIP_POOL_EN.get("discipline", ())
+                intro_available = any(
+                    v["file"] not in cu.EXCLUDED_AVATAR_CLIPS and (cu.AVATARS_DIR / v["file"]).is_file()
+                    for variants in cu.INTRO_CLIP_POOL_EN.values() for v in variants
+                )
+                if intro and intro_available:
+                    def en_compatible(c):
+                        text = " ".join(
+                            str(q[2]) for q in (c.get("cues_en") or [])
+                            if float(q[1]) > float(c.get("lesson_start_s") or 0)
+                            and (c.get("lesson_end_s") is None or float(q[0]) < float(c.get("lesson_speech_end_s", c["lesson_end_s"])) - 0.1)
+                        )
+                        return any(
+                            cu.evaluate_intro_promise(v.get("promise") or {}, text)["supported"]
+                            for variants in cu.INTRO_CLIP_POOL_EN.values() for v in variants
+                            if v["file"] not in cu.EXCLUDED_AVATAR_CLIPS and (cu.AVATARS_DIR / v["file"]).is_file()
+                        )
+                    safe.sort(key=lambda c: 0 if en_compatible(c) else 1)
             for cand in safe:
                 cid = str(cand.get("id"))
                 if cid in failed:
@@ -2618,6 +2638,14 @@ def render_viral_short(
             c_layout = str(cand_clip.get("layout") or "single_frame")
             c_dur = min(44.5, max(28.0, c_end - c_start))
             if c_layout == "six_panel_split":
+                seg = None
+                if cand_clip.get("prefer_fallback_video") and cand_clip.get("fallback_video"):
+                    edited = resolve_chart_source_path(str(cand_clip["fallback_video"]))
+                    edited_info = zlc.probe_streams(edited) if edited is not None else {"has_video": False, "has_audio": False}
+                    if edited is not None and edited_info["has_video"] and edited_info["has_audio"]:
+                        return edited, edited, 0.0, 0.0, c_layout
+                    # Never replace an edited clip with unedited YouTube footage.
+                    return None, None, c_start, c_start, c_layout
                 seg = zlc.download_youtube_segment(
                     c_vid, c_start, c_start + c_dur + 1.5, work / f"{c_vid}_{int(c_start)}.mp4"
                 )
@@ -2695,6 +2723,37 @@ def render_viral_short(
                 clip_audio_src, clip_a_start, min(45.5, max(44.5, z_end - z_start + 1.5))
             )
             spoken_words = list(speech.get("words") or [])
+            import lesson_window as lw
+
+            lesson_cut = {"cut": 0.0, "lesson": 0.0}
+            if spoken_words:
+                # Uncurated clips only lose leading greetings/fillers when doing so
+                # still leaves a full-length Short.
+                lesson_cut = lw.resolve_lesson_cut(
+                    zuri_clip, spoken_words,
+                    auto_detect=zuri_clip.get("lesson_start_s") is None
+                )
+                cut = float(lesson_cut["cut"])
+                avail = float(speech.get("available") or (z_end - z_start))
+                if cut > 0 and zuri_clip.get("lesson_start_s") is None and min(avail, z_end - z_start) - cut < 34.0:
+                    lesson_cut = {"cut": 0.0, "lesson": 0.0}
+                    cut = 0.0
+                if cut > 0:
+                    def seek_base(path: Path, start: float) -> float:
+                        info = zlc.probe_streams(path)
+                        return float(start) if start > 0 and float(info.get("duration") or 0) > start + 3.0 else 0.0
+
+                    vb = seek_base(clip_video_src, clip_v_start)
+                    ab = seek_base(clip_audio_src, clip_a_start)
+                    clip_video_src, clip_audio_src = lw.trim_media(
+                        clip_video_src, clip_audio_src, vb, ab, cut, work, zlc.probe_streams
+                    )
+                    clip_v_start = 0.0
+                    clip_a_start = 0.0
+                    zuri_clip = lw.shift_clip(zuri_clip, cut)
+                    z_start = float(zuri_clip["start_s"])
+                    speech = lw.shift_speech(speech, cut)
+                    spoken_words = list(speech.get("words") or [])
             cues_en_full = list(zuri_clip.get("cues_en") or [])
             boundary_min = 32.0 if is_host_ab else 30.0
             boundary_max = (
@@ -2707,20 +2766,29 @@ def render_viral_short(
             early_z_dur: float | None = None
             source_for_lesson = dict(zuri_clip)
             if spoken_words:
-                early_z_dur = zlc.snap_clip_end_to_clean_boundary(
-                    clip_audio_src,
-                    clip_a_start,
-                    min(boundary_max, max(boundary_min, z_end - z_start)),
-                    cues=cues_en_full,
-                    min_dur_s=boundary_min,
-                    max_dur_s=boundary_max,
-                    word_timings=spoken_words,
-                    source_cues_en=cues_en_full,
-                )
-                end_boundary = zlc.assert_clean_sentence_end(
-                    early_z_dur, spoken_words, cues_en=cues_en_full,
-                    min_dur_s=boundary_min, max_dur_s=boundary_max,
-                )
+                verified_end = None
+                if is_host_ab:
+                    verified_end = lw.verified_end_boundary(
+                        zuri_clip, spoken_words, min_dur_s=boundary_min, max_dur_s=boundary_max,
+                    )
+                if verified_end is not None:
+                    early_z_dur = float(verified_end["cut"])
+                    end_boundary = verified_end
+                else:
+                    early_z_dur = zlc.snap_clip_end_to_clean_boundary(
+                        clip_audio_src,
+                        clip_a_start,
+                        min(boundary_max, max(boundary_min, z_end - z_start)),
+                        cues=cues_en_full,
+                        min_dur_s=boundary_min,
+                        max_dur_s=boundary_max,
+                        word_timings=spoken_words,
+                        source_cues_en=cues_en_full,
+                    )
+                    end_boundary = zlc.assert_clean_sentence_end(
+                        early_z_dur, spoken_words, cues_en=cues_en_full,
+                        min_dur_s=boundary_min, max_dur_s=boundary_max,
+                    )
                 source_for_lesson["spoken_words"] = [
                     w for w in spoken_words if float(w["end"]) <= early_z_dur + 0.001
                 ]
@@ -2729,6 +2797,15 @@ def render_viral_short(
                         c for c in (zuri_clip.get(key) or [])
                         if float(c[0]) < float(end_boundary["word_end"]) - 0.1
                     ]
+                if end_boundary.get("evidence") == "verified_lesson_end":
+                    source_for_lesson["use_verified_lesson_cues"] = True
+                    for key in ("cues_en", "cues_es"):
+                        kept = []
+                        for c in source_for_lesson[key]:
+                            item = list(c)
+                            item[1] = min(float(item[1]), float(early_z_dur))
+                            kept.append(item)
+                        source_for_lesson[key] = kept
             elif speech.get("reason") == "faster_whisper_unavailable":
                 raise zlc.ConversionSafetyError("Cannot verify sentence ending: faster-whisper is unavailable")
             elif speech.get("reason") == "no_spoken_words":
@@ -2832,10 +2909,11 @@ def render_viral_short(
         if early_z_dur is not None:
             z_dur = early_z_dur
             try:
-                end_boundary = zlc.assert_clean_sentence_end(
-                    z_dur, spoken_words, cues_en=cues_en_full,
-                    min_dur_s=boundary_min, max_dur_s=boundary_max,
-                )
+                if end_boundary.get("evidence") != "verified_lesson_end":
+                    end_boundary = zlc.assert_clean_sentence_end(
+                        z_dur, spoken_words, cues_en=cues_en_full,
+                        min_dur_s=boundary_min, max_dur_s=boundary_max,
+                    )
                 if is_host_ab and intro_dur + z_dur + outro_dur + proof_dur - 0.36 > 55.5:
                     raise zlc.ConversionSafetyError("Final Short would exceed the 55-second target")
             except zlc.ConversionSafetyError as exc:
@@ -2883,6 +2961,22 @@ def render_viral_short(
             for s, e, t, hl in cues_raw
             if float(s) < z_dur - 0.15
         ]
+        if lang == "en":
+            try:
+                visible = [headline, str(series_info.get("badge") or ""), str(lesson_info.get("rule_card") or ""),
+                           str(lesson_info.get("apply_tomorrow") or ""), str(conv_pkg.get("context_tag") or ""),
+                           str(pain_hook_info.get("text") or "")]
+                visible += [str(c[2]) for c in zuri_cues]
+                for text in visible:
+                    cu.check_language_separation(text, "en")
+                cu.assert_cta_matches(cta_info, str(cta_info.get("spoken_cta") or ""), "en")
+            except (ValueError, RuntimeError) as exc:
+                err = zlc.ConversionSafetyError(str(exc))
+                err.clip_id = str(zuri_clip.get("id") or "")
+                raise err from exc
+        # Keep translated captions readable and inside their area below the charts.
+        zuri_cues = lw.split_caption_cues(zuri_cues, max_words=8)
+
         if is_host_ab:
             zuri_ass = build_viral_ass(
                 zuri_cues,
@@ -2916,7 +3010,14 @@ def render_viral_short(
 
         reaction_pip_mp4: Path | None = None
         if is_host_ab:
+            # Both languages share the same animated Muse reaction loop.
             resolved_react = zlc.resolve_reaction_pip_clip(blazer_id, creator_reaction_clip)
+            if resolved_react is None:
+                err = zlc.ConversionSafetyError(
+                    f"Animated reaction PiP is unavailable for {lang}; refusing to render a static image"
+                )
+                err.clip_id = str(zuri_clip.get("id") or "")
+                raise err
             blazer_portrait = lh.resolve_blazer_portrait_path(blazer_id)
             reaction_pip_mp4, pip_mode = zlc.prepare_reaction_pip_video(
                 reaction_clip=resolved_react,
@@ -2924,6 +3025,10 @@ def render_viral_short(
                 dur_s=z_dur,
                 out_mp4=work / "reaction_pip.mp4",
             )
+            if pip_mode != "muse_animated_reaction_pip":
+                err = zlc.ConversionSafetyError(f"Reaction PiP is not the animated loop ({lang}: {pip_mode})")
+                err.clip_id = str(zuri_clip.get("id") or "")
+                raise err
 
         zuri_out = work / ("part_zuri_ab.mp4" if is_host_ab else "part_pure_zuri.mp4")
         if layout == "six_panel_split":
@@ -2982,11 +3087,22 @@ def render_viral_short(
 
         pip_motion_diffs: list[float] = []
         if is_host_ab:
-            pip_motion_diffs = zlc.assert_pip_region_animated(
-                out_mp4,
-                start_s=max(0.5, intro_dur + 0.5),
-                dur_s=max(4.0, z_dur - 1.0),
-            )
+            try:
+                pip_motion_diffs = zlc.assert_pip_region_animated(
+                    out_mp4,
+                    start_s=max(0.5, intro_dur + 0.5),
+                    dur_s=max(4.0, z_dur - 1.0),
+                )
+                if spoken_words:
+                    final_duration = ffprobe_duration(out_mp4)
+                    if not 40.0 <= final_duration <= 55.0:
+                        raise RuntimeError(
+                            f"Final Short duration {final_duration:.2f}s is outside the 40–55 second target"
+                        )
+            except RuntimeError as exc:
+                err = zlc.ConversionSafetyError(str(exc))
+                err.clip_id = str(zuri_clip.get("id") or "")
+                raise err from exc
 
         if record_history:
             zlc.record_used_moment(
@@ -3017,6 +3133,9 @@ def render_viral_short(
             "lipsync_intro_mode": intro_mode,
             "lipsync_outro_mode": outro_mode,
             "reaction_pip_mode": pip_mode,
+            "lesson_cut_s": float(lesson_cut["cut"]),
+            "cta_url": str(cta_info.get("url") or ""),
+            "cta_spoken": str(cta_info.get("spoken_cta") or ""),
             "source_video_id": source_vid,
             "source_start_s": round(z_start, 2),
             "source_end_s": round(z_start + z_dur, 2),

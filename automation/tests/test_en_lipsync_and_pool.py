@@ -67,7 +67,7 @@ class EnLipsyncAndExpandedPoolTests(unittest.TestCase):
                 self.assertTrue(c["transcript_verified"])
                 self.assertFalse(zlc.has_burned_english_text(c))
                 dur = float(c["end_s"]) - float(c["start_s"])
-                self.assertGreaterEqual(dur, 40.0)
+                self.assertGreaterEqual(dur, 32.0)
                 self.assertLessEqual(dur, 45.5)
                 self.assertTrue(c["cues_en"] and c["cues_es"])
                 cu.check_language_separation(c["headline_es"], "es")
@@ -91,7 +91,10 @@ class EnLipsyncAndExpandedPoolTests(unittest.TestCase):
         clips = {c["id"]: c for c in manifest["live_stream_clips"]}
         for cid in NEW_TEN_IDS:
             fname = Path(clips[cid]["fallback_video"]).name
-            self.assertIn(f'download_asset "{fname}" "assets/class_clips" 1000000 true', wf)
+            if clips[cid].get("prefer_fallback_video"):
+                self.assertIn(f'"{fname}"', wf)
+            else:
+                self.assertIn(f'download_asset "{fname}" "assets/class_clips" 1000000 true', wf)
 
 
 if __name__ == "__main__":
