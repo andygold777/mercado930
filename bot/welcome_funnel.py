@@ -432,6 +432,130 @@ def build_step(step: str) -> dict[str, Any]:
     return STEP_BUILDERS[key]()
 
 
+VG_FUNNEL_URL = "https://whop.com/vglive/?a=andreshiguera"
+AFFILIATE_DISCLOSURE_ES = (
+    "Algunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti."
+)
+FUNNEL_EVENTS_PATH = HERE / "cache" / "telegram_funnel_events.jsonl"
+
+KEYWORD_ALIASES: dict[str, str] = {
+    "riesgo": "RIESGO",
+    "risk": "RIESGO",
+    "calculadora": "CALCULADORA",
+    "calc": "CALCULADORA",
+    "vg": "VG",
+    "vectorgames": "VG",
+    "crucial": "CRUCIAL",
+    "crucialmarkets": "CRUCIAL",
+}
+
+
+def extract_funnel_keyword(text: str | None) -> str | None:
+    """Extract a conversion funnel keyword from /start <kw> or a direct user keyword message."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    parts = raw.split()
+    first = parts[0].lower()
+    if first == "/start" or first.startswith("/start@"):
+        if len(parts) >= 2:
+            arg = parts[1].strip().lower()
+            if arg in KEYWORD_ALIASES:
+                return KEYWORD_ALIASES[arg]
+        return None
+    if len(parts) == 1:
+        cleaned = first.strip(".,!?:;¡¿#")
+        if cleaned in KEYWORD_ALIASES:
+            return KEYWORD_ALIASES[cleaned]
+    return None
+
+
+def _record_funnel_event(keyword: str, chat_id: int | str | None, source: str = "keyword") -> None:
+    """Append a lightweight JSONL event so automation/weekly_metrics.py can count Telegram /start & keywords."""
+    target_raw = (os.environ.get("TG_FUNNEL_EVENTS_PATH") or "").strip()
+    target = Path(target_raw) if target_raw else FUNNEL_EVENTS_PATH
+    try:
+        from datetime import datetime, timezone
+        target.parent.mkdir(parents=True, exist_ok=True)
+        row = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "keyword": str(keyword or "START").upper(),
+            "source": source,
+            "chat_id_hash": str(abs(hash(str(chat_id or ""))) % 1000000),
+        }
+        with target.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def build_keyword_reply(keyword: str) -> dict[str, Any]:
+    """Build a calm, compliant reply delivering the free resource first, then Crucial Markets & VG."""
+    kw = KEYWORD_ALIASES.get((keyword or "").strip().lower(), (keyword or "RIESGO").strip().upper())
+    if kw == "RIESGO":
+        text = (
+            "Aquí tienes la calculadora gratuita del 1% de riesgo para SPX, NAS100 y US30:\n"
+            f"{CALC_ES}\n\n"
+            "Cómo usarla antes de las 9:30 NY: ingresa tu balance, fija 1% máximo y calcula tu lote "
+            "antes de hacer clic.\n\n"
+            "Cuando quieras profundizar con calma (sin prisa y empezando en demo):\n"
+            f"• Vector Games (sesiones en vivo con Coach Zuri): {VG_FUNNEL_URL}\n"
+            f"• Crucial Markets (broker con riesgo controlado): {CRUCIAL_URL}\n"
+            f"• Canal diario: {CHANNEL_URL}\n\n"
+            f"{AFFILIATE_DISCLOSURE_ES}\n"
+            f"{DISCLAIMER_SHORT}"
+        )
+    elif kw == "CALCULADORA":
+        text = (
+            "Aquí tienes la calculadora gratuita del 1% y el acceso directo al canal diario:\n"
+            f"• Calculadora 1%: {CALC_ES}\n"
+            f"• Canal Telegram: {CHANNEL_URL}\n\n"
+            "Si además quieres revisar las herramientas que usamos en la apertura de Nueva York "
+            "(siempre con gestión de riesgo y sin promesas):\n"
+            f"• Vector Games: {VG_FUNNEL_URL}\n"
+            f"• Crucial Markets: {CRUCIAL_URL}\n\n"
+            f"{AFFILIATE_DISCLOSURE_ES}\n"
+            f"{DISCLAIMER_SHORT}"
+        )
+    elif kw == "VG":
+        text = (
+            "Vector Games — sesiones en vivo de apertura 9:30 NY con Coach Zuri:\n"
+            f"{VG_FUNNEL_URL}\n\n"
+            "Antes de entrar, te recomiendo empezar con la calculadora gratuita del 1% y practicar "
+            "el control de riesgo en demo:\n"
+            f"• Calculadora 1% gratis: {CALC_ES}\n"
+            f"• Crucial Markets (cuenta con riesgo controlado): {CRUCIAL_URL}\n\n"
+            f"{AFFILIATE_DISCLOSURE_ES}\n"
+            f"{DISCLAIMER_SHORT}"
+        )
+    else:  # CRUCIAL
+        text = (
+            "Crucial Markets — cómo empezar con riesgo controlado (máximo 1% por operación):\n"
+            f"{CRUCIAL_URL}\n\n"
+            "Te recomiendo abrir primero en demo, calcular cada lote con la calculadora gratuita "
+            "y seguir el análisis educativo en vivo:\n"
+            f"• Calculadora 1% gratis: {CALC_ES}\n"
+            f"• Vector Games (sesiones en vivo): {VG_FUNNEL_URL}\n\n"
+            f"{AFFILIATE_DISCLOSURE_ES}\n"
+            f"{DISCLAIMER_SHORT}"
+        )
+    _assert_clean_spanish(text)
+    return {
+        "kind": "keyword",
+        "step": f"kw_{kw.lower()}",
+        "keyword": kw,
+        "text": text,
+        "reply_markup": {
+            "inline_keyboard": [
+                [{"text": "Calculadora 1% gratis", "url": CALC_ES}],
+                [{"text": "Vector Games (VG)", "url": VG_FUNNEL_URL}],
+                [{"text": "Crucial Markets", "url": CRUCIAL_URL}],
+                [{"text": "Canal @mercado930", "url": CHANNEL_URL}],
+            ]
+        },
+    }
+
+
 def _maybe_record_click(slug: str, src: str, hook_id: str = "", video_id: str = "") -> None:
     try:
         clicks.record_click(slug, src, hook_id=hook_id, video_id=video_id)
@@ -490,10 +614,17 @@ def route_update(update: dict[str, Any]) -> dict[str, Any] | None:
     if chat_id is None:
         return None
     text = message.get("text")
+    funnel_kw = extract_funnel_keyword(text)
+    if funnel_kw:
+        _record_funnel_event(funnel_kw, chat_id, source="start_or_keyword")
+        payload = build_keyword_reply(funnel_kw)
+        payload["chat_id"] = chat_id
+        return payload
     checklist_payload = checklist.route_checklist_update(update)
     if checklist_payload:
         return checklist_payload
     if extract_start_command(text):
+        _record_funnel_event("START", chat_id, source="start")
         payload = build_step("step_1")
         payload["chat_id"] = chat_id
         payload["kind"] = "start"

@@ -689,6 +689,8 @@ def render_host_cta_overlay_png(
     cta_headline: str | None = None,
     cta_pill: str | None = None,
     disclaimer: str | None = None,
+    apply_tomorrow: str | None = None,
+    cta_reason: str | None = None,
 ) -> Path:
     """Render a clean lower-third CTA overlay PNG (1080x1920 RGBA) that never covers the host's face."""
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -705,6 +707,25 @@ def render_host_cta_overlay_png(
         else "LINK IN PROFILE • @andrewtradesdaily"
     )
     disc_txt = disclaimer or ("Solo educativo." if lang == "es" else "Educational only.")
+
+    # Optional 'Cómo aplicarlo mañana' takeaway pill just above CTA card (face/mouth stay 100% clear)
+    if apply_tomorrow:
+        ap_font = _load_font(24, bold=True)
+        ap_lines = _wrap_headline(draw, apply_tomorrow, ap_font, W - 140)
+        ap_h = 34 + len(ap_lines) * 32
+        ap_y0 = 1300 - ap_h - 14
+        draw.rounded_rectangle(
+            [44, ap_y0, W - 44, ap_y0 + ap_h],
+            radius=20,
+            fill=(7, 16, 14, 228),
+            outline=(52, 211, 153, 220),
+            width=2,
+        )
+        ay = ap_y0 + 16
+        for line in ap_lines:
+            bb = draw.textbbox((0, 0), line, font=ap_font)
+            draw.text(((W - (bb[2] - bb[0])) // 2, ay), line, font=ap_font, fill=(236, 253, 245, 255))
+            ay += 32
 
     # Soft dark gradient card strictly in lower third (y=1310..1760), keeping face/mouth 100% clear
     card_x0, card_y0, card_x1, card_y1 = 44, 1320, W - 44, 1700
@@ -731,10 +752,28 @@ def render_host_cta_overlay_png(
         draw.text((lx, y_cur), line, font=h_font, fill=(255, 224, 71, 255))
         y_cur += 52
 
-    # Gold action pill: LINK EN EL PERFIL • @mercado930
-    p_font = _load_font(30, bold=True)
+    # Optional concrete reason line (e.g. Friday VG + Crucial reason)
+    if cta_reason:
+        r_font = _load_font(21, bold=False)
+        r_lines = _wrap_headline(draw, cta_reason, r_font, (card_x1 - card_x0) - 64)[:1]
+        if r_lines:
+            rbb = draw.textbbox((0, 0), r_lines[0], font=r_font)
+            draw.text(
+                ((W - (rbb[2] - rbb[0])) // 2, card_y1 - 162),
+                r_lines[0],
+                font=r_font,
+                fill=(226, 232, 240, 235),
+            )
+
+    # Gold action pill (auto-sized font so longer keyword pills never overflow)
+    p_size = 28
+    p_font = _load_font(p_size, bold=True)
     pbb = draw.textbbox((0, 0), pill_txt, font=p_font)
-    pw = (pbb[2] - pbb[0]) + 64
+    while (pbb[2] - pbb[0]) + 56 > (card_x1 - card_x0 - 24) and p_size > 18:
+        p_size -= 2
+        p_font = _load_font(p_size, bold=True)
+        pbb = draw.textbbox((0, 0), pill_txt, font=p_font)
+    pw = (pbb[2] - pbb[0]) + 56
     ph = 64
     px0 = (W - pw) // 2
     py0 = card_y1 - 126
@@ -760,16 +799,29 @@ def render_host_cta_overlay_png(
     return out_png
 
 
-def render_host_intro_badge_png(*, lang: str, out_png: Path) -> Path:
-    """Render a minimal top live pill + bottom watermark for the full-screen Host Intro."""
+def render_host_intro_badge_png(
+    *,
+    lang: str,
+    out_png: Path,
+    series_badge: str = "",
+    pain_hook: str = "",
+) -> Path:
+    """Render a top series/live pill + optional lower-third pain hook for the full-screen Host Intro."""
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(im)
 
-    pill_text = (
-        "EN VIVO  ·  COACH ZURI  ·  @VECTORGAMES_"
-        if lang == "es"
-        else "LIVE  ·  COACH ZURI  ·  @VECTORGAMES_"
-    )
+    if series_badge:
+        pill_text = (
+            f"{series_badge.upper()}  ·  COACH ZURI"
+            if lang == "es"
+            else f"{series_badge.upper()}  ·  COACH ZURI"
+        )
+    else:
+        pill_text = (
+            "EN VIVO  ·  COACH ZURI  ·  @VECTORGAMES_"
+            if lang == "es"
+            else "LIVE  ·  COACH ZURI  ·  @VECTORGAMES_"
+        )
     pill_font = _load_font(22, bold=True)
     pbb = draw.textbbox((0, 0), pill_text, font=pill_font)
     pw = (pbb[2] - pbb[0]) + 56
@@ -785,6 +837,27 @@ def render_host_intro_badge_png(*, lang: str, out_png: Path) -> Path:
     )
     draw.ellipse([px0 + 16, py0 + 13, px0 + 30, py0 + 27], fill=(239, 68, 68, 255))
     draw.text((px0 + 38, py0 + 8), pill_text, font=pill_font, fill=(248, 250, 252, 255))
+
+    if pain_hook:
+        hk_font = _load_font(40, bold=True)
+        hk_lines = _wrap_headline(draw, pain_hook, hk_font, W - 128)
+        hk_h = 44 + len(hk_lines) * 48
+        hk_y0 = 1420
+        draw.rounded_rectangle(
+            [44, hk_y0, W - 44, hk_y0 + hk_h],
+            radius=24,
+            fill=(7, 10, 16, 226),
+            outline=(212, 175, 55, 230),
+            width=3,
+        )
+        hy = hk_y0 + 22
+        for idx, line in enumerate(hk_lines):
+            bb = draw.textbbox((0, 0), line, font=hk_font)
+            lx = (W - (bb[2] - bb[0])) // 2
+            col = (255, 224, 71, 255) if idx == 0 else (248, 250, 252, 255)
+            draw.text((lx + 2, hy + 2), line, font=hk_font, fill=(0, 0, 0, 220))
+            draw.text((lx, hy), line, font=hk_font, fill=col)
+            hy += 48
 
     foot_font = _load_font(20, bold=False)
     foot_txt = (
@@ -836,6 +909,8 @@ def render_live_clip_frame_overlay(
     divider_label: str = "",
     reaction_pip: bool = False,
     host_label: str = "",
+    series_badge: str = "",
+    rule_card: str = "",
 ) -> Path:
     """Render a crisp 1080x1920 RGBA studio frame for real Coach Zuri live clips."""
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -853,12 +928,15 @@ def render_live_clip_frame_overlay(
     draw.rectangle([0, 0, W, header_h], fill=(7, 9, 14, 245))
     draw.rectangle([0, header_h - 3, W, header_h], fill=(212, 175, 55, 220))
 
-    # Live Coach Zuri badge pill
-    pill_text = (
-        "EN VIVO  ·  COACH ZURI  ·  @VECTORGAMES_"
-        if lang == "es"
-        else "LIVE  ·  COACH ZURI  ·  @VECTORGAMES_"
-    )
+    # Named series + Live Coach Zuri badge pill
+    if series_badge:
+        pill_text = f"{series_badge.upper()}  ·  COACH ZURI"
+    else:
+        pill_text = (
+            "EN VIVO  ·  COACH ZURI  ·  @VECTORGAMES_"
+            if lang == "es"
+            else "LIVE  ·  COACH ZURI  ·  @VECTORGAMES_"
+        )
     pill_font = _load_font(22, bold=True)
     pbb = draw.textbbox((0, 0), pill_text, font=pill_font)
     pw = (pbb[2] - pbb[0]) + 56
@@ -999,9 +1077,98 @@ def render_live_clip_frame_overlay(
         fill=(148, 163, 184, 180),
     )
 
+    # On-screen concrete Rule Card over the real chart (clean emerald-bordered strip at bottom of top chart)
+    if rule_card:
+        rc_font = _load_font(23, bold=True)
+        rc_lines = _wrap_headline(draw, rule_card, rc_font, W - 92)
+        rc_h = 22 + len(rc_lines) * 28
+        rc_y1 = (div_y - 8) if layout == "six_panel_split" else (stage_y - 12)
+        rc_y0 = max(header_h + 10, rc_y1 - rc_h)
+        draw.rounded_rectangle(
+            [24, rc_y0, W - 24, rc_y1],
+            radius=14,
+            fill=(7, 16, 14, 224),
+            outline=(52, 211, 153, 230),
+            width=2,
+        )
+        ry = rc_y0 + 10
+        for line in rc_lines:
+            bb = draw.textbbox((0, 0), line, font=rc_font)
+            draw.text(((W - (bb[2] - bb[0])) // 2, ry), line, font=rc_font, fill=(236, 253, 245, 255))
+            ry += 28
+
     out_png.parent.mkdir(parents=True, exist_ok=True)
     im.save(out_png)
     return out_png
+
+
+def render_proof_slot_clip(
+    *,
+    proof_asset: dict[str, Any],
+    lang: str,
+    dur_s: float,
+    work: Path,
+    out_mp4: Path,
+) -> Path:
+    """Render an optional 2.8-3.5s real proof cut from an Andres-supplied image or video.
+
+    Never fabricates results, win rates, or P&L. Adds a clean compliance badge.
+    """
+    src_path = Path(proof_asset["path"])
+    kind = str(proof_asset.get("kind") or "image")
+    dur = max(2.2, min(4.0, float(dur_s)))
+
+    # Build clean RGBA badge overlay
+    badge_png = work / "proof_badge.png"
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(im)
+    top_txt = "PRUEBA REAL · SIN PROMESAS" if lang == "es" else "REAL PROOF · NO GUARANTEES"
+    bot_txt = "Solo educativo." if lang == "es" else "Educational only."
+    t_font = _load_font(28, bold=True)
+    tbb = draw.textbbox((0, 0), top_txt, font=t_font)
+    tw = (tbb[2] - tbb[0]) + 48
+    draw.rounded_rectangle([(W - tw) // 2, 110, (W + tw) // 2, 162], radius=24, fill=(7, 10, 16, 225), outline=(212, 175, 55, 230), width=2)
+    draw.text(((W - (tbb[2] - tbb[0])) // 2, 121), top_txt, font=t_font, fill=(255, 224, 71, 255))
+    b_font = _load_font(22, bold=False)
+    bbb = draw.textbbox((0, 0), bot_txt, font=b_font)
+    draw.text(((W - (bbb[2] - bbb[0])) // 2, H - 90), bot_txt, font=b_font, fill=(148, 163, 184, 220))
+    im.save(badge_png)
+
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "video":
+        _run([
+            "ffmpeg", "-y", "-i", str(src_path), "-i", str(badge_png),
+            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+            "-t", f"{dur:.3f}",
+            "-filter_complex",
+            (
+                f"[0:v]trim=0:{dur:.3f},setpts=PTS-STARTPTS,fps={FPS},"
+                f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=#07090e[bg];"
+                f"[bg][1:v]overlay=0:0,format=yuv420p[v];"
+                f"[2:a]atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]"
+            ),
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(out_mp4),
+        ])
+    else:
+        _run([
+            "ffmpeg", "-y", "-loop", "1", "-i", str(src_path), "-i", str(badge_png),
+            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+            "-t", f"{dur:.3f}",
+            "-filter_complex",
+            (
+                f"[0:v]fps={FPS},scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=#07090e[bg];"
+                f"[bg][1:v]overlay=0:0,format=yuv420p[v];"
+                f"[2:a]atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]"
+            ),
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(out_mp4),
+        ])
+    return out_mp4
 
 
 def _escape_ass_path(p: Path) -> str:
