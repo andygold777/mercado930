@@ -535,7 +535,7 @@ class ConversionUpgradeTests(unittest.TestCase):
     def test_zuri_clip_pool_has_no_mismatched_fallback_videos(self):
         pool = json.loads((REPO / "automation" / "zuri_clip_pool.json").read_text(encoding="utf-8"))
         by_id = {c["id"]: c for c in pool["live_stream_clips"]}
-        self.assertFalse(by_id["live_demo_stop_risking_all"].get("fallback_video"))
+        self.assertEqual(by_id["live_demo_stop_risking_all"].get("fallback_video"), "assets/class_clips/Or3PKqruydQ_demo_practice.mp4")
         self.assertFalse(by_id["live_survival_account_rules"].get("fallback_video"))
         self.assertTrue(by_id["live_nas_atm_risk_pullback"].get("fallback_video"))
         self.assertTrue(by_id["live_spx_paired_accuracy"].get("fallback_video"))

@@ -89,6 +89,7 @@ jobs:
             automation/state/v9_history.json
             automation/state/performance_history.json
             automation/state/zuri_clip_history.json
+            automation/state/conversion_freshness_history.json
           key: v10-shorts-history-${{ github.run_id }}
           restore-keys: |
             v10-shorts-history-
@@ -132,6 +133,11 @@ jobs:
             local dest_dir="$2"
             local expected_min="$3"
             local dest="${dest_dir}/${asset}"
+            local preserve_bundled="${4:-false}"
+            if [ "$preserve_bundled" = "true" ] && [ -s "$dest" ]; then
+              echo "Using committed clean clip: ${dest}"
+              return 0
+            fi
             for attempt in 1 2 3; do
               if gh release download viral-assets-v1 \
                 --repo "${GITHUB_REPOSITORY}" \
@@ -156,9 +162,10 @@ jobs:
             fi
           }
           download_asset "uoEznOQXQfI.mp4" "assets/zuri" 50000000
-          download_asset "Or3PKqruydQ_nas_atm.mp4" "assets/class_clips" 1000000
-          download_asset "Or3PKqruydQ_spx_pair.mp4" "assets/class_clips" 1000000
-          ls -lh assets/zuri/uoEznOQXQfI.mp4 assets/class_clips/Or3PKqruydQ_nas_atm.mp4 assets/class_clips/Or3PKqruydQ_spx_pair.mp4
+          # The older release copies are silent. Never overwrite the verified committed clips.
+          download_asset "Or3PKqruydQ_nas_atm.mp4" "assets/class_clips" 1000000 true
+          download_asset "Or3PKqruydQ_spx_pair.mp4" "assets/class_clips" 1000000 true
+          ls -lh assets/zuri/uoEznOQXQfI.mp4 assets/class_clips/Or3PKqruydQ_nas_atm.mp4 assets/class_clips/Or3PKqruydQ_spx_pair.mp4 assets/class_clips/Or3PKqruydQ_demo_practice.mp4
 
       - name: Verify viral clipping assets
         run: |
@@ -166,6 +173,21 @@ jobs:
           import sys
           sys.path.insert(0, "automation")
           import viral_clipping as vc
+
+          import zuri_live_clipper as zlc
+          from pathlib import Path
+
+          manifest = vc.load_zuri_manifest()
+          for clip in manifest.get("live_stream_clips") or []:
+              bundled = str(clip.get("fallback_video") or "")
+              if clip.get("layout") != "six_panel_split" or not bundled:
+                  continue
+              media = Path(bundled)
+              info = zlc.probe_streams(media)
+              if not (media.is_file() and info["has_video"] and info["has_audio"]):
+                  raise SystemExit(f"Bundled Coach Zuri clip missing video or original audio: {bundled}")
+              if not clip.get("transcript_verified") or not clip.get("cues_es") or not clip.get("cues_en"):
+                  raise SystemExit(f"Bundled Coach Zuri clip missing verified transcript cues: {clip.get('id')}")
 
           report = vc.viral_asset_inventory()
           print("viral assets:", report)
@@ -294,11 +316,12 @@ jobs:
           if-no-files-found: ignore
 
       - name: Save anti-repeat & outlier history (v9_history.json + performance_history.json)
-        if: always()
+        if: always() && !(github.event_name == 'workflow_dispatch' && inputs.dry_run == true)
         uses: actions/cache/save@v4
         with:
           path: |
             automation/state/v9_history.json
             automation/state/performance_history.json
             automation/state/zuri_clip_history.json
+            automation/state/conversion_freshness_history.json
           key: v10-shorts-history-${{ github.run_id }}

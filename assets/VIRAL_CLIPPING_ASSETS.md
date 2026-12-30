@@ -9,13 +9,32 @@ These files **are committed** and are enough for OpusClip B-roll, Andres shirt h
 | OpusClip B-rolls | `assets/opus_broll/broll_*.mp4` |
 | Higgsfield fallback B-rolls | `automation/assets/broll_higgsfield/hf_morning_*.mp4` |
 
-These Coach Zuri masters are hosted on GitHub Release `viral-assets-v1` (to keep git history clean) and downloaded automatically by `.github/workflows/shorts-autopost.yml` into gitignored paths:
+## Committed clean six-panel Coach Zuri clips
 
-| Missing master | Development-box path | Place the file here for CI |
-|---|---|---|
-| Coach Zuri source class (real voice + timestamps in `automation/zuri_clip_pool.json`) | `/workspace/vg-clips/src/uoEznOQXQfI.mp4` | `assets/zuri/uoEznOQXQfI.mp4` |
-| NAS/ATM chart recording | `/workspace/v9-assets/class_clips/Or3PKqruydQ_nas_atm.mp4` | `assets/class_clips/Or3PKqruydQ_nas_atm.mp4` |
-| SPX pair chart recording | `/workspace/v9-assets/class_clips/Or3PKqruydQ_spx_pair.mp4` | `assets/class_clips/Or3PKqruydQ_spx_pair.mp4` |
+The following clean six-panel clips are committed to git, with the Coach's original video and audio.
+GitHub Actions uses them when YouTube cannot be downloaded (for example, when `YT_COOKIES_TXT` is empty).
+Their verified English transcripts and Spanish captions are in `automation/zuri_clip_pool.json` under `live_stream_clips`.
+
+| Clip ID | Committed file |
+|---|---|
+| `live_nas_atm_risk_pullback` | `assets/class_clips/Or3PKqruydQ_nas_atm.mp4` |
+| `live_spx_paired_accuracy` | `assets/class_clips/Or3PKqruydQ_spx_pair.mp4` |
+| `live_demo_stop_risking_all` | `assets/class_clips/Or3PKqruydQ_demo_practice.mp4` |
+
+The selector prefers unused clips. Once all clean clips have been used, it reuses the least recently used
+clean clip, so publication is not blocked. **More clean six-panel clips are needed for daily variety**:
+with only three bundled windows, Spanish videos will start repeating after three posts.
+To add one, verify that it is a six-panel chart recording without burned-in English text and has original audio,
+add its verified cues and `fallback_video` to the manifest, add a `.gitignore` exception, and commit it.
+Keep the committed clip pool small (under about 40 MB).
+
+The `live_survival_account_rules` window (1599 s) shows an English-language application tour rather than
+six charts, so it is not bundled. The War Room clips contain burned-in English text and are excluded from Spanish videos.
+
+The Coach Zuri source class `assets/zuri/uoEznOQXQfI.mp4` remains gitignored and is downloaded from GitHub Release
+`viral-assets-v1` (development-box copy: `/workspace/vg-clips/src/uoEznOQXQfI.mp4`).
+The same release contains older silent copies of the NAS/ATM and SPX chart recordings; the workflow keeps the
+committed clean clips and does not overwrite them with those release copies.
 
 The renderer also accepts `ZURI_SOURCE_VIDEO`, `ZURI_SOURCE_DIR`, `CLASS_CLIPS_DIR`, `OPUS_BROLL_DIR`, and `V9_ASSETS_DIR`.
 If the masters are still missing, it tries `yt-dlp` (YouTube often blocks GitHub-hosted runners unless `YT_COOKIES_TXT` is set).
