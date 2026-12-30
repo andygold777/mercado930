@@ -262,5 +262,192 @@ class ConversionUpgradeTests(unittest.TestCase):
                     self.assertEqual(im.mode, "RGBA")
 
 
+    # --- Preview audit fixes (1-6) ---
+    def test_spx_pairing_rule_grounded_in_zuri_transcript(self):
+        clip = {
+            "topic": "spx_pairing",
+            "headline_es": "¿POR QUÉ EMPAREJAR SPX?",
+            "cues_es": [[0, 4, "Porque emparejo SPX con US30 o NAS100 cuando ambos confirman dirección.", 0]],
+            "cues_en": [[0, 4, "Pair SPX with US30 or NAS100 when both move in the same direction.", 0]],
+        }
+        es = cu.extract_clip_lesson(clip, "es")
+        self.assertEqual(es["rule_id"], "spx_pairing")
+        self.assertEqual(es["intro_category"], "confirmation")
+        self.assertIn("NAS100 o US30", es["rule_card"])
+        self.assertIn("misma dirección", es["rule_card"].lower())
+        self.assertNotIn("si spx rompe y nas100 no confirma", es["rule_card"].lower())
+
+    def test_cached_intro_and_cta_outro_clips_exist_and_match_variants(self):
+        for cat in ("confirmation", "risk_control", "discipline"):
+            p = cu.resolve_cached_intro_hook_clip(cat, "es")
+            self.assertIsNotNone(p, f"Missing cached ES intro clip for {cat}")
+            info = zlc.probe_streams(p)
+            self.assertTrue(info["has_video"])
+            self.assertTrue(info["has_audio"])
+            self.assertGreaterEqual(info["duration"], 4.0)
+            self.assertLessEqual(info["duration"], 6.0)
+
+        for cta_id in ("calculator", "telegram", "vg_crucial"):
+            p = cu.resolve_cached_cta_outro_clip(cta_id, "es")
+            self.assertIsNotNone(p, f"Missing cached ES outro clip for {cta_id}")
+            info = zlc.probe_streams(p)
+            self.assertTrue(info["has_video"])
+            self.assertTrue(info["has_audio"])
+            self.assertGreaterEqual(info["duration"], 4.0)
+            self.assertLessEqual(info["duration"], 6.0)
+            cta = cu.select_cta_for_date("es", dt.date(2026, 12, 30), override=cta_id)
+            self.assertIn("en el perfil", cta["spoken_cta"].lower())
+            self.assertNotIn("en bio", cta["spoken_cta"].lower())
+
+    def test_intro_hook_is_coherent_with_lesson_category(self):
+        clip = {
+            "topic": "spx_pairing",
+            "headline_es": "¿POR QUÉ EMPAREJAR SPX?",
+            "cues_es": [[0, 4, "Empareja SPX con US30 y NAS100 en la misma dirección.", 0]],
+        }
+        pkg = cu.build_conversion_package(lang="es", zuri_clip=clip, when=dt.date(2026, 12, 30))
+        self.assertEqual(pkg["lesson"]["rule_id"], "spx_pairing")
+        self.assertEqual(pkg["pain_hook"]["intro_category"], "confirmation")
+        self.assertIn(pkg["pain_hook"]["text"], cu.CATEGORY_HOOK_VARIANTS["confirmation"]["es"])
+        self.assertIn("confirm", pkg["pain_hook"]["spoken"].lower())
+        self.assertIn(pkg["pain_hook"]["intro_clip_name"], {v["file"] for v in cu.INTRO_CLIP_POOL["confirmation"]})
+
+    def test_spanish_top_banner_never_contains_english_coach(self):
+        es_pill = zlc.format_series_pill_text(lang="es", series_badge="LA REGLA DEL DÍA")
+        es_default = zlc.format_series_pill_text(lang="es", series_badge="")
+        en_pill = zlc.format_series_pill_text(lang="en", series_badge="RULE OF THE DAY")
+        self.assertNotIn("COACH", es_pill.upper())
+        self.assertNotIn("COACH", es_default.upper())
+        self.assertIn("ENTRENADOR ZURI", es_pill.upper())
+        self.assertIn("COACH ZURI", en_pill.upper())
+
+    def test_pip_motion_check_passes_animated_and_fails_static(self):
+        import subprocess
+        pip_clip = REPO / "assets" / "avatars" / "blazer_01_reaction_pip.mp4"
+        self.assertTrue(pip_clip.is_file())
+        diffs = zlc.assert_pip_region_animated(pip_clip, crop="290:386:0:0")
+        self.assertTrue(diffs and max(diffs) >= 0.8)
+
+        with tempfile.TemporaryDirectory() as td:
+            static_mp4 = Path(td) / "static.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-v", "error",
+                    "-f", "lavfi", "-i", "color=c=0x112233:s=1080x1920:r=30:d=3",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(static_mp4),
+                ],
+                check=True,
+            )
+            with self.assertRaises(RuntimeError):
+                zlc.assert_pip_region_animated(static_mp4)
+
+    def test_legacy_sweep_clip_removed_from_viral_clipping(self):
+        vc_src = (REPO / "automation" / "viral_clipping.py").read_text(encoding="utf-8")
+        self.assertNotIn("andres_blazer01_lipsync_es_sweep.mp4", vc_src)
+
+
+    # --- Anti-repeat freshness & 18-clip pool tests ---
+    def test_full_18_clip_reusable_pool_exists_and_decodes(self):
+        total_intros = 0
+        for cat, variants in cu.INTRO_CLIP_POOL.items():
+            self.assertGreaterEqual(len(variants), 3, f"Need >=3 intro variants for {cat}")
+            for v in variants:
+                p = REPO / "assets" / "avatars" / v["file"]
+                self.assertTrue(p.is_file(), f"Missing intro clip {p}")
+                info = zlc.probe_streams(p)
+                self.assertTrue(info["has_video"] and info["has_audio"])
+                total_intros += 1
+        total_outros = 0
+        for cid, variants in cu.OUTRO_CLIP_POOL.items():
+            self.assertGreaterEqual(len(variants), 3, f"Need >=3 outro variants for {cid}")
+            for v in variants:
+                p = REPO / "assets" / "avatars" / v["file"]
+                self.assertTrue(p.is_file(), f"Missing outro clip {p}")
+                info = zlc.probe_streams(p)
+                self.assertTrue(info["has_video"] and info["has_audio"])
+                total_outros += 1
+        self.assertEqual(total_intros, 9)
+        self.assertEqual(total_outros, 9)
+
+    def test_anti_repeat_freshness_respects_windows_over_consecutive_days(self):
+        clip = {
+            "topic": "spx_pairing",
+            "headline_es": "¿POR QUÉ EMPAREJAR SPX?",
+            "cues_es": [[0, 4, "Empareja SPX con NAS100 o US30 en la misma dirección.", 0]],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            hist_path = Path(td) / "freshness.json"
+            picked_intros: list[str] = []
+            picked_outros: list[str] = []
+            picked_hooks: list[str] = []
+            picked_blazers: list[str] = []
+            picked_styles: list[str] = []
+            for offset in range(3):
+                day = dt.date(2026, 12, 30) + dt.timedelta(days=offset)
+                pkg = cu.build_conversion_package(
+                    lang="es",
+                    zuri_clip=clip,
+                    when=day,
+                    freshness_history_path=hist_path,
+                    cta_override="calculator",
+                )
+                intro_f = pkg["intro_variant"]["file"]
+                outro_f = pkg["outro_variant"]["file"]
+                hook_t = pkg["pain_hook"]["text"]
+                blazer = pkg["blazer_id"]
+                style = pkg["style_preset"]["id"]
+
+                # No intro/outro clip repeat within 7 days across 3-variant pool
+                self.assertNotIn(intro_f, picked_intros)
+                self.assertNotIn(outro_f, picked_outros)
+                # No hook text repeat within 14 days across 4-hook bank
+                self.assertNotIn(hook_t, picked_hooks)
+                # No consecutive-day blazer or style preset repeat
+                if picked_blazers:
+                    self.assertNotEqual(blazer, picked_blazers[-1])
+                if picked_styles:
+                    self.assertNotEqual(style, picked_styles[-1])
+
+                picked_intros.append(intro_f)
+                picked_outros.append(outro_f)
+                picked_hooks.append(hook_t)
+                picked_blazers.append(blazer)
+                picked_styles.append(style)
+
+                cu.record_freshness_usage(
+                    {
+                        "date": day.isoformat(),
+                        "lang": "es",
+                        "intro_clip": intro_f,
+                        "outro_clip": outro_f,
+                        "hook_text": hook_t,
+                        "blazer_id": blazer,
+                        "series_id": pkg["series"]["id"],
+                        "style_preset": style,
+                    },
+                    path=hist_path,
+                )
+
+    def test_overlay_style_presets_all_render_valid_1080x1920_rgba(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            for preset in cu.OVERLAY_STYLE_PRESETS:
+                out_p = zlc.render_live_clip_frame_overlay(
+                    headline="¿POR QUÉ EMPAREJAR SPX?",
+                    lang="es",
+                    out_png=td_p / f"frame_{preset['id']}.png",
+                    layout="six_panel_split",
+                    top_label="SPX500 · 1M EN VIVO",
+                    bottom_label="SPX500 · 3M EN VIVO",
+                    reaction_pip=True,
+                    series_badge="LA REGLA DEL DÍA",
+                    rule_card="REGLA: Opera SPX solo cuando NAS100 o US30 confirman la misma dirección.",
+                    style_preset=preset["id"],
+                )
+                with Image.open(out_p) as im:
+                    self.assertEqual(im.size, (1080, 1920))
+                    self.assertEqual(im.mode, "RGBA")
+
+
 if __name__ == "__main__":
     unittest.main()
