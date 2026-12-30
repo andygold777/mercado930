@@ -4376,7 +4376,7 @@ def _utm_content(lang: str, mode: str, content: str = "") -> str:
     return f"{'en' if lang == 'en' else 'es'}_{_utm_slug(mode) or 'recap'}"
 
 
-def tracked_short_url(slug: str, *, src: str, utm_content: str, video_id: str = "") -> str:
+def tracked_short_url(slug: str, *, src: str, utm_content: str, video_id: str = "", utm_campaign: str = "daily_short") -> str:
     bot_dir = REPO / "bot"
     if str(bot_dir) not in sys.path:
         sys.path.insert(0, str(bot_dir))
@@ -4388,7 +4388,7 @@ def tracked_short_url(slug: str, *, src: str, utm_content: str, video_id: str = 
         video_id=video_id,
         utm_source="youtube_shorts",
         utm_medium=src,
-        utm_campaign="daily_short",
+        utm_campaign=utm_campaign or "daily_short",
         utm_content=utm_content,
     )
 
@@ -4768,13 +4768,20 @@ def youtube_snippet(
         highlight=highlight,
     )
     comment_prompt = _video_comment_prompt(lang, story_angle, topic, asset)
+    content_id = _utm_content(lang, mode, utm_content)
+    top_camp = utm_campaign_for(episode_number, topic)
+    top_calc_en = tracked_short_url("calc_en", src="organic_short", utm_content=content_id, utm_campaign=top_camp)
+    top_calc_es = tracked_short_url("calc_es", src="organic_short", utm_content=content_id, utm_campaign=top_camp)
+    top_tg = tracked_short_url("tg", src="organic_short", utm_content=content_id, utm_campaign=top_camp)
+    top_vg = tracked_short_url("vg", src="organic_short", utm_content=content_id, utm_campaign=top_camp)
+    top_cm = tracked_short_url("cm", src="organic_short", utm_content=content_id, utm_campaign=top_camp)
     if lang == "en":
         lead = unique_lead
         desc = (
-            f"Free 1% risk calculator: {CALC_EN}\n"
-            f"Telegram @mercado930: {TELEGRAM_URL}\n"
-            f"Vector Games: {WHOP}\n"
-            f"Crucial Markets: {CRUCIAL}\n\n"
+            f"Free 1% risk calculator: {top_calc_en}\n"
+            f"Telegram @mercado930: {top_tg}\n"
+            f"Vector Games: {top_vg}\n"
+            f"Crucial Markets: {top_cm}\n\n"
             f"{lead}\n\n"
             f"{comment_prompt}\n\n"
             "Full Live Class (@vectorgames_):\n"
@@ -4787,10 +4794,10 @@ def youtube_snippet(
     else:
         lead = unique_lead
         desc = (
-            f"Calculadora de riesgo al 1%: {CALC_ES}\n"
-            f"Telegram @mercado930: {TELEGRAM_URL}\n"
-            f"Vector Games: {WHOP}\n"
-            f"Crucial Markets: {CRUCIAL}\n\n"
+            f"Calculadora de riesgo al 1%: {top_calc_es}\n"
+            f"Telegram @mercado930: {top_tg}\n"
+            f"Vector Games: {top_vg}\n"
+            f"Crucial Markets: {top_cm}\n\n"
             f"{lead}\n\n"
             f"{comment_prompt}\n\n"
             "Clase completa en vivo (@vectorgames_):\n"

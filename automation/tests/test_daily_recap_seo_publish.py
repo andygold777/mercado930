@@ -167,14 +167,14 @@ def test_youtube_description_puts_tracked_cta_above_the_fold():
     )
     lines = [line for line in yt["description"].splitlines() if line.strip()]
     assert lines[0].startswith("Calculadora de riesgo al 1%:")
-    assert "https://andygold777.github.io/mercado930/es/calculadora/?utm_source=youtube_shorts" in lines[0]
+    assert "https://207-246-95-46.sslip.io/go/calc_es" in lines[0] and "utm_source=youtube_shorts" in lines[0]
     assert "utm_campaign=ep01_spx_pairing" in lines[0]
     assert lines[1].startswith("Telegram @mercado930:")
-    assert "https://t.me/mercado930" in lines[1]
+    assert "https://207-246-95-46.sslip.io/go/tg" in lines[1]
     assert "Vector Games:" in lines[2]
-    assert "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera" in lines[2]
+    assert "https://207-246-95-46.sslip.io/go/vg" in lines[2]
     assert "Crucial Markets:" in lines[3]
-    assert "https://dashboard.crucialmarkets.com/r/401491" in lines[3]
+    assert "https://207-246-95-46.sslip.io/go/cm" in lines[3]
     prose = yt["description"].split("http")[0]
     se.assert_no_english_leak(prose)
     assert "en bio" not in yt["description"].lower()

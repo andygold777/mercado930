@@ -19,8 +19,8 @@ ES_RECAP = "es/recap/"
 ES_LOT = "es/guias/calculadora-lotaje-spx-1-porciento/"
 ES_CONFIRM = "es/guias/confirmacion-spx-nas100-ny-open/"
 
-WHOP = "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera"
-CRUCIAL = "https://dashboard.crucialmarkets.com/r/401491"
+WHOP = "https://207-246-95-46.sslip.io/go/vg?"
+CRUCIAL = "https://207-246-95-46.sslip.io/go/cm?"
 TG = "https://t.me/mercado930"
 
 RPG = re.compile(r"\b(gremio|guild|quest|raid)\b", re.I)
@@ -69,7 +69,7 @@ def _parse(path: Path) -> _HrefParser:
 
 
 def _site_path(page: Path, href: str) -> str | None:
-    if href.startswith(("#", "mailto:", "tel:", "https://t.me/", "https://whop.com/", "https://dashboard.crucialmarkets.com/")):
+    if href.startswith(("#", "mailto:", "tel:", "https://t.me/", "https://whop.com/", "https://dashboard.crucialmarkets.com/", "https://207-246-95-46.sslip.io/")):
         return None
     absolute = urljoin(PAGE_BASE[page], href)
     parsed = urlparse(absolute)

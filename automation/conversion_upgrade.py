@@ -402,12 +402,12 @@ CATEGORY_HOOK_VARIANTS: dict[str, dict[str, tuple[str, ...]]] = {
 
 # Canonical affiliate & funnel links
 LINKS: dict[str, str] = {
-    "calculator_es": "https://andygold777.github.io/mercado930/es/calculadora/",
-    "calculator_en": "https://andygold777.github.io/mercado930/calculator/",
+    "calculator_es": "https://207-246-95-46.sslip.io/go/calc_es?src=social&utm_source=social&utm_medium=short_cta&utm_campaign=daily_short",
+    "calculator_en": "https://207-246-95-46.sslip.io/go/calc_en?src=social&utm_source=social&utm_medium=short_cta&utm_campaign=daily_short",
     "telegram_channel": "https://t.me/mercado930",
     "telegram_bot": "https://t.me/mercado930_bot",
-    "vg": "https://whop.com/vglive/?a=andreshiguera",
-    "crucial": "https://dashboard.crucialmarkets.com/r/401491",
+    "vg": "https://207-246-95-46.sslip.io/go/vglive?src=social&utm_source=social&utm_medium=short_cta&utm_campaign=daily_short",
+    "crucial": "https://207-246-95-46.sslip.io/go/cm?src=social&utm_source=social&utm_medium=short_cta&utm_campaign=daily_short",
 }
 
 AFFILIATE_DISCLOSURE: dict[str, str] = {
@@ -1085,9 +1085,9 @@ CTA_CATALOG: dict[str, dict[str, Any]] = {
         "keyword_es": "RIESGO",
         "keyword_en": "RISK",
         "deeplink_es": "https://t.me/mercado930_bot?start=riesgo",
-        "deeplink_en": "https://andygold777.github.io/mercado930/calculator/?utm_source=tiktok",
+        "deeplink_en": "https://207-246-95-46.sslip.io/go/calc_en?src=tiktok&utm_source=tiktok&utm_medium=caption&utm_campaign=daily_short",
         "url_es": LINKS["calculator_es"],
-        "url_en": "https://andygold777.github.io/mercado930/calculator/?utm_source=tiktok",
+        "url_en": "https://207-246-95-46.sslip.io/go/calc_en?src=tiktok&utm_source=tiktok&utm_medium=caption&utm_campaign=daily_short",
         "headline_es": "CALCULADORA 1% GRATIS",
         "headline_en": "FREE 1% CALCULATOR",
         "pill_es": "ESCRIBE RIESGO A @mercado930_bot · EN EL PERFIL",
@@ -1100,7 +1100,7 @@ CTA_CATALOG: dict[str, dict[str, Any]] = {
         ),
         "caption_cta_en": (
             "Size your lot before you enter. Grab the free 1% calculator: "
-            "https://andygold777.github.io/mercado930/calculator/?utm_source=tiktok (link in profile)."
+            "https://207-246-95-46.sslip.io/go/calc_en?src=tiktok&utm_source=tiktok&utm_medium=caption&utm_campaign=daily_short (link in profile)."
         ),
     },
     "telegram": {
@@ -1130,7 +1130,7 @@ CTA_CATALOG: dict[str, dict[str, Any]] = {
         "keyword_es": "VG",
         "keyword_en": "VG",
         "deeplink_es": "https://t.me/mercado930_bot?start=vg",
-        "deeplink_en": "https://whop.com/vglive/?a=andreshiguera",
+        "deeplink_en": "https://207-246-95-46.sslip.io/go/vglive?src=social&utm_source=social&utm_medium=caption&utm_campaign=daily_short",
         "url_es": LINKS["vg"],
         "url_en": LINKS["vg"],
         "crucial_url": LINKS["crucial"],
@@ -1145,13 +1145,13 @@ CTA_CATALOG: dict[str, dict[str, Any]] = {
         "caption_cta_es": (
             "Esto lo analicé en la sesión en vivo de VG y así abres cuenta en Crucial con riesgo controlado. "
             "Escribe VG o CRUCIAL a @mercado930_bot en Telegram: https://t.me/mercado930_bot?start=vg "
-            "(enlaces en el perfil: VG https://whop.com/vglive/?a=andreshiguera · "
-            "Crucial https://dashboard.crucialmarkets.com/r/401491)."
+            "(enlaces en el perfil: VG https://207-246-95-46.sslip.io/go/vglive?src=social&utm_source=social&utm_medium=caption&utm_campaign=daily_short · "
+            "Crucial https://207-246-95-46.sslip.io/go/cm?src=social&utm_source=social&utm_medium=caption&utm_campaign=daily_short)."
         ),
         "caption_cta_en": (
             "I broke this down in the VG live session and how to open a Crucial account with controlled risk. "
-            "(Links in profile: VG https://whop.com/vglive/?a=andreshiguera · "
-            "Crucial https://dashboard.crucialmarkets.com/r/401491)."
+            "(Links in profile: VG https://207-246-95-46.sslip.io/go/vglive?src=social&utm_source=social&utm_medium=caption&utm_campaign=daily_short · "
+            "Crucial https://207-246-95-46.sslip.io/go/cm?src=social&utm_source=social&utm_medium=caption&utm_campaign=daily_short)."
         ),
     },
 }

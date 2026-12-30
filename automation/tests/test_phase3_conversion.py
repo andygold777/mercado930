@@ -402,8 +402,8 @@ class TestDailyRecapSeo:
         assert '"@type": "Article"' in markup
         assert "Solo educativo." in markup
         assert "/es/calculadora/" in markup or "calculadora/" in markup
-        assert WHOP in markup
-        assert CRUCIAL in markup
+        assert "https://207-246-95-46.sslip.io/go/vg?" in markup
+        assert "https://207-246-95-46.sslip.io/go/cm?" in markup
         assert TG in markup
         assert "en bio" not in markup.lower()
         assert "Educational only" not in markup
