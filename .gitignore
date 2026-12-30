@@ -33,6 +33,10 @@ Thumbs.db
 # Downloaded Coach Zuri & class chart master clips (GitHub Release viral-assets-v1)
 assets/zuri/*.mp4
 assets/class_clips/*.mp4
+# Verified, clean six-panel Coach Zuri clips with original audio, available to CI without YouTube cookies.
+!assets/class_clips/Or3PKqruydQ_nas_atm.mp4
+!assets/class_clips/Or3PKqruydQ_spx_pair.mp4
+!assets/class_clips/Or3PKqruydQ_demo_practice.mp4
 
 # Runtime YouTube Shorts outlier feedback ledger (cached in GHA)
 automation/state/performance_history.json

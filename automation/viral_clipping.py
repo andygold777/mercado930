@@ -2071,6 +2071,7 @@ def _synthesize_tts_with_timings(
     word_timings: list[dict[str, Any]] = []
 
     async def _go():
+        word_timings.clear()
         import inspect
         comm_kwargs: dict[str, Any] = {"voice": voice, "rate": rate}
         if "boundary" in inspect.signature(edge_tts.Communicate.__init__).parameters:
@@ -2093,7 +2094,9 @@ def _synthesize_tts_with_timings(
         out_mp3.parent.mkdir(parents=True, exist_ok=True)
         out_mp3.write_bytes(b"".join(audio_chunks))
 
-    asyncio.run(_go())
+    from tts_retry import with_tts_retry
+
+    asyncio.run(with_tts_retry(_go))
     return out_mp3, word_timings
 
 
@@ -2342,7 +2345,22 @@ def _conversion_safety_fallback(fn):
                 and not zlc.has_burned_english_text(c)
                 and zlc.score_clip_content(c) >= 4
             ]
-            safe.sort(key=lambda c: 0 if c.get("id") == "live_spx_paired_accuracy" else 1)
+            history = zlc.load_clip_history(call.get("history_path"))
+            lang = str(call.get("lang") or "es")
+
+            def fallback_order(c):
+                latest = -1
+                vid = str(c.get("video_id") or manifest.get("source_audio_video_id") or "")
+                for index, entry in enumerate(history):
+                    if entry.get("lang") and str(entry.get("lang")) != lang:
+                        continue
+                    if entry.get("clip_id") == c.get("id") or zlc.is_moment_used(
+                        vid, float(c.get("start_s", 0)), float(c.get("end_s", 0)), [entry], lang=lang
+                    ):
+                        latest = index
+                return (latest, 0 if c.get("id") == "live_spx_paired_accuracy" else 1)
+
+            safe.sort(key=fallback_order)
             for cand in safe:
                 cid = str(cand.get("id"))
                 if cid in failed:

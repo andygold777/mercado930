@@ -2136,19 +2136,25 @@ def restore_punct(text: str, words: list[tuple[float, float, str]]) -> list[tupl
 async def tts_words(text: str, voice: str, rate: str, mp3: Path) -> list[tuple[float, float, str]]:
     import edge_tts
 
-    comm = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
-    words = []
-    mp3 = Path(mp3)
-    mp3.parent.mkdir(parents=True, exist_ok=True)
-    with open(mp3, "wb") as fh:
-        async for ch in comm.stream():
-            if ch["type"] == "audio":
-                fh.write(ch["data"])
-            elif ch["type"] == "WordBoundary":
-                s = ch["offset"] / 1e7
-                d = ch["duration"] / 1e7
-                words.append((s, s + d, ch["text"]))
-    return words
+    from tts_retry import with_tts_retry
+
+    target = Path(mp3)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    async def _attempt() -> list[tuple[float, float, str]]:
+        comm = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
+        words = []
+        with open(target, "wb") as fh:
+            async for ch in comm.stream():
+                if ch["type"] == "audio":
+                    fh.write(ch["data"])
+                elif ch["type"] == "WordBoundary":
+                    s = ch["offset"] / 1e7
+                    d = ch["duration"] / 1e7
+                    words.append((s, s + d, ch["text"]))
+        return words
+
+    return await with_tts_retry(_attempt)
 
 
 def _silences(path: Path, noise: str = "-38dB", d: float = 0.08) -> list[tuple[float, float]]:
@@ -5787,6 +5793,7 @@ def main(argv=None) -> int:
                 creator_reaction_clip=(getattr(args, "creator_reaction_clip", "") or None),
                 proof_asset=(getattr(args, "proof_asset", "") or None),
                 cta_override=(getattr(args, "cta_override", "") or None),
+                record_history=not args.dry_run,
             )
             meta.update(v10_result)
             mode_used = "recap"

@@ -55,11 +55,15 @@ El checkout de `shorts-autopost.yml` ya encuentra en el repo:
 - `assets/opus_broll/` — 10 B-rolls OpusClip
 - el CTA de cierre se genera en código (`VECTOR GAMES + CALCULADORA 1% GRATIS`)
 
-Estos masters de Coach Zuri **no están en git ni en Git LFS**; vivían solo en la máquina de desarrollo:
+Estos clips limpios de seis paneles están guardados en git, con el audio original y sus subtítulos verificados en `automation/zuri_clip_pool.json`:
 
-- `assets/zuri/uoEznOQXQfI.mp4` (voz real y timestamps del pool)
 - `assets/class_clips/Or3PKqruydQ_nas_atm.mp4`
 - `assets/class_clips/Or3PKqruydQ_spx_pair.mp4`
+- `assets/class_clips/Or3PKqruydQ_demo_practice.mp4`
+
+Se necesitan más clips limpios de seis paneles para tener variedad diaria. Cuando se han usado todos, el sistema reutiliza el que lleva más tiempo sin publicarse.
+
+La clase completa `assets/zuri/uoEznOQXQfI.mp4` no está en git; GitHub Actions la descarga de la release `viral-assets-v1`.
 
 Detalle: [`assets/VIRAL_CLIPPING_ASSETS.md`](../assets/VIRAL_CLIPPING_ASSETS.md). Sin esos archivos el motor intenta `yt-dlp` y, si YouTube bloquea el runner, arma el Short viral en formato `candle_breakdown` con los B-rolls del repo.
 

@@ -787,20 +787,26 @@ async def _gen_voice_async(
         sc_id = sc["id"]
         mp3_path = work / f"vo_{sc_id}.mp3"
         wav_path = work / f"vo_{sc_id}.wav"
-        comm = edge_tts.Communicate(sc["text"], voice, rate=rate, boundary="WordBoundary")
-        raw_words: list[dict[str, Any]] = []
-        with open(mp3_path, "wb") as f:
-            async for chunk in comm.stream():
-                if chunk["type"] == "audio":
-                    f.write(chunk["data"])
-                elif chunk["type"] == "WordBoundary":
-                    start_s = chunk["offset"] / 1e7
-                    dur_s = chunk["duration"] / 1e7
-                    raw_words.append({
-                        "text": chunk["text"],
-                        "start": start_s,
-                        "end": start_s + dur_s,
-                    })
+        from tts_retry import with_tts_retry
+
+        async def _synthesize_scene() -> list[dict[str, Any]]:
+            comm = edge_tts.Communicate(sc["text"], voice, rate=rate, boundary="WordBoundary")
+            raw_words: list[dict[str, Any]] = []
+            with open(mp3_path, "wb") as f:
+                async for chunk in comm.stream():
+                    if chunk["type"] == "audio":
+                        f.write(chunk["data"])
+                    elif chunk["type"] == "WordBoundary":
+                        start_s = chunk["offset"] / 1e7
+                        dur_s = chunk["duration"] / 1e7
+                        raw_words.append({
+                            "text": chunk["text"],
+                            "start": start_s,
+                            "end": start_s + dur_s,
+                        })
+            return raw_words
+
+        raw_words = await with_tts_retry(_synthesize_scene)
         subprocess.run(
             ["ffmpeg", "-y", "-v", "error", "-i", str(mp3_path), "-ar", str(SR), "-ac", "2", str(wav_path)],
             check=True,

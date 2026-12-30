@@ -166,9 +166,10 @@ class FinalPolishTests(unittest.TestCase):
                 raise err
             return {"zuri_clip_id": clip_id}
 
-        result = vc._conversion_safety_fallback(fake)(
-            "es", Path("/tmp/x"), Path("/tmp/x.mp4"), clip_id="warroom_ruthless_risk_44s"
-        )
+        with mock.patch.object(zlc, "load_clip_history", return_value=[]):
+            result = vc._conversion_safety_fallback(fake)(
+                "es", Path("/tmp/x"), Path("/tmp/x.mp4"), clip_id="warroom_ruthless_risk_44s"
+            )
         self.assertEqual(result["zuri_clip_id"], "live_spx_paired_accuracy")
         self.assertTrue(result["safety_fallback"]["used"])
 

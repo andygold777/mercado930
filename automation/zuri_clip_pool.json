@@ -1863,6 +1863,7 @@
       "layout": "six_panel_split",
       "top_panel": "us30_1m",
       "bottom_panel": "nas_1m",
+      "fallback_video": "assets/class_clips/Or3PKqruydQ_demo_practice.mp4",
       "headline_en": "STOP RISKING IT ALL ON ONE TRADE",
       "headline_es": "DEJA DE ARRIESGARLO TODO",
       "topic": "demo_discipline",
