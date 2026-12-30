@@ -265,6 +265,40 @@ INTRO_CATEGORY_PROMISES: dict[str, dict[str, Any]] = {
     },
 }
 
+
+# Cached Muse 2.0 lip-synced EN intro clip pool (real lip-synced video, clean b02 portrait)
+INTRO_CLIP_POOL_EN: dict[str, tuple[dict[str, Any], ...]] = {
+    "discipline": (
+        {
+            "file": "intro_hook_discipline_b02_en.mp4",
+            "blazer": "blazer_02_navy_black_knit",
+            "spoken_en": "Waiting is part of trading well. Watch the discipline rule Zuri uses live.",
+            "promise": {
+                "id": "waiting_patience_discipline_en",
+                "description": "Coach Zuri waits patiently for candle close, timer, paint, pullback, trap day, demo, or small-lot discipline",
+                "required_groups": (
+                    r"\b(?:wait\w*|timer|paint\w*|pullback|pending\w*|candle\s+to\s+close|trap\s+day|two\s+minutes|50\s+seconds|30\s+seconds|not\s+yet|patience|demo|practice|micro|smallest\s+lot|lower\s+on\s+your\s+lot|small\s+on\s+first|average\w*\s+risk\w*|stop\s+risking)\b",
+                ),
+                "forbidden_patterns": (),
+                "bonus_patterns": (
+                    r"\b(?:wait\w*|timer|paint\w*|pullback|candle\s+to\s+close|trap\s+day|patience|pending\w*|possible\s+(?:sell|buy)|watch\s+for|demo|micro)\b",
+                ),
+            },
+        },
+    ),
+}
+
+# Cached Muse 2.0 lip-synced EN CTA outro clip pool (clean b04 portrait, matching calculator CTA)
+OUTRO_CLIP_POOL_EN: dict[str, tuple[dict[str, str], ...]] = {
+    "calculator": (
+        {
+            "file": "outro_cta_calculator_b04_en.mp4",
+            "blazer": "blazer_04_black_slate",
+            "spoken_en": "Size your lot before you enter. Grab the free 1% calculator, link in profile.",
+        },
+    ),
+}
+
 # Multi-variant cached Muse 2.0 lip-synced CTA outro pool (9 ES clips: 3 per CTA across blazer_01..05)
 OUTRO_CLIP_POOL: dict[str, tuple[dict[str, str], ...]] = {
     "calculator": (
@@ -581,6 +615,86 @@ INTRO_HOOK_LIBRARY: dict[str, dict[str, Any]] = {
 # Patterns cover both the coach's English audio (including common ASR spellings)
 # and Spanish captions used only when the audio transcript is unavailable.
 GROUNDED_RULES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "candle_close_discipline", "topics": ("candle_close_discipline",), "intro": "discipline",
+        "evidence": (r"\b(?:waiting|esperando)\b", r"\b(?:candle to close|cierre (?:de )?la vela)\b"),
+        "es": "Espera a que cierre la vela antes de entrar; todo puede cambiar al final.",
+        "en": "Wait for the candle to close before entering; last-minute moves can change everything.",
+        "apply_es": "Cómo aplicarlo mañana: espera el cierre completo de la vela antes de hacer clic.",
+        "apply_en": "How to apply it tomorrow: wait for the full candle close before clicking.",
+    },
+    {
+        "id": "atm_vs_vg_pending", "topics": ("atm_vs_vg_pending",), "intro": "risk_control",
+        "evidence": (r"\b(?:pending\w*|pendiente\w*)\b", r"\b(?:stop loss|l[íi]mite de p[ée]rdida)\b"),
+        "es": "En ATM espera las zonas pendientes más cerca del límite de pérdida para mejorar tu relación.",
+        "en": "In ATM, wait for pending pullback zones closer to your stop loss for better risk-reward.",
+        "apply_es": "Cómo aplicarlo mañana: no persigas la primera línea; prioriza la zona de retroceso.",
+        "apply_en": "How to apply it tomorrow: do not chase the first entry; wait for the pending pullback zone.",
+    },
+    {
+        "id": "micro_demo_lot_sizing", "topics": ("micro_demo_lot_sizing",), "intro": "risk_control",
+        "evidence": (r"\b(?:micro|demo)\b", r"\b(?:lot size\w*|tama[ñn]o de lote|lote m[áa]s peque[ñn]o)\b"),
+        "es": "Practica en demo o con el lote más pequeño hasta dominar el lotaje de tu cuenta.",
+        "en": "Practice on demo or the smallest lot size until you know the right lot size for your account.",
+        "apply_es": "Cómo aplicarlo mañana: valida tu tamaño de lote en demo o micro antes de subir riesgo.",
+        "apply_en": "How to apply it tomorrow: dial in your lot size on demo or micro before sizing up.",
+    },
+    {
+        "id": "pullback_gray_line", "topics": ("pullback_gray_line",), "intro": "discipline",
+        "evidence": (r"\b(?:gray line|l[íi]nea gris)\b", r"\b(?:pullback|retroceso|deeper|profunda)\b"),
+        "es": "La primera entrada es la más débil; ten paciencia y busca el retroceso profundo.",
+        "en": "The first gray-line entry is the weakest; stay patient and aim for the deeper pullback.",
+        "apply_es": "Cómo aplicarlo mañana: no te asustes por el primer retroceso; planifica tu mejor zona.",
+        "apply_en": "How to apply it tomorrow: expect pullback on first entry and plan for the deeper zone.",
+    },
+    {
+        "id": "spx_vg_pair_odds", "topics": ("spx_vg_pair_odds",), "intro": "confirmation",
+        "evidence": (r"\bspx\b", r"\b(?:vg sell|venta vg)\b", r"\b(?:us30|us 30|nas100|nas 100)\b"),
+        "es": "Empareja la señal VG en SPX con US30 y NAS100 para aumentar la probabilidad.",
+        "en": "Pair a VG signal on SPX with US30 and NAS100 to increase confirmation odds.",
+        "apply_es": "Cómo aplicarlo mañana: confirma alineación en US30 o NAS100 antes de operar SPX.",
+        "apply_en": "How to apply it tomorrow: confirm alignment on US30 or NAS100 before trading SPX.",
+    },
+    {
+        "id": "nas_wide_pullback_lots", "topics": ("nas_wide_pullback_lots",), "intro": "risk_control",
+        "evidence": (r"\bnas(?:100)?\b", r"\b(?:pullback region|zona de retroceso)\b", r"\b(?:lower on your lot|0\.01|bajen.*lote)\b"),
+        "es": "Cuando NAS100 tiene un retroceso amplio, reduce tu tamaño de lote incluso a 0.01.",
+        "en": "When NAS100 has a wide pullback region, lower your lot size down to 0.01 if needed.",
+        "apply_es": "Cómo aplicarlo mañana: mide el rango del retroceso antes de entrar y baja el lote.",
+        "apply_en": "How to apply it tomorrow: check the pullback range first and cut your lot size when it is wide.",
+    },
+    {
+        "id": "trap_day_skip_wait", "topics": ("trap_day_skip_wait",), "intro": "discipline",
+        "evidence": (r"\b(?:trap day|d[íi]a trampa)\b", r"\b(?:wait|esperar|previous high|m[áa]ximo anterior)\b"),
+        "es": "En un día trampa cerca de un máximo anterior, omite la entrada dudosa y espera.",
+        "en": "On a trap day near a previous high, skip the iffy setup and wait.",
+        "apply_es": "Cómo aplicarlo mañana: si el contexto se ve sucio o riesgoso, no operes y protege tu capital.",
+        "apply_en": "How to apply it tomorrow: if structure looks messy near a key high, sit out and protect capital.",
+    },
+    {
+        "id": "spx_timer_pullback_buy", "topics": ("spx_timer_pullback_buy",), "intro": "discipline",
+        "evidence": (r"\bspx\b", r"\b(?:timer|temporizador)\b", r"\b(?:pullback|retroceso)\b"),
+        "es": "Espera el temporizador en SPX, vigila el retroceso y mantén la disciplina en la entrada.",
+        "en": "Wait for the timer on SPX, watch for the pullback, and hold with discipline once confirmed.",
+        "apply_es": "Cómo aplicarlo mañana: sincroniza tu entrada con el temporizador y el retroceso en SPX.",
+        "apply_en": "How to apply it tomorrow: time your SPX entry with the candle timer and pullback.",
+    },
+    {
+        "id": "us30_big_pullback_small_first", "topics": ("us30_big_pullback_small_first",), "intro": "risk_control",
+        "evidence": (r"\bus\s*30\b", r"\b(?:small on first entry|peque[ñn]o en la primera entrada)\b"),
+        "es": "En retrocesos amplios de US30, entra pequeño en la primera posición y espera el retroceso.",
+        "en": "On a wide US30 pullback, start small on the first entry and wait for the pullback.",
+        "apply_es": "Cómo aplicarlo mañana: divide tu riesgo en US30 y entra pequeño en la primera línea.",
+        "apply_en": "How to apply it tomorrow: keep your first US30 entry small when the pullback zone is wide.",
+    },
+    {
+        "id": "vg_boxes_average_risk", "topics": ("vg_boxes_average_risk",), "intro": "risk_control",
+        "evidence": (r"\b(?:boxes|cajas)\b", r"\b(?:average\w*|promedio)\b", r"\b(?:pull\s*back|retroceso|risk\w*|arriesg\w*)\b"),
+        "es": "Las cajas VG muestran tu riesgo promedio de retroceso antes de definir tu lote.",
+        "en": "VG pullback boxes show your average trade risk before you size your lot.",
+        "apply_es": "Cómo aplicarlo mañana: revisa el rango promedio de la caja VG antes de calcular tu lote.",
+        "apply_en": "How to apply it tomorrow: measure the VG average pullback box before sizing your trade.",
+    },
     {
         "id": "spx_pairing", "topics": ("spx_pairing",), "intro": "confirmation",
         "evidence": (r"\bspx\b", r"\b(?:pair\w*|emparej\w*)\b"),
@@ -1200,7 +1314,8 @@ def resolve_cached_intro_hook_clip(
     if cat not in INTRO_HOOK_LIBRARY:
         cat = "confirmation"
     base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
-    for variant in (INTRO_CLIP_POOL.get(cat, ()) if lang == "es" else ()):
+    intro_pool = INTRO_CLIP_POOL if lang == "es" else INTRO_CLIP_POOL_EN
+    for variant in intro_pool.get(cat, ()):
         fname = variant["file"]
         if fname in EXCLUDED_AVATAR_CLIPS:
             continue
@@ -1225,7 +1340,8 @@ def resolve_cached_cta_outro_clip(
     if cid not in CTA_CATALOG:
         cid = "calculator"
     base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
-    for variant in (OUTRO_CLIP_POOL.get(cid, ()) if lang == "es" else ()):
+    outro_pool = OUTRO_CLIP_POOL if lang == "es" else OUTRO_CLIP_POOL_EN
+    for variant in outro_pool.get(cid, ()):
         fname = variant["file"]
         if fname in EXCLUDED_AVATAR_CLIPS:
             continue
@@ -1419,7 +1535,8 @@ def select_fresh_intro_variant(
     hist = history if history is not None else []
     base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
 
-    pool = list(INTRO_CLIP_POOL[cat]) if lang == "es" else []
+    pool_map = INTRO_CLIP_POOL if lang == "es" else INTRO_CLIP_POOL_EN
+    pool = list(pool_map.get(cat, ()))
     existing = [
         v for v in pool
         if v["file"] not in EXCLUDED_AVATAR_CLIPS
@@ -1448,7 +1565,7 @@ def select_fresh_intro_variant(
         "file": chosen["file"],
         "path": base / chosen["file"],
         "blazer": chosen["blazer"],
-        "spoken": chosen["spoken_es"],
+        "spoken": chosen["spoken_es"] if lang == "es" else chosen["spoken_en"],
     }
 
 
@@ -1470,7 +1587,8 @@ def select_fresh_outro_variant(
     hist = history if history is not None else []
     base = Path(avatars_dir) if avatars_dir else AVATARS_DIR
 
-    pool = list(OUTRO_CLIP_POOL[cid]) if lang == "es" else []
+    pool_map = OUTRO_CLIP_POOL if lang == "es" else OUTRO_CLIP_POOL_EN
+    pool = list(pool_map.get(cid, ()))
     existing = [
         v for v in pool
         if v["file"] not in EXCLUDED_AVATAR_CLIPS
@@ -1492,7 +1610,7 @@ def select_fresh_outro_variant(
         "file": chosen["file"],
         "path": base / chosen["file"],
         "blazer": chosen["blazer"],
-        "spoken": chosen["spoken_es"],
+        "spoken": chosen["spoken_es"] if lang == "es" else chosen["spoken_en"],
     }
 
 
@@ -1682,22 +1800,42 @@ def select_semantically_matched_intro(
                         "promise_id": str((v.get("promise") or {}).get("id") or cat),
                     })
     else:
-        for cat, spec in INTRO_HOOK_LIBRARY.items():
-            promise = INTRO_CATEGORY_PROMISES.get(cat) or {}
-            ev = evaluate_intro_promise(promise, transcript_text)
-            if ev["supported"]:
-                cand_file = f"intro_hook_{cat}_en.mp4"
-                p = base / cand_file
-                candidates.append({
-                    "file": cand_file,
-                    "path": p if (p.is_file() and p.stat().st_size >= 10_000) else None,
-                    "blazer": "blazer_02_navy_black_knit",
-                    "spoken": spec["spoken_en"],
-                    "category": cat,
-                    "semantic_score": ev["score"],
-                    "matched_evidence": ev["matched_evidence"],
-                    "promise_id": str(promise.get("id") or cat),
-                })
+        for cat, variants in INTRO_CLIP_POOL_EN.items():
+            for v in variants:
+                if v["file"] in EXCLUDED_AVATAR_CLIPS:
+                    continue
+                p = base / v["file"]
+                if not (p.is_file() and p.stat().st_size >= 10_000):
+                    continue
+                ev = evaluate_intro_promise(v.get("promise") or {}, transcript_text)
+                if ev["supported"]:
+                    candidates.append({
+                        "file": v["file"],
+                        "path": p,
+                        "blazer": v["blazer"],
+                        "spoken": v["spoken_en"],
+                        "category": cat,
+                        "semantic_score": ev["score"],
+                        "matched_evidence": ev["matched_evidence"],
+                        "promise_id": str((v.get("promise") or {}).get("id") or cat),
+                    })
+        if not candidates:
+            for cat, spec in INTRO_HOOK_LIBRARY.items():
+                promise = INTRO_CATEGORY_PROMISES.get(cat) or {}
+                ev = evaluate_intro_promise(promise, transcript_text)
+                if ev["supported"]:
+                    cand_file = f"intro_hook_{cat}_en.mp4"
+                    p = base / cand_file
+                    candidates.append({
+                        "file": cand_file,
+                        "path": p if (p.is_file() and p.stat().st_size >= 10_000) else None,
+                        "blazer": "blazer_02_navy_black_knit",
+                        "spoken": spec["spoken_en"],
+                        "category": cat,
+                        "semantic_score": ev["score"],
+                        "matched_evidence": ev["matched_evidence"],
+                        "promise_id": str(promise.get("id") or cat),
+                    })
 
     if not candidates:
         raise IntroSemanticMismatchError(
@@ -1798,6 +1936,12 @@ def build_conversion_package(
     lesson = extract_clip_lesson(zuri_clip, lang)
     series = select_series_for_date(lang, when, weights=weights.get("series"), slot=slot)
     cta = select_cta_for_date(lang, when, weights=weights.get("ctas"), override=cta_override)
+    if lang == "en" and cta_override is None:
+        if resolve_cached_cta_outro_clip(cta["id"], "en", avatars_dir=avatars_dir) is None:
+            for cached_cid in OUTRO_CLIP_POOL_EN:
+                if resolve_cached_cta_outro_clip(cached_cid, "en", avatars_dir=avatars_dir) is not None:
+                    cta = select_cta_for_date("en", when, weights=weights.get("ctas"), override=cached_cid)
+                    break
     intro_variant = select_semantically_matched_intro(
         zuri_clip, lang, when, history=history, avatars_dir=avatars_dir, slot=slot,
         preferred_category=lesson["intro_category"],

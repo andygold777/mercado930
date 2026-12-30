@@ -2341,6 +2341,7 @@ def _conversion_safety_fallback(fn):
                 c for c in manifest.get("live_stream_clips") or []
                 if c.get("layout") == "six_panel_split"
                 and c.get("fallback_video")
+                and resolve_chart_source_path(str(c.get("fallback_video"))) is not None
                 and c.get("transcript_verified")
                 and not zlc.has_burned_english_text(c)
                 and zlc.score_clip_content(c) >= 4

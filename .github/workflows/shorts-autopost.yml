@@ -165,6 +165,16 @@ jobs:
           # The older release copies are silent. Never overwrite the verified committed clips.
           download_asset "Or3PKqruydQ_nas_atm.mp4" "assets/class_clips" 1000000 true
           download_asset "Or3PKqruydQ_spx_pair.mp4" "assets/class_clips" 1000000 true
+          download_asset "Or3PKqruydQ_candle_close.mp4" "assets/class_clips" 1000000 true
+          download_asset "X8Ryr71gCeA_atm_vs_vg.mp4" "assets/class_clips" 1000000 true
+          download_asset "X8Ryr71gCeA_micro_demo_lots.mp4" "assets/class_clips" 1000000 true
+          download_asset "X8Ryr71gCeA_pullback_gray.mp4" "assets/class_clips" 1000000 true
+          download_asset "X8Ryr71gCeA_spx_pair_vg.mp4" "assets/class_clips" 1000000 true
+          download_asset "Xth6S98tqG4_nas_wide_lots.mp4" "assets/class_clips" 1000000 true
+          download_asset "Xth6S98tqG4_trap_day_wait.mp4" "assets/class_clips" 1000000 true
+          download_asset "oyxLPuhnB7M_spx_timer_buy.mp4" "assets/class_clips" 1000000 true
+          download_asset "qVcM2U_6d8U_us30_pullback.mp4" "assets/class_clips" 1000000 true
+          download_asset "u3NiIE_QvNY_vg_boxes_avg.mp4" "assets/class_clips" 1000000 true
           ls -lh assets/zuri/uoEznOQXQfI.mp4 assets/class_clips/Or3PKqruydQ_nas_atm.mp4 assets/class_clips/Or3PKqruydQ_spx_pair.mp4 assets/class_clips/Or3PKqruydQ_demo_practice.mp4
 
       - name: Verify viral clipping assets

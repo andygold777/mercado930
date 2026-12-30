@@ -2343,6 +2343,1178 @@
       ],
       "transcript_verified": true,
       "has_burned_english_text": true
+    },
+    {
+      "id": "live_candle_close_discipline",
+      "video_id": "Or3PKqruydQ",
+      "start_s": 2851.0,
+      "end_s": 2891.6,
+      "layout": "six_panel_split",
+      "top_panel": "us30_1m",
+      "bottom_panel": "spx_1m",
+      "fallback_video": "assets/class_clips/Or3PKqruydQ_candle_close.mp4",
+      "headline_en": "WAIT FOR THE CANDLE TO CLOSE",
+      "headline_es": "ESPERA EL CIERRE DE LA VELA",
+      "topic": "candle_close_discipline",
+      "intro_category": "discipline",
+      "cues_en": [
+        [
+          0.02,
+          8.05,
+          "Five or one minute, it doesn't matter. For my new people, you guys are not swift enough to do that.",
+          0
+        ],
+        [
+          9.21,
+          16.54,
+          "For those of you trading by yourself, you can do what you want. Well coach, what do you mean by swift enough?",
+          0
+        ],
+        [
+          17.3,
+          21.66,
+          "Remember, we're waiting for the candle to close. Yes, we're waiting for the candle to close.",
+          0
+        ],
+        [
+          25.46,
+          29.42,
+          "Sometimes last-minute stuff can change and you've got to be ready. That's why it's called Vector Games.",
+          0
+        ],
+        [
+          29.94,
+          36.05,
+          "For those of you who have the tool and hit that trade, great job.",
+          0
+        ],
+        [
+          37.57,
+          40.25,
+          "On US30, you guys are done for today.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0.02,
+          8.05,
+          "Cinco o un minuto, no importa. Para los nuevos, todavía no son lo bastante rápidos para eso.",
+          0
+        ],
+        [
+          9.21,
+          16.54,
+          "Quienes operan solos pueden decidir. ¿Pero a qué se refiere con ser rápidos?",
+          0
+        ],
+        [
+          17.3,
+          21.66,
+          "Recuerden: estamos esperando a que cierre la vela. Sí, esperamos el cierre de la vela.",
+          0
+        ],
+        [
+          25.46,
+          29.42,
+          "A veces todo cambia en el último segundo y debes estar listo. Por eso se llama Vector Games.",
+          0
+        ],
+        [
+          29.94,
+          36.05,
+          "Para los que tienen la herramienta y tomaron esa entrada, excelente trabajo.",
+          0
+        ],
+        [
+          37.57,
+          40.25,
+          "En US30, ya terminaron por hoy.",
+          0
+        ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
+    },
+    {
+      "id": "live_atm_vs_vg_pending",
+      "video_id": "X8Ryr71gCeA",
+      "start_s": 3255.8,
+      "end_s": 3296.9,
+      "layout": "six_panel_split",
+      "top_panel": "nas_1m",
+      "bottom_panel": "spx_3m",
+      "fallback_video": "assets/class_clips/X8Ryr71gCeA_atm_vs_vg.mp4",
+      "headline_en": "ATM VS VG: WAIT FOR PENDINGS",
+      "headline_es": "ATM VS VG: ESPERA LAS ZONAS",
+      "topic": "atm_vs_vg_pending",
+      "intro_category": "risk_control",
+      "cues_en": [
+        [
+          0.0,
+          4.44,
+          "You do not play ATMs the same way as VG. VG is smaller.",
+          0
+        ],
+        [
+          5.24,
+          10.36,
+          "Scalp in and out, make your money. ATMs, you can set these things and forget it.",
+          0
+        ],
+        [
+          11.08,
+          13.96,
+          "So I would count you into the play. You would take the trade, right?",
+          0
+        ],
+        [
+          15.64,
+          19.88,
+          "It pulled back. This is not live, do not take this trade. I just want to show you how it works.",
+          0
+        ],
+        [
+          19.88,
+          25.08,
+          "These pendings are where you make your money. There are people who do not enter on the first entry.",
+          0
+        ],
+        [
+          25.08,
+          29.32,
+          "Because it's already a one-to-one on your first entry.",
+          0
+        ],
+        [
+          29.32,
+          33.8,
+          "They wait for the pending areas because it's closer to the stop loss.",
+          0
+        ],
+        [
+          33.8,
+          40.84,
+          "Closer to the stop loss, further away from the TP, you make more. Do not take this though.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0.0,
+          4.44,
+          "No operas ATM igual que VG. VG es un movimiento más corto.",
+          0
+        ],
+        [
+          5.24,
+          10.36,
+          "Entras y sales rápido. En ATM puedes programar la operación y dejarla correr.",
+          0
+        ],
+        [
+          11.08,
+          13.96,
+          "Te marco la entrada y tomas la operación, ¿cierto?",
+          0
+        ],
+        [
+          15.64,
+          19.88,
+          "Retrocedió. Esto no es en vivo, no tomen esta entrada; solo les muestro cómo funciona.",
+          0
+        ],
+        [
+          19.88,
+          25.08,
+          "Las órdenes pendientes es donde ganas mejor. Hay operadores que no entran en la primera línea.",
+          0
+        ],
+        [
+          25.08,
+          29.32,
+          "Porque en la primera entrada la relación ya es uno a uno.",
+          0
+        ],
+        [
+          29.32,
+          33.8,
+          "Esperan las zonas pendientes porque quedan más cerca del límite de pérdida.",
+          0
+        ],
+        [
+          33.8,
+          40.84,
+          "Más cerca del límite y más lejos del objetivo ganas más. Pero no tomen esta.",
+          0
+        ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
+    },
+    {
+      "id": "live_micro_demo_lot_sizing",
+      "video_id": "X8Ryr71gCeA",
+      "start_s": 3991.8,
+      "end_s": 4031.9,
+      "layout": "six_panel_split",
+      "top_panel": "spx_1m",
+      "bottom_panel": "spx_3m",
+      "fallback_video": "assets/class_clips/X8Ryr71gCeA_micro_demo_lots.mp4",
+      "headline_en": "START MICRO OR DEMO TO SIZE LOTS",
+      "headline_es": "USA MICRO O DEMO PARA MEDIR LOTES",
+      "topic": "micro_demo_lot_sizing",
+      "intro_category": "risk_control",
+      "cues_en": [
+        [
+          0.22,
+          6.18,
+          "Yeah, you want to hop in a micro if you're playing futures.",
+          0
+        ],
+        [
+          6.94,
+          8.94,
+          "Hop in micro.",
+          0
+        ],
+        [
+          9.46,
+          11.46,
+          "Because if you're asking that question, you're new.",
+          0
+        ],
+        [
+          12.38,
+          17.14,
+          "So just either practice demo or practice the smallest lot size until you're ready.",
+          0
+        ],
+        [
+          17.54,
+          28.66,
+          "Alright, they didn't give it to us on SPX. We're still waiting for the first one.",
+          0
+        ],
+        [
+          29.58,
+          31.58,
+          "Oh, you're on demo? Okay, good.",
+          0
+        ],
+        [
+          31.74,
+          34.22,
+          "So yeah, if you're on demo, just play around.",
+          0
+        ],
+        [
+          34.66,
+          39.89,
+          "That's the fastest way you can find lot sizes for your account.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0.22,
+          6.18,
+          "Sí, te conviene usar micro si estás operando futuros.",
+          0
+        ],
+        [
+          6.94,
+          8.94,
+          "Empieza en micro.",
+          0
+        ],
+        [
+          9.46,
+          11.46,
+          "Porque si haces esa pregunta, todavía eres nuevo.",
+          0
+        ],
+        [
+          12.38,
+          17.14,
+          "Practica en demo o con el lote más pequeño hasta que estés listo.",
+          0
+        ],
+        [
+          17.54,
+          28.66,
+          "Bien, no nos dieron entrada en SPX. Seguimos esperando la primera.",
+          0
+        ],
+        [
+          29.58,
+          31.58,
+          "¿Estás en demo? Perfecto, muy bien.",
+          0
+        ],
+        [
+          31.74,
+          34.22,
+          "Si estás en demo, prueba y practica ahí.",
+          0
+        ],
+        [
+          34.66,
+          39.89,
+          "Esa es la forma más rápida de encontrar el tamaño de lote para tu cuenta.",
+          0
+        ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
+    },
+    {
+      "id": "live_pullback_gray_line",
+      "video_id": "X8Ryr71gCeA",
+      "start_s": 4215.2,
+      "end_s": 4260.2,
+      "layout": "six_panel_split",
+      "top_panel": "spx_1m",
+      "bottom_panel": "spx_3m",
+      "fallback_video": "assets/class_clips/X8Ryr71gCeA_pullback_gray.mp4",
+      "headline_en": "PATIENCE: AIM FOR THE PULLBACK",
+      "headline_es": "PACIENCIA: BUSCA EL RETROCESO",
+      "topic": "pullback_gray_line",
+      "intro_category": "discipline",
+      "cues_en": [
+        [
+          0.05,
+          3.13,
+          "Did not give it to us. Patience is the game.",
+          0
+        ],
+        [
+          10.72,
+          16.56,
+          "Most of the time you're going to be in a little drawdown if you enter on first position.",
+          0
+        ],
+        [
+          16.56,
+          18.28,
+          "Because we're aiming for the pullback.",
+          0
+        ],
+        [
+          18.28,
+          22.44,
+          "The pullback is where we make most of our money. Let me show you while we wait.",
+          0
+        ],
+        [
+          23.08,
+          27.4,
+          "You have your first entry, which is the gray line. This is your weakest entry.",
+          0
+        ],
+        [
+          27.92,
+          33.76,
+          "We want this gray line to go negative so we can get a deeper and better entry.",
+          0
+        ],
+        [
+          36.51,
+          39.75,
+          "By the time this comes right back up to your first line,",
+          0
+        ],
+        [
+          39.87,
+          44.8,
+          "we substitute our first entry because the first entry is only there just in case it takes off.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0.05,
+          3.13,
+          "No nos dio la entrada. La paciencia es el juego.",
+          0
+        ],
+        [
+          10.72,
+          16.56,
+          "Casi siempre verás un pequeño retroceso en contra si entras en la primera posición.",
+          0
+        ],
+        [
+          16.56,
+          18.28,
+          "Porque estamos buscando el retroceso.",
+          0
+        ],
+        [
+          18.28,
+          22.44,
+          "En el retroceso es donde mejor se gana. Te muestro rápido mientras esperamos.",
+          0
+        ],
+        [
+          23.08,
+          27.4,
+          "Tienes tu primera entrada, la línea gris. Esa es tu entrada más débil.",
+          0
+        ],
+        [
+          27.92,
+          33.76,
+          "Queremos que retroceda un poco para conseguir una entrada más profunda y mejor.",
+          0
+        ],
+        [
+          36.51,
+          39.75,
+          "Para cuando el precio vuelve a subir a tu primera línea,",
+          0
+        ],
+        [
+          39.87,
+          44.8,
+          "reemplazamos esa primera entrada, que solo estaba ahí por si el precio salía directo.",
+          0
+        ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
+    },
+    {
+      "id": "live_spx_vg_pair_odds",
+      "video_id": "X8Ryr71gCeA",
+      "start_s": 3553.1,
+      "end_s": 3595.9,
+      "layout": "six_panel_split",
+      "top_panel": "spx_1m",
+      "bottom_panel": "us30_1m",
+      "fallback_video": "assets/class_clips/X8Ryr71gCeA_spx_pair_vg.mp4",
+      "headline_en": "PAIR SPX WITH US30 & NAS100",
+      "headline_es": "EMPAREJA SPX CON US30 Y NAS100",
+      "topic": "spx_vg_pair_odds",
+      "intro_category": "confirmation",
+      "cues_en": [
+        [
+          0.1,
+          4.0,
+          "Majority of the time, if you're playing SPX by itself,",
+          0
+        ],
+        [
+          5.0,
+          7.9,
+          "sometimes it can get a little dangerous because it will switch.",
+          0
+        ],
+        [
+          9.1,
+          10.5,
+          "You want to have it paired.",
+          0
+        ],
+        [
+          11.2,
+          12.1,
+          "What do I mean by that?",
+          0
+        ],
+        [
+          12.1,
+          18.1,
+          "If you have a VG sell on SPX, you want a VG sell at the same time",
+          0
+        ],
+        [
+          18.2,
+          23.6,
+          "or close to a VG sell on US30 and NAS100. It increases the odds drastically.",
+          0
+        ],
+        [
+          26.6,
+          28.7,
+          "You see how it was following US30 for a minute?",
+          0
+        ],
+        [
+          29.9,
+          30.9,
+          "Now it's following NAS100.",
+          0
+        ],
+        [
+          30.9,
+          37.8,
+          "Sometimes you can find a gap of time, maybe three minutes,",
+          0
+        ],
+        [
+          38.4,
+          42.6,
+          "where SPX is a little bit delayed and you can read it cleanly.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0.1,
+          4.0,
+          "La mayoría de las veces, si operas SPX solo,",
+          0
+        ],
+        [
+          5.0,
+          7.9,
+          "puede volverse riesgoso porque a veces cambia de dirección.",
+          0
+        ],
+        [
+          9.1,
+          10.5,
+          "Conviene tenerlo emparejado.",
+          0
+        ],
+        [
+          11.2,
+          12.1,
+          "¿Qué quiero decir con eso?",
+          0
+        ],
+        [
+          12.1,
+          18.1,
+          "Si tienes una venta VG en SPX, busca una venta VG al mismo tiempo",
+          0
+        ],
+        [
+          18.2,
+          23.6,
+          "o muy cerca en US30 y NAS100. Eso aumenta mucho la probabilidad.",
+          0
+        ],
+        [
+          26.6,
+          28.7,
+          "¿Ves cómo estuvo siguiendo a US30 hace un minuto?",
+          0
+        ],
+        [
+          29.9,
+          30.9,
+          "Ahora está siguiendo a NAS100.",
+          0
+        ],
+        [
+          30.9,
+          37.8,
+          "A veces encuentras una ventana de unos tres minutos,",
+          0
+        ],
+        [
+          38.4,
+          42.6,
+          "donde SPX viene un poco retrasado y te deja leerlo claro.",
+          0
+        ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
+    },
+    {
+      "id": "live_nas_wide_pullback_lots",
+      "video_id": "Xth6S98tqG4",
+      "start_s": 2985.4,
+      "end_s": 3029.0,
+      "layout": "six_panel_split",
+      "top_panel": "nas_1m",
+      "bottom_panel": "nas_3m",
+      "fallback_video": "assets/class_clips/Xth6S98tqG4_nas_wide_lots.mp4",
+      "headline_en": "WIDE NAS100 PULLBACK: LOWER LOTS",
+      "headline_es": "RETROCESO AMPLIO EN NAS100: BAJA LOTES",
+      "topic": "nas_wide_pullback_lots",
+      "intro_category": "risk_control",
+      "cues_en": [
+        [
+          0.14,
+          7.54,
+          "Alright guys, we got a possible sell on NAS100. Watch for the pullback region too.",
+          0
+        ],
+        [
+          7.54,
+          12.86,
+          "It is big — go lower on your lot size as well. We're going for practice.",
+          0
+        ],
+        [
+          12.86,
+          18.58,
+          "We're going to be selling NAS100 in 30 seconds. I hope you guys are ready.",
+          0
+        ],
+        [
+          19.86,
+          22.8,
+          "Make sure you guys are on demo for my brand new people. Watch for the pullback.",
+          0
+        ],
+        [
+          22.8,
+          28.38,
+          "This is a very big pullback region. Do not go crazy. Play 0.01s if you need to. 17 seconds.",
+          0
+        ],
+        [
+          28.38,
+          32.7,
+          "We are going to be selling NAS100. 13 seconds, 12.",
+          0
+        ],
+        [
+          33.06,
+          40.7,
+          "11, 10, 9, on my mark only. 8, 7, 6, 5, 4, 3, 2.",
+          0
+        ],
+        [
+          41.02,
+          43.3,
+          "I'm selling NAS100. First one's up.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0.14,
+          7.54,
+          "Bien, tenemos una posible venta en NAS100. Atentos también a la zona de retroceso.",
+          0
+        ],
+        [
+          7.54,
+          12.86,
+          "Es amplia — bajen también el tamaño de lote. Vamos en modo práctica.",
+          0
+        ],
+        [
+          12.86,
+          18.58,
+          "Vamos a vender NAS100 en 30 segundos. Espero que estén listos.",
+          0
+        ],
+        [
+          19.86,
+          22.8,
+          "Los más nuevos asegúrense de estar en demo. Atentos al retroceso.",
+          0
+        ],
+        [
+          22.8,
+          28.38,
+          "Esta zona de retroceso es muy amplia. No exageren: usen 0.01 si hace falta. 17 segundos.",
+          0
+        ],
+        [
+          28.38,
+          32.7,
+          "Vamos a vender NAS100. 13 segundos, 12.",
+          0
+        ],
+        [
+          33.06,
+          40.7,
+          "11, 10, 9, solo a mi señal. 8, 7, 6, 5, 4, 3, 2.",
+          0
+        ],
+        [
+          41.02,
+          43.3,
+          "Entro en venta en NAS100. Primera posición abierta.",
+          0
+        ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
+    },
+    {
+      "id": "live_trap_day_skip_wait",
+      "video_id": "Xth6S98tqG4",
+      "start_s": 2687.0,
+      "end_s": 2730.0,
+      "layout": "six_panel_split",
+      "top_panel": "nas_1m",
+      "bottom_panel": "spx_1m",
+      "fallback_video": "assets/class_clips/Xth6S98tqG4_trap_day_wait.mp4",
+      "headline_en": "TRAP DAY? SKIP & WAIT",
+      "headline_es": "¿DÍA TRAMPA? ESPERA Y NO FUERCES",
+      "topic": "trap_day_skip_wait",
+      "intro_category": "discipline",
+      "cues_en": [
+        [
+          0.09,
+          3.29,
+          "I can't do that with your money on that one. We're going to wait on this one.",
+          0
+        ],
+        [
+          3.29,
+          6.19,
+          "It is a trap day too, and this previous high is really scary right now.",
+          0
+        ],
+        [
+          7.17,
+          10.09,
+          "Yeah, we would have been done already, but I can't risk on that one.",
+          0
+        ],
+        [
+          18.01,
+          23.42,
+          "Does he have a job? No, I do this for free.",
+          0
+        ],
+        [
+          23.98,
+          30.04,
+          "I do these sessions right here that you're seeing for free.",
+          0
+        ],
+        [
+          30.04,
+          40.14,
+          "Alright guys, yeah, this one looked good and everything,",
+          0
+        ],
+        [
+          40.14,
+          42.78,
+          "but I just don't like this previous high, and it's a trap day too.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0.09,
+          3.29,
+          "No puedo arriesgar su dinero en esa entrada. Vamos a esperar en esta.",
+          0
+        ],
+        [
+          3.29,
+          6.19,
+          "Además es día trampa y este máximo anterior se ve muy riesgoso ahora.",
+          0
+        ],
+        [
+          7.17,
+          10.09,
+          "Sí, ya habríamos terminado, pero no puedo arriesgar en esa.",
+          0
+        ],
+        [
+          18.01,
+          23.42,
+          "¿Tiene otro trabajo? No, yo hago estas sesiones gratis.",
+          0
+        ],
+        [
+          23.98,
+          30.04,
+          "Estas sesiones en vivo que están viendo las hago gratis.",
+          0
+        ],
+        [
+          30.04,
+          40.14,
+          "Bien, sí, esa entrada parecía buena y todo,",
+          0
+        ],
+        [
+          40.14,
+          42.78,
+          "pero no me gusta ese máximo anterior y además es día trampa.",
+          0
+        ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
+    },
+    {
+      "id": "live_spx_timer_pullback_buy",
+      "video_id": "oyxLPuhnB7M",
+      "start_s": 2832.0,
+      "end_s": 2873.8,
+      "layout": "six_panel_split",
+      "top_panel": "spx_1m",
+      "bottom_panel": "spx_3m",
+      "fallback_video": "assets/class_clips/oyxLPuhnB7M_spx_timer_buy.mp4",
+      "headline_en": "SPX TIMER & PULLBACK DISCIPLINE",
+      "headline_es": "TEMPORIZADOR Y RETROCESO EN SPX",
+      "topic": "spx_timer_pullback_buy",
+      "intro_category": "discipline",
+      "cues_en": [
+        [
+          0.1,
+          6.09,
+          "Possible buy on SPX. Where's the timer?",
+          0
+        ],
+        [
+          6.09,
+          8.45,
+          "Possible buy on SPX.",
+          0
+        ],
+        [
+          8.45,
+          11.17,
+          "Watch for the pullback.",
+          0
+        ],
+        [
+          11.17,
+          14.73,
+          "Here it goes. First one says SPX.",
+          0
+        ],
+        [
+          14.73,
+          18.85,
+          "Three, two, I'm buying SPX. First one's up.",
+          0
+        ],
+        [
+          18.85,
+          22.33,
+          "Buy SPX. Here we go.",
+          0
+        ],
+        [
+          23.21,
+          26.81,
+          "Straight to profit. Stay in the trade.",
+          0
+        ],
+        [
+          26.81,
+          32.7,
+          "Stay in the trade. Everybody's in profit.",
+          0
+        ],
+        [
+          32.74,
+          41.6,
+          "Stay in the trade. Everybody's in profit. Stay in the trade.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0.1,
+          6.09,
+          "Posible compra en SPX. ¿Dónde está el temporizador?",
+          0
+        ],
+        [
+          6.09,
+          8.45,
+          "Posible compra en SPX.",
+          0
+        ],
+        [
+          8.45,
+          11.17,
+          "Atentos al retroceso.",
+          0
+        ],
+        [
+          11.17,
+          14.73,
+          "Aquí va. La primera señal marca SPX.",
+          0
+        ],
+        [
+          14.73,
+          18.85,
+          "Tres, dos, compro SPX. Primera entrada abierta.",
+          0
+        ],
+        [
+          18.85,
+          22.33,
+          "Compra en SPX. Aquí vamos.",
+          0
+        ],
+        [
+          23.21,
+          26.81,
+          "Directo a positivo. Manténganse en la operación.",
+          0
+        ],
+        [
+          26.81,
+          32.7,
+          "Manténganse en la operación. Todos en positivo.",
+          0
+        ],
+        [
+          32.74,
+          41.6,
+          "Manténganse en la operación. Todos en positivo. Sigan firmes.",
+          0
+        ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
+    },
+    {
+      "id": "live_us30_big_pullback_small_first",
+      "video_id": "qVcM2U_6d8U",
+      "start_s": 2346.8,
+      "end_s": 2388.9,
+      "layout": "six_panel_split",
+      "top_panel": "us30_1m",
+      "bottom_panel": "us30_3m",
+      "fallback_video": "assets/class_clips/qVcM2U_6d8U_us30_pullback.mp4",
+      "headline_en": "US30 WIDE PULLBACK: SMALL FIRST ENTRY",
+      "headline_es": "US30 AMPLIO: PRIMERA ENTRADA PEQUEÑA",
+      "topic": "us30_big_pullback_small_first",
+      "intro_category": "risk_control",
+      "cues_en": [
+        [
+          0.11,
+          4.31,
+          "Alright guys, possible buy on US30, get ready. This one's going to be good.",
+          0
+        ],
+        [
+          5.03,
+          8.43,
+          "Possible buy on US30 one minute. Watch for the pullback.",
+          0
+        ],
+        [
+          11.25,
+          17.56,
+          "On US30 one minute, possible buy on US30, get ready.",
+          0
+        ],
+        [
+          21.82,
+          25.0,
+          "Possible buy on US30 — how many times do I have to say it?",
+          0
+        ],
+        [
+          25.82,
+          34.82,
+          "Possible buy on US30 one minute. Watch for the pullback too — we got a big pullback region.",
+          0
+        ],
+        [
+          35.5,
+          38.48,
+          "Small on first entry, bigger when it pulls back.",
+          0
+        ],
+        [
+          38.48,
+          41.92,
+          "50 seconds. Possible buy on US30.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0.11,
+          4.31,
+          "Bien, posible compra en US30, prepárense. Esta se ve muy bien.",
+          0
+        ],
+        [
+          5.03,
+          8.43,
+          "Posible compra en US30 en un minuto. Atentos al retroceso.",
+          0
+        ],
+        [
+          11.25,
+          17.56,
+          "En US30 de un minuto, posible compra en US30, prepárense.",
+          0
+        ],
+        [
+          21.82,
+          25.0,
+          "Posible compra en US30 — ¿cuántas veces tengo que repetirlo?",
+          0
+        ],
+        [
+          25.82,
+          34.82,
+          "Posible compra en US30 en un minuto. Atentos: tenemos una zona de retroceso amplia.",
+          0
+        ],
+        [
+          35.5,
+          38.48,
+          "Pequeño en la primera entrada, más fuerte cuando retroceda.",
+          0
+        ],
+        [
+          38.48,
+          41.92,
+          "50 segundos. Posible compra en US30.",
+          0
+        ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
+    },
+    {
+      "id": "live_vg_boxes_average_risk",
+      "video_id": "u3NiIE_QvNY",
+      "start_s": 3598.0,
+      "end_s": 3640.2,
+      "layout": "six_panel_split",
+      "top_panel": "nas_1m",
+      "bottom_panel": "spx_1m",
+      "fallback_video": "assets/class_clips/u3NiIE_QvNY_vg_boxes_avg.mp4",
+      "headline_en": "VG BOXES SHOW AVERAGE PULLBACK RISK",
+      "headline_es": "LAS CAJAS VG MUESTRAN TU RIESGO MEDIO",
+      "topic": "vg_boxes_average_risk",
+      "intro_category": "risk_control",
+      "cues_en": [
+        [
+          0.0,
+          1.9,
+          "So this is how much you're really risking now.",
+          0
+        ],
+        [
+          1.9,
+          6.1,
+          "This is how much you're averagely risking for the trade.",
+          0
+        ],
+        [
+          7.8,
+          10.1,
+          "That's why these boxes are here now.",
+          0
+        ],
+        [
+          10.1,
+          12.9,
+          "On average, this is how far they pull back.",
+          0
+        ],
+        [
+          13.9,
+          15.2,
+          "So now you have an average.",
+          0
+        ],
+        [
+          15.2,
+          20.4,
+          "VG doesn't have a stop loss because a lot of this stuff is false when they pull back.",
+          0
+        ],
+        [
+          20.4,
+          22.4,
+          "And VG doesn't go off the candles.",
+          0
+        ],
+        [
+          24.0,
+          26.9,
+          "You'll never figure out the strategy just guessing candles.",
+          0
+        ],
+        [
+          27.9,
+          30.9,
+          "You can literally play VG without looking at a single candle.",
+          0
+        ],
+        [
+          37.26,
+          41.86,
+          "Let me go back to this real quick — I need you guys to see this.",
+          0
+        ]
+      ],
+      "cues_es": [
+        [
+          0.0,
+          1.9,
+          "Así ves cuánto estás arriesgando de verdad ahora.",
+          0
+        ],
+        [
+          1.9,
+          6.1,
+          "Esto es lo que arriesgas en promedio en la operación.",
+          0
+        ],
+        [
+          7.8,
+          10.1,
+          "Por eso ahora están estas cajas en el gráfico.",
+          0
+        ],
+        [
+          10.1,
+          12.9,
+          "En promedio, hasta ahí suele llegar el retroceso.",
+          0
+        ],
+        [
+          13.9,
+          15.2,
+          "Así ya tienes una referencia promedio.",
+          0
+        ],
+        [
+          15.2,
+          20.4,
+          "VG no usa un límite fijo tradicional porque muchos retrocesos son barridos falsos.",
+          0
+        ],
+        [
+          20.4,
+          22.4,
+          "Y VG no se basa solo en las velas.",
+          0
+        ],
+        [
+          24.0,
+          26.9,
+          "Nunca descifrarías la estrategia adivinando velas.",
+          0
+        ],
+        [
+          27.9,
+          30.9,
+          "Puedes operar VG sin depender de una sola vela.",
+          0
+        ],
+        [
+          37.26,
+          41.86,
+          "Déjenme volver a esto rápido — necesito que lo vean bien.",
+          0
+        ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
     }
   ]
 }
