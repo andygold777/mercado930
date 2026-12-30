@@ -1555,129 +1555,154 @@
       "topic": "nas_atm_risk",
       "cues_en": [
         [
-          0,
-          4.3,
-          "We got a possible sell on NAS100.",
-          6
-        ],
-        [
-          4.3,
-          5.6,
-          "Watch for the pullback.",
-          3
-        ],
-        [
-          5.6,
-          9.5,
-          "Understand how ATM works: bigger range.",
-          2
-        ],
-        [
-          9.5,
-          11.8,
-          "So do NOT risk an arm and a leg.",
-          2
-        ],
-        [
-          11.8,
-          17.5,
-          "Playing ATM takes discipline, stay ready.",
-          1
-        ],
-        [
-          17.5,
-          25.4,
-          "Two minutes until our first sell setup.",
+          0.2,
+          3.9,
+          "Alright guys, we've got a possible sell on NAS100.",
           0
         ],
         [
-          25.4,
-          29.5,
-          "Newest people, watch out: this is NAS100.",
-          6
+          4.0,
+          5.0,
+          "Watch for the pullback.",
+          0
         ],
         [
-          29.5,
-          34,
-          "Smaller accounts under $500, play SPX.",
-          5
+          5.1,
+          8.6,
+          "I need you guys to understand how ATM works: ATM is a bigger range.",
+          0
         ],
         [
-          34,
-          40.5,
-          "Only if it paints. We wait for the timer.",
-          7
+          9.1,
+          11.45,
+          "So therefore, do not risk an arm or leg.",
+          0
         ],
         [
-          40.5,
-          46.8,
-          "Get in, get out, entry is small on the pullback.",
-          6
+          11.5,
+          15.3,
+          "I know I'm not supposed to be playing ATM with a lot of newbies, but we're hitting this bad boy.",
+          0
+        ],
+        [
+          16.0,
+          18.2,
+          "Alright, so I hope you guys are ready. Two minutes.",
+          0
+        ],
+        [
+          18.2,
+          25.2,
+          "We've got two minutes until our first sell, guys. Two minutes. Alright.",
+          0
+        ],
+        [
+          25.2,
+          27.2,
+          "Make sure you guys follow me.",
+          0
+        ],
+        [
+          27.2,
+          28.9,
+          "For my newest people, watch out. This is going to be for NAS100.",
+          0
+        ],
+        [
+          28.9,
+          32.5,
+          "For those of you that got accounts of $500, $1,000, you're going to play SPX.",
+          0
+        ],
+        [
+          33.6,
+          37.6,
+          "Only if this paints. We got to wait for this thing to paint. We're waiting for the timer.",
+          0
+        ],
+        [
+          40.2,
+          43.1,
+          "Now I'm going to get you guys in, out, make our money, and be done.",
+          0
         ]
       ],
       "cues_es": [
         [
-          0,
-          4.3,
-          "Atentos: posible venta en NAS100.",
-          4
+          0.2,
+          3.9,
+          "Bien, tenemos una posible venta en NAS100.",
+          0
         ],
         [
-          4.3,
-          5.6,
-          "Espera el retroceso primero.",
-          2
+          4.0,
+          5.0,
+          "Estén atentos al retroceso.",
+          0
         ],
         [
-          5.6,
-          9.5,
-          "Entiende ATM: tiene un rango más amplio.",
-          1
+          5.1,
+          8.6,
+          "Necesito que entiendan cómo funciona ATM: ATM es un rango más amplio.",
+          0
         ],
         [
-          9.5,
-          11.8,
-          "Por eso NO arriesgues de más.",
-          2
+          9.1,
+          11.45,
+          "Por lo tanto, no arriesguen demasiado.",
+          0
         ],
         [
-          11.8,
-          17.5,
-          "Operar ATM exige orden, mantente listo.",
-          1
+          11.5,
+          15.3,
+          "Sé que no debería operar ATM con muchos principiantes, pero vamos a entrar.",
+          0
         ],
         [
-          17.5,
-          25.4,
-          "Faltan dos minutos para la primera venta.",
-          1
+          16.0,
+          18.2,
+          "Bien, espero que estén listos. Dos minutos.",
+          0
         ],
         [
-          25.4,
-          29.5,
-          "Para los nuevos, cuidado: esto es NAS100.",
-          6
+          18.2,
+          25.2,
+          "Tenemos dos minutos para nuestra primera venta. Dos minutos. Bien.",
+          0
         ],
         [
-          29.5,
-          34,
-          "Cuentas pequeñas, mejor operen SPX.",
-          4
+          25.2,
+          27.2,
+          "Asegúrense de seguirme.",
+          0
         ],
         [
-          34,
-          40.5,
-          "Solo si pinta. Esperamos el temporizador.",
-          5
+          27.2,
+          28.9,
+          "Para los más nuevos, atención: esto es para NAS100.",
+          0
         ],
         [
-          40.5,
-          46.8,
-          "Entramos pequeño en el retroceso y salimos limpio.",
-          1
+          28.9,
+          32.5,
+          "Los que tengan cuentas de $500 o $1,000 van a operar SPX.",
+          0
+        ],
+        [
+          33.6,
+          37.6,
+          "Solo si esto pinta. Tenemos que esperar a que aparezca. Estamos esperando el temporizador.",
+          0
+        ],
+        [
+          40.2,
+          43.1,
+          "Ahora los voy a meter, sacarlos, ganar nuestro dinero y terminar.",
+          0
         ]
       ],
-      "transcript_verified": true
+      "transcript_verified": true,
+      "has_burned_english_text": false
     },
     {
       "id": "live_spx_paired_accuracy",
@@ -1693,129 +1718,142 @@
       "topic": "spx_pairing",
       "cues_en": [
         [
-          0,
-          5.2,
-          "Why did you take SPX? I pair it with another index.",
-          4
-        ],
-        [
-          6.8,
-          10.2,
-          "Meaning ATM sell with ATM sell.",
-          1
-        ],
-        [
-          11.2,
-          14,
-          "ATM buy with ATM buy.",
+          0.3,
+          2.45,
+          "But coach, why did you take SPX?",
           0
         ],
         [
-          14.5,
-          17.2,
-          "VG buy with VG buy.",
+          2.8,
+          5.8,
+          "Because I like playing SPX paired with another index.",
           0
         ],
         [
-          17.4,
-          19.9,
+          7.1,
+          10.5,
+          "Meaning ATM sell, ATM sell.",
+          0
+        ],
+        [
+          11.5,
+          14.2,
+          "ATM buy, ATM buy.",
+          0
+        ],
+        [
+          14.8,
+          17.1,
+          "VG buy, VG buy.",
+          0
+        ],
+        [
+          17.7,
+          20.0,
           "SPX is really simple on that part.",
           0
         ],
         [
-          20,
+          20.4,
           22.6,
-          "Can you trade it alone? Yes, you can.",
-          4
+          "Can you do it by itself? Yes, you can.",
+          0
         ],
         [
-          22.7,
-          29.2,
-          "Way higher accuracy when it is PAIRED.",
-          6
+          22.8,
+          27.7,
+          "But it's way higher accuracy when it's paired.",
+          0
         ],
         [
-          30.2,
-          35,
-          "SPX follows US30 at times and NAS100 at times.",
-          2
+          27.7,
+          35.3,
+          "Because SPX can follow US30 at times and NAS100 at times.",
+          0
         ],
         [
-          35.2,
+          35.7,
+          37.0,
+          "You just don't know what side it's going to be on.",
+          0
+        ],
+        [
+          37.0,
           40.2,
-          "You don't know which side, so pair it when it goes.",
-          7
-        ],
-        [
-          42.8,
-          45,
-          "Take profits once you really understand it.",
-          1
+          "So it's better to just pair it when it's going.",
+          0
         ]
       ],
       "cues_es": [
         [
-          0,
-          5.2,
-          "¿Por qué tomé SPX? Porque lo emparejo con otro índice.",
-          3
-        ],
-        [
-          6.8,
-          10.2,
-          "Es decir, venta ATM con venta ATM.",
-          3
-        ],
-        [
-          11.2,
-          14,
-          "Compra ATM con compra ATM.",
-          1
-        ],
-        [
-          14.5,
-          17.2,
-          "Compra VG con compra VG.",
-          1
-        ],
-        [
-          17.4,
-          19.9,
-          "En esa parte SPX es muy simple.",
-          3
-        ],
-        [
-          20,
-          22.6,
-          "¿Puedes operarlo solo? Sí, se puede.",
-          2
-        ],
-        [
-          22.7,
-          29.2,
-          "Pero tiene mucha mayor precisión EMPAREJADO.",
-          5
-        ],
-        [
-          30.2,
-          35,
-          "SPX a veces sigue a US30 y a veces a NAS100.",
+          0.3,
+          2.45,
+          "¿Por qué tomaste SPX?",
           0
         ],
         [
-          35.2,
-          40.2,
-          "No sabes qué lado sigue, así que emparéjalo en movimiento.",
-          7
+          2.8,
+          5.8,
+          "Porque me gusta operar SPX emparejado con otro índice.",
+          0
         ],
         [
-          42.8,
-          45,
-          "Toma ganancias cuando realmente lo entiendas.",
-          1
+          7.1,
+          10.5,
+          "Es decir, venta ATM con venta ATM.",
+          0
+        ],
+        [
+          11.5,
+          14.2,
+          "Compra ATM con compra ATM.",
+          0
+        ],
+        [
+          14.8,
+          17.1,
+          "Compra VG con compra VG.",
+          0
+        ],
+        [
+          17.7,
+          20.0,
+          "SPX es muy simple en esa parte.",
+          0
+        ],
+        [
+          20.4,
+          22.6,
+          "¿Puedes operarlo solo? Sí, se puede.",
+          0
+        ],
+        [
+          22.8,
+          27.7,
+          "Pero la precisión es mucho mayor cuando está emparejado.",
+          0
+        ],
+        [
+          27.7,
+          35.3,
+          "Porque SPX puede seguir a US30 a veces y a NAS100 a veces.",
+          0
+        ],
+        [
+          35.7,
+          37.0,
+          "Simplemente no sabes de qué lado estará.",
+          0
+        ],
+        [
+          37.0,
+          40.2,
+          "Por eso es mejor emparejarlo cuando está en movimiento.",
+          0
         ]
       ],
-      "transcript_verified": true
+      "transcript_verified": true,
+      "has_burned_english_text": false
     },
     {
       "id": "live_demo_stop_risking_all",
@@ -1830,104 +1868,118 @@
       "topic": "demo_discipline",
       "cues_en": [
         [
-          0,
-          4.5,
-          "Stop risking it all on one session.",
+          0.8,
+          4.3,
+          "Stop risking it all. I see some of you guys. Stop.",
           0
         ],
         [
-          4.5,
-          9.2,
-          "Use this time to PRACTICE with discipline.",
-          4
+          6.2,
+          10.1,
+          "Use this time to practice. Those of you on demo, stay on demo and practice.",
+          0
         ],
         [
-          9.2,
-          14,
-          "If you are on DEMO, stay on demo.",
-          4
+          10.2,
+          13.3,
+          "Get ready for the new year.",
+          0
         ],
         [
-          14,
+          13.3,
           19.5,
-          "Do not blow everything chasing holiday cash.",
-          3
+          "You don't want to blow everything because you want to get ready for Christmas.",
+          0
         ],
         [
-          19.5,
-          24.5,
-          "Trying to force quick money today? STOP.",
-          6
+          19.8,
+          23.5,
+          "I'm trying to make my Christmas money today. No, stop.",
+          0
         ],
         [
-          24.5,
-          29.5,
-          "You have a full year to build properly.",
-          5
+          23.7,
+          26.2,
+          "You got a whole year for that.",
+          0
         ],
         [
-          29.5,
-          35.5,
-          "I stay live so you trade WITH structure.",
-          6
+          30.4,
+          35.8,
+          "The only reason I'm not taking a break is because I'd rather you trade with me than by yourselves.",
+          0
         ],
         [
-          35.5,
-          43,
-          "Protect your account first. Practice beats ego.",
-          2
+          36.1,
+          38.0,
+          "Other than that, I usually take a break around this time.",
+          0
+        ],
+        [
+          41.4,
+          43.0,
+          "So, hope you guys are ready for today.",
+          0
         ]
       ],
       "cues_es": [
         [
-          0,
-          4.5,
-          "Deja de arriesgarlo todo en una sola sesión.",
-          3
+          0.8,
+          4.3,
+          "Dejen de arriesgarlo todo. Veo a algunos de ustedes. Deténganse.",
+          0
         ],
         [
-          4.5,
-          9.2,
-          "Usa este tiempo para PRACTICAR con orden.",
-          4
+          6.2,
+          10.1,
+          "Usen este tiempo para practicar. Los que estén en demo, sigan en demo y practiquen.",
+          0
         ],
         [
-          9.2,
-          14,
-          "Si estás en DEMO, quédate en demo.",
-          3
+          10.2,
+          13.3,
+          "Prepárense para el año nuevo.",
+          0
         ],
         [
-          14,
+          13.3,
           19.5,
-          "No quemes tu cuenta buscando dinero rápido.",
-          3
+          "No quieran quemarlo todo por querer prepararse para Navidad.",
+          0
         ],
         [
-          19.5,
-          24.5,
-          "¿Forzando operaciones hoy sin plan? PARA.",
-          5
+          19.8,
+          23.5,
+          "¿Intentas ganar tu dinero de Navidad hoy? No, detente.",
+          0
         ],
         [
-          24.5,
-          29.5,
-          "Tienes todo el año para construir con calma.",
-          5
+          23.7,
+          26.2,
+          "Tienes todo un año para eso.",
+          0
         ],
         [
-          29.5,
-          35.5,
-          "Sigo en vivo para que operes CON estructura.",
-          6
+          30.4,
+          35.8,
+          "No tomo un descanso porque prefiero que operen conmigo y no por su cuenta.",
+          0
         ],
         [
-          35.5,
-          43,
-          "Protege tu cuenta primero. Practicar vence al ego.",
-          2
+          36.1,
+          38.0,
+          "De lo contrario, suelo tomar un descanso a esta hora.",
+          0
+        ],
+        [
+          41.4,
+          43.0,
+          "Espero que estén listos para hoy.",
+          0
         ]
-      ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
     },
     {
       "id": "live_survival_account_rules",
@@ -1942,92 +1994,130 @@
       "topic": "account_survival",
       "cues_en": [
         [
-          0,
-          5.5,
-          "I built this to help you SURVIVE trading.",
-          6
+          1.1,
+          9.4,
+          "I was trying to figure out a way to help you guys survive the game of trading.",
+          0
         ],
         [
-          5.5,
-          11.5,
-          "The whole game is survival of your ACCOUNT.",
-          7
+          12.3,
+          15.4,
+          "The whole game of trading is survival of your account.",
+          0
         ],
         [
-          11.5,
-          17.5,
-          "You feel like you fail because you blew it.",
-          8
+          15.4,
+          18.8,
+          "The reason you feel bad is because you blew your account.",
+          0
         ],
         [
-          17.5,
-          23,
-          "You are NOT actually a bad trader.",
-          2
+          18.8,
+          20.6,
+          "You're not actually really a bad trader.",
+          0
         ],
         [
-          23,
+          20.7,
+          23.5,
+          "You just don't know how to make your account survive.",
+          0
+        ],
+        [
+          23.5,
           28.5,
-          "You just never learned how to survive.",
-          6
+          "So I created a whole room for you guys. You see this?",
+          0
         ],
         [
           28.5,
-          35.5,
-          "Track every stat inside your real journal.",
-          2
+          33.3,
+          "It's linked to your trading account. You can link it here.",
+          0
         ],
         [
-          35.5,
-          43,
-          "Control risk first and your account stays alive.",
-          1
+          33.5,
+          38.8,
+          "You can replay the tour. It breaks down everything as well.",
+          0
+        ],
+        [
+          38.8,
+          42.4,
+          "So you can start the tour. This right here is your room.",
+          0
+        ],
+        [
+          43.2,
+          45.0,
+          "It's going to show you the stats on your account.",
+          0
         ]
       ],
       "cues_es": [
         [
-          0,
-          5.5,
-          "Diseñé esto para ayudarte a SOBREVIVIR.",
-          5
+          1.1,
+          9.4,
+          "Intentaba encontrar una forma de ayudarlos a sobrevivir en el trading.",
+          0
         ],
         [
-          5.5,
-          11.5,
-          "Todo en el trading empieza por cuidar tu CUENTA.",
-          8
+          12.3,
+          15.4,
+          "Todo el trading consiste en la supervivencia de tu cuenta.",
+          0
         ],
         [
-          11.5,
-          17.5,
-          "Sientes que fallas solo porque la quemaste.",
-          6
+          15.4,
+          18.8,
+          "Se sienten mal porque quemaron su cuenta.",
+          0
         ],
         [
-          17.5,
-          23,
-          "En realidad NO eres un mal trader.",
-          2
+          18.8,
+          20.6,
+          "En realidad, no eres un mal operador.",
+          0
         ],
         [
-          23,
+          20.7,
+          23.5,
+          "Solo no sabes cómo hacer que tu cuenta sobreviva.",
+          0
+        ],
+        [
+          23.5,
           28.5,
-          "Solo te faltó aprender a proteger capital.",
-          5
+          "Por eso creé todo un espacio para ustedes. ¿Ven esto?",
+          0
         ],
         [
           28.5,
-          35.5,
-          "Revisa tus métricas reales en cada sesión.",
-          2
+          33.3,
+          "Está vinculado a tu cuenta de operaciones. Puedes vincularlo aquí.",
+          0
         ],
         [
-          35.5,
-          43,
-          "Controla el riesgo al 1% y tu cuenta sobrevive.",
-          2
+          33.5,
+          38.8,
+          "Puedes repetir el recorrido. También explica todo.",
+          0
+        ],
+        [
+          38.8,
+          42.4,
+          "Así que puedes empezar el recorrido. Este es tu espacio.",
+          0
+        ],
+        [
+          43.2,
+          45.0,
+          "Te va a mostrar las estadísticas de tu cuenta.",
+          0
         ]
-      ]
+      ],
+      "transcript_verified": true,
+      "has_burned_english_text": false
     },
     {
       "id": "warroom_ruthless_risk_44s",
@@ -2138,7 +2228,8 @@
           2
         ]
       ],
-      "transcript_verified": true
+      "transcript_verified": true,
+      "has_burned_english_text": true
     },
     {
       "id": "warroom_barrier_rebuild_44s",
@@ -2249,7 +2340,8 @@
           4
         ]
       ],
-      "transcript_verified": true
+      "transcript_verified": true,
+      "has_burned_english_text": true
     }
   ]
 }

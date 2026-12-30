@@ -34,12 +34,14 @@ class ConversionUpgradeTests(unittest.TestCase):
             "cues_es": [[0, 4, "Mira cómo SPX rompe pero NAS100 no confirma todavía", 0]],
             "cues_en": [[0, 4, "Watch how SPX breaks while NAS100 does not confirm yet", 0]],
         }
+        # No pairing was actually stated, so the card repeats the spoken line.
         es = cu.extract_clip_lesson(clip, "es")
         en = cu.extract_clip_lesson(clip, "en")
-        self.assertEqual(es["rule_id"], "spx_pairing")
+        self.assertEqual(es["rule_id"], "clip_paraphrase")
+        self.assertEqual(es["source_quote"], clip["cues_es"][0][2])
         self.assertIn("SPX", es["rule_card"])
         self.assertIn("Cómo aplicarlo mañana", es["apply_tomorrow"])
-        self.assertEqual(en["rule_id"], "spx_pairing")
+        self.assertEqual(en["source_quote"], clip["cues_en"][0][2])
         self.assertIn("How to apply it tomorrow", en["apply_tomorrow"])
         se.assert_no_english_leak(es["rule_card"])
         se.assert_no_english_leak(es["apply_tomorrow"])
@@ -273,8 +275,8 @@ class ConversionUpgradeTests(unittest.TestCase):
         es = cu.extract_clip_lesson(clip, "es")
         self.assertEqual(es["rule_id"], "spx_pairing")
         self.assertEqual(es["intro_category"], "confirmation")
-        self.assertIn("NAS100 o US30", es["rule_card"])
-        self.assertIn("misma dirección", es["rule_card"].lower())
+        self.assertIn("Empareja SPX", es["rule_card"])
+        self.assertEqual(es["source_quote"], clip["cues_en"][0][2])
         self.assertNotIn("si spx rompe y nas100 no confirma", es["rule_card"].lower())
 
     def test_cached_intro_and_cta_outro_clips_exist_and_match_variants(self):
