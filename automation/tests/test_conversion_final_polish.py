@@ -181,5 +181,86 @@ class FinalPolishTests(unittest.TestCase):
             vc._conversion_safety_fallback(always_fail)("es", Path("/tmp/x"), Path("/tmp/x.mp4"))
 
 
+
+    def test_semantic_gate_blocks_confirmation_intro_for_waiting_atm_clip(self):
+        pool = json.loads((REPO / "automation" / "zuri_clip_pool.json").read_text(encoding="utf-8"))
+        nas = next(c for c in pool["live_stream_clips"] if c["id"] == "live_nas_atm_risk_pullback")
+        pkg = cu.build_conversion_package(
+            lang="es",
+            zuri_clip=nas,
+            when=dt.date(2026, 12, 30),
+            slot="morning_open",
+            freshness_history_path=Path("/tmp/nonexistent_freshness_test.json"),
+        )
+        iv = pkg["intro_variant"]
+        self.assertNotEqual(iv["category"], "confirmation")
+        self.assertNotIn("confirmation", iv["file"])
+        self.assertEqual(iv["file"], "intro_hook_discipline_b02_es.mp4")
+        self.assertGreater(iv["semantic_score"], 0)
+        self.assertTrue(iv["matched_evidence"])
+        self.assertEqual(pkg["context_state"], "waiting_confirmation")
+        self.assertIn("ESPERANDO CONFIRMACIÓN", pkg["context_tag"])
+        self.assertIn("espera confirmación", pkg["lesson"]["rule_card"].lower())
+
+    def test_semantic_gate_respects_cooldown_without_falling_back_to_mismatch(self):
+        pool = json.loads((REPO / "automation" / "zuri_clip_pool.json").read_text(encoding="utf-8"))
+        nas = next(c for c in pool["live_stream_clips"] if c["id"] == "live_nas_atm_risk_pullback")
+        hist = [{
+            "date": "2026-12-29",
+            "lang": "es",
+            "intro_clip": "intro_hook_discipline_b02_es.mp4",
+            "blazer_id": "blazer_02_navy_black_knit",
+        }]
+        iv = cu.select_semantically_matched_intro(
+            nas, "es", dt.date(2026, 12, 30), history=hist, slot="morning_open"
+        )
+        self.assertEqual(iv["file"], "intro_hook_risk_control_b04_es.mp4")
+        self.assertNotEqual(iv["category"], "confirmation")
+        self.assertGreater(iv["semantic_score"], 0)
+
+    def test_semantic_gate_allows_confirmation_intro_for_spx_pairing_clip(self):
+        pool = json.loads((REPO / "automation" / "zuri_clip_pool.json").read_text(encoding="utf-8"))
+        spx = next(c for c in pool["live_stream_clips"] if c["id"] == "live_spx_paired_accuracy")
+        iv = cu.select_semantically_matched_intro(
+            spx, "es", dt.date(2026, 12, 30), history=[], slot="morning_open"
+        )
+        self.assertEqual(iv["category"], "confirmation")
+        self.assertEqual(iv["file"], "intro_hook_confirmation_b02_es.mp4")
+        ctx = cu.derive_live_context_tag(spx, "es")
+        self.assertEqual(ctx["state"], "comparing_indices")
+
+    def test_semantic_gate_raises_when_no_intro_promise_is_supported(self):
+        chitchat = {
+            "id": "chitchat_only",
+            "transcript": "Good morning everyone, happy Friday, grab your coffee and enjoy the weekend.",
+        }
+        with self.assertRaises(cu.IntroSemanticMismatchError):
+            cu.select_semantically_matched_intro(
+                chitchat, "es", dt.date(2026, 12, 30), history=[], slot="morning_open"
+            )
+        with self.assertRaises(cu.IntroSemanticMismatchError):
+            cu.select_semantically_matched_intro(
+                chitchat, "en", dt.date(2026, 12, 30), history=[], slot="morning_open"
+            )
+
+    def test_outro_cta_overlay_leaves_vg_lapel_logo_band_clear(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as td:
+            out_png = Path(td) / "cta.png"
+            zlc.render_host_cta_overlay_png(
+                lang="es",
+                out_png=out_png,
+                cta_headline="CALCULADORA 1% GRATIS",
+                cta_pill="ESCRIBE RIESGO A @mercado930_bot · EN EL PERFIL",
+                disclaimer="Solo educativo.",
+                apply_tomorrow="Cómo aplicarlo mañana: en ATM espera confirmación antes de entrar y reduce tu riesgo.",
+            )
+            im = Image.open(out_png).convert("RGBA")
+            # VG lapel logo sits around x=850..1020, y=1410..1545
+            logo_crop = im.crop((850, 1410, 1020, 1545))
+            alpha_extrema = logo_crop.getchannel("A").getextrema()
+            self.assertEqual(alpha_extrema, (0, 0), f"VG logo band should be fully transparent, got alpha={alpha_extrema}")
+
+
 if __name__ == "__main__":
     unittest.main()
