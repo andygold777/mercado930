@@ -580,29 +580,37 @@ def insert_playlist_item(
     *,
     opener: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
-    for attempt in range(3):
+    for attempt in range(5):
         try:
-            return _yt_request(
-        "POST",
-        "playlistItems",
-        {"part": "snippet"},
-        token,
-        body={
-            "snippet": {
-                "playlistId": playlist_id,
-                "resourceId": {
-                    "kind": "youtube#video",
-                    "videoId": video_id,
+            res = _yt_request(
+                "POST",
+                "playlistItems",
+                {"part": "snippet"},
+                token,
+                body={
+                    "snippet": {
+                        "playlistId": playlist_id,
+                        "resourceId": {
+                            "kind": "youtube#video",
+                            "videoId": video_id,
+                        },
+                    }
                 },
-            }
-        },
                 opener=opener,
             )
+            if opener is None:
+                time.sleep(0.5)
+            return res
         except urllib.error.HTTPError as exc:
-            if exc.code == 404 and attempt < 2:
-                time.sleep(2.0 * (attempt + 1))
+            err_body = ""
+            try:
+                err_body = exc.read().decode("utf-8", errors="replace")[:400]
+            except Exception:
+                pass
+            if exc.code in (404, 409, 500, 503) and attempt < 4:
+                time.sleep(1.5 * (attempt + 1))
                 continue
-            raise
+            raise RuntimeError(f"YouTube playlistItems.insert HTTP {exc.code} for {video_id} -> {playlist_id}: {err_body}") from exc
     raise RuntimeError(f"Failed to insert {video_id} into playlist {playlist_id}")
 
 
