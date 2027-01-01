@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2027-01-01T18:30:11.460437+00:00",
+  "updated_at": "2027-01-01T19:00:50.191558+00:00",
   "days": {
     "2027-01-01": [
       {
@@ -8,13 +8,14 @@
         "video_id": "Or3PKqruydQ",
         "start_s": 2461.2,
         "end_s": 2501.2,
-        "youtube_video_id": "RxOTihW29Co",
+        "youtube_video_id": "lZBrz19SV7E",
         "title": "¿Operas SPX solo? Por qué Coach Zuri lo empareja (Parte 1/3) #Shorts",
-        "publish_at_utc": "2027-01-01T19:04:00Z",
-        "publish_at_ast": "2027-01-01T15:04:00-04:00",
+        "publish_at_utc": "2027-01-01T19:45:00Z",
+        "publish_at_ast": "2027-01-01T15:45:00-04:00",
         "series_badge": "PARTE 1/3",
         "template_id": "obsidian_emerald",
-        "uploaded_at": "2027-01-01T18:30:07.044318+00:00"
+        "uploaded_at": "2027-01-01T19:00:50.191490+00:00",
+        "replaces_youtube_video_id": "RxOTihW29Co"
       },
       {
         "clip_key": "u3NiIE_QvNY:2646-2696",
@@ -45,19 +46,6 @@
     ]
   },
   "used_clip_keys": {
-    "Or3PKqruydQ:2461-2501": {
-      "clip_key": "Or3PKqruydQ:2461-2501",
-      "video_id": "Or3PKqruydQ",
-      "start_s": 2461.2,
-      "end_s": 2501.2,
-      "youtube_video_id": "RxOTihW29Co",
-      "title": "¿Operas SPX solo? Por qué Coach Zuri lo empareja (Parte 1/3) #Shorts",
-      "publish_at_utc": "2027-01-01T19:04:00Z",
-      "publish_at_ast": "2027-01-01T15:04:00-04:00",
-      "series_badge": "PARTE 1/3",
-      "template_id": "obsidian_emerald",
-      "uploaded_at": "2027-01-01T18:30:07.044318+00:00"
-    },
     "u3NiIE_QvNY:2646-2696": {
       "clip_key": "u3NiIE_QvNY:2646-2696",
       "video_id": "u3NiIE_QvNY",
@@ -83,6 +71,37 @@
       "series_badge": "PARTE 3/3",
       "template_id": "crimson_pulse",
       "uploaded_at": "2027-01-01T18:30:11.460390+00:00"
+    },
+    "Or3PKqruydQ:2461-2501": {
+      "clip_key": "Or3PKqruydQ:2461-2501",
+      "video_id": "Or3PKqruydQ",
+      "start_s": 2461.2,
+      "end_s": 2501.2,
+      "youtube_video_id": "lZBrz19SV7E",
+      "title": "¿Operas SPX solo? Por qué Coach Zuri lo empareja (Parte 1/3) #Shorts",
+      "publish_at_utc": "2027-01-01T19:45:00Z",
+      "publish_at_ast": "2027-01-01T15:45:00-04:00",
+      "series_badge": "PARTE 1/3",
+      "template_id": "obsidian_emerald",
+      "uploaded_at": "2027-01-01T19:00:50.191490+00:00",
+      "replaces_youtube_video_id": "RxOTihW29Co"
     }
-  }
+  },
+  "replaced": [
+    {
+      "clip_key": "Or3PKqruydQ:2461-2501",
+      "video_id": "Or3PKqruydQ",
+      "start_s": 2461.2,
+      "end_s": 2501.2,
+      "youtube_video_id": "RxOTihW29Co",
+      "title": "¿Operas SPX solo? Por qué Coach Zuri lo empareja (Parte 1/3) #Shorts",
+      "publish_at_utc": "2027-01-01T19:04:00Z",
+      "publish_at_ast": "2027-01-01T15:04:00-04:00",
+      "series_badge": "PARTE 1/3",
+      "template_id": "obsidian_emerald",
+      "uploaded_at": "2027-01-01T18:30:07.044318+00:00",
+      "replaced_at": "2027-01-01T19:00:50.191490+00:00",
+      "replaced_by_youtube_video_id": "lZBrz19SV7E"
+    }
+  ]
 }
