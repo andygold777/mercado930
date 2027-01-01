@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -447,7 +448,12 @@ def list_playlist_video_ids(
         }
         if page_token:
             params["pageToken"] = page_token
-        data = _yt_request("GET", "playlistItems", params, token, opener=opener)
+        try:
+            data = _yt_request("GET", "playlistItems", params, token, opener=opener)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return vids
+            raise
         for item in data.get("items") or []:
             vid = (((item.get("snippet") or {}).get("resourceId") or {}).get("videoId") or "")
             if vid:
@@ -574,7 +580,9 @@ def insert_playlist_item(
     *,
     opener: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
-    return _yt_request(
+    for attempt in range(3):
+        try:
+            return _yt_request(
         "POST",
         "playlistItems",
         {"part": "snippet"},
@@ -588,8 +596,14 @@ def insert_playlist_item(
                 },
             }
         },
-        opener=opener,
-    )
+                opener=opener,
+            )
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404 and attempt < 2:
+                time.sleep(2.0 * (attempt + 1))
+                continue
+            raise
+    raise RuntimeError(f"Failed to insert {video_id} into playlist {playlist_id}")
 
 
 def sync_youtube_playlists(
@@ -638,7 +652,7 @@ def sync_youtube_playlists(
         )
         present_vids = (
             set(list_playlist_video_ids(token, pid, opener=opener))
-            if not dry_run and not pid.startswith("DRY_RUN:")
+            if not dry_run and action != "created" and not pid.startswith("DRY_RUN:")
             else set()
         )
 
@@ -696,7 +710,7 @@ def sync_youtube_playlists(
     )
     master_present = (
         set(list_playlist_video_ids(token, master_pid, opener=opener))
-        if not dry_run and not master_pid.startswith("DRY_RUN:")
+        if not dry_run and master_action != "created" and not master_pid.startswith("DRY_RUN:")
         else set()
     )
     master_added: list[str] = []
