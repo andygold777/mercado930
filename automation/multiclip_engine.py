@@ -3129,8 +3129,21 @@ def validate_edit_plan(plan: dict[str, Any]) -> list[str]:
             errors.append(f"{prefix}:non_numeric_timestamps")
 
         mode = str(c.get("render_mode") or "")
-        if mode not in {"host_zuri_clip", "zuri_pip_series", "reaction"}:
+        if mode not in {"host_zuri_clip", "zuri_pip_series", "reaction", "challenge_episode"}:
             errors.append(f"{prefix}:invalid_render_mode:{mode}")
+
+        if mode == "challenge_episode":
+            import challenge_series as cs
+            sb = c.get("challenge_scoreboard")
+            if not isinstance(sb, dict):
+                errors.append(f"{prefix}:missing_challenge_scoreboard")
+            else:
+                for sb_req in ("day_number", "balance_usd", "day_pnl_usd", "day_pnl_pct", "running_pnl_pct", "trades_taken"):
+                    if sb.get(sb_req) is None:
+                        errors.append(f"{prefix}:challenge_scoreboard_missing_{sb_req}")
+                priv_leaks = cs.find_private_data_leaks(json.dumps(c, ensure_ascii=False))
+                if priv_leaks:
+                    errors.append(f"{prefix}:private_data_leak:{priv_leaks}")
 
         blazer = str(c.get("blazer_id") or "")
         short_blazer = "_".join(blazer.split("_")[:2]) if "_" in blazer else blazer
@@ -3586,6 +3599,73 @@ def render_from_edit_plan(
             max_out_dur_s=max_body,
             editorial_cuts=spec.get("editorial_cuts"),
         )
+
+        if mode == "challenge_episode":
+            import challenge_series as cs
+            sb = dict(spec["challenge_scoreboard"])
+            es_res = cs.render_challenge_episode(
+                spec=spec,
+                scoreboard=sb,
+                jumpcut_mp4=jumpcut_mp4,
+                timeline_map=timeline_map,
+                body_dur_s=body_dur_s,
+                pingpong_pip=pingpong_pip,
+                raw_pip_src=raw_pip_src,
+                template=template,
+                work=work,
+                out_dir=out_dir,
+                frames_dir=frames_dir,
+                lang="es",
+            )
+            en_mp4_path = None
+            en_meta = None
+            en_verify = None
+            if spec.get("render_en"):
+                en_res = cs.render_challenge_episode(
+                    spec=spec,
+                    scoreboard=sb,
+                    jumpcut_mp4=jumpcut_mp4,
+                    timeline_map=timeline_map,
+                    body_dur_s=body_dur_s,
+                    pingpong_pip=pingpong_pip,
+                    raw_pip_src=raw_pip_src,
+                    template=template,
+                    work=work,
+                    out_dir=out_dir,
+                    frames_dir=frames_dir,
+                    lang="en",
+                )
+                en_mp4_path = en_res["mp4"]
+                en_verify = en_res["verification"]
+                en_meta = cs.build_challenge_tiktok_metadata_en(spec, sb)
+            rendered_clips.append({
+                "rank": rank,
+                "series_badge": f"DÍA {int(sb['day_number'])} · DEMO $500",
+                "video_id": video_id,
+                "render_mode": mode,
+                "template_id": template["id"],
+                "blazer_id": spec["blazer_id"],
+                "reaction_pip_source": str(raw_pip_src),
+                "start_s": start_s,
+                "end_s": end_s,
+                "top_panel": top_panel,
+                "bottom_panel": bottom_panel,
+                "hook_type": str(spec.get("hook_type") or "").strip().lower() or None,
+                "cold_open_at_zero": True,
+                "loop_ending": True,
+                "challenge_scoreboard": sb,
+                "en_mp4": en_mp4_path,
+                "en_verification": en_verify,
+                "en_metadata": en_meta,
+                "hook_es": str(spec["hook_es"]).strip(),
+                "lesson_es": str(spec["lesson_es"]).strip(),
+                "apply_tomorrow_es": str(spec["apply_tomorrow_es"]).strip(),
+                "summary_en": spec.get("summary_en", ""),
+                "mp4": es_res["mp4"],
+                "verification": es_res["verification"],
+            })
+            continue
+
         mapped_caps = remap_captions_for_jump_cuts(spec["captions_es"], timeline_map)
         cues = build_cues_from_editorial_captions(mapped_caps)
         cue_comp_issues = find_incomplete_caption_issues([str(c.get("text_es") or "") for c in cues])

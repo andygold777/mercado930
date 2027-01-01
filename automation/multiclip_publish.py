@@ -438,6 +438,13 @@ def build_multiclip_youtube_metadata(
     publish_date: dt.date | None = None,
 ) -> dict[str, Any]:
     """Build compliant ES YouTube title, description, tags, and categoryId for a multiclip Short."""
+    if str(clip_spec.get("render_mode") or "") == "challenge_episode" and isinstance(
+        clip_spec.get("challenge_scoreboard"), dict
+    ):
+        import challenge_series as cs
+        return cs.build_challenge_youtube_metadata_es(
+            clip_spec, clip_spec["challenge_scoreboard"], publish_date=publish_date
+        )
     day = publish_date or ast_now().date()
     vid = str(clip_spec.get("video_id") or "").strip()
     start_s = float(clip_spec.get("start_s", 0.0))
