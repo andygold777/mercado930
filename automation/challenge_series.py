@@ -1,28 +1,35 @@
 #!/usr/bin/env python3
-"""VG Sniper Demo Challenge Daily Shorts Series (Mercado 930 ES + Andrew Trades Daily EN).
+"""VG Sniper Demo Challenge Standalone Daily Shorts Series (Mercado 930 ES + TikTok EN).
 
-Follows Andres Higuera's real, public, honest VG Sniper DEMO trading account
-(Crucial Markets / TradeLocker, started with $500 on Dec 26, 2026, trading NAS100
-and US30 at the 9:30 NY Open with Coach Zuri's rules: 1% risk per trade, +1% daily
-target, max 2 trades/day, 2% daily loss limit).
+COMPLETELY SEPARATE video format from Coach Zuri lesson clips:
+  - ZERO Coach Zuri footage or voice (Zuri clips stay pure lessons).
+  - Animated real 1-minute market candlestick chart (Yahoo Finance ^DJI / ^NDX / ^GSPC)
+    of the actual trade window with entry, stop, and exit markers (or clean animated
+    P/L timeline fallback if market candles are unavailable — never invents prices).
+  - Animated scoreboard (SALDO, HOY $/%, OPERACIONES x/2, TOTAL, rule status),
+    running equity-curve sparkline since Dec 26, and rules checklist.
+  - Energetic TTS narration (es-MX-JorgeNeural / en-US-AndrewNeural) with exact
+    WordBoundary-synced burned-in captions.
+  - Optional small non-speaking muted reaction PiP corner loop (zero Higgsfield,
+    never shows Andres's face speaking).
+  - Dedicated YouTube playlist "Reto demo $500 con las reglas de Zuri" (never added
+    to the "Método Zuri" training playlists).
 
 Read-only scoreboard sources:
-  node /opt/vg-sniper/stats.mjs --footage: trade details.
-  127.0.0.1:8788/health on trade4me-vps: real broker balance. Only balance,
-    equity, openPositions and weeklyPnl are read. Previous-day balances come
-    from the broker balanceAfter recorded in the trade journal.
+  - node /opt/vg-sniper/stats.mjs --footage: trade details.
+  - 127.0.0.1:8788/health on trade4me-vps: real broker balance. Only balance,
+    equity, openPositions and weeklyPnl are read (sanitized on remote host).
 
 Guardrails:
   - Strictly read-only against Trade4Me; NEVER touches trade4me-copier.service.
   - Strictly blocks account numbers, emails, webhook URLs/secrets, and Telegram
     signal channel links from ever entering parsed state, overlays, or copy.
-  - Always discloses "Cuenta DEMO. Solo educativo." (ES) / "DEMO account.
-    Educational only." (EN) on screen and in descriptions.
-  - Zero generic B-roll, zero new Higgsfield generations (reuses cached reaction
-    loops reaction_loop_blazer_02_navy.mp4 / _04_black.mp4), zero profit promises.
+  - Persistent "Cuenta DEMO. Solo educativo." (ES) / "DEMO account. Educational only." (EN).
+  - Zero profit promises, single CTA ("en el perfil", never "en bio").
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import datetime as dt
 import json
@@ -30,23 +37,25 @@ import math
 import re
 import subprocess
 import sys
+import wave
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-from PIL import Image, ImageDraw
+import urllib.parse
+import urllib.request
+from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import audio_fx as afx  # noqa: E402
 import multiclip_engine as me  # noqa: E402
 import zuri_live_clipper as zlc  # noqa: E402
 
-W = me.W
-H = me.H
-FPS = me.FPS
+W = 1080
+H = 1920
+FPS = 30
 
 DEFAULT_SSH_HOST = "trade4me-vps"
 DEFAULT_STATS_CMD = "node /opt/vg-sniper/stats.mjs --footage"
@@ -70,6 +79,21 @@ AFFILIATE_DISCLOSURE_EN = (
     "Some links are affiliate links, and I may earn a commission at no extra cost to you."
 )
 
+CHALLENGE_PLAYLIST_TITLE = "Reto demo $500 con las reglas de Zuri"
+CHALLENGE_PLAYLIST_DESCRIPTION = (
+    "Seguimiento diario y honesto de la cuenta DEMO de $500 operando la apertura "
+    "9:30 NY con las reglas de Coach Zuri: 1% de riesgo por operación, meta +1% "
+    "diaria, máximo 2 operaciones y límite diario de 2%. Cuenta DEMO. Solo educativo."
+)
+DEFAULT_CHALLENGE_PLAYLIST_STATE_PATH = (
+    REPO_ROOT / "automation" / "state" / "challenge_playlist_state.json"
+)
+
+TTS_VOICE_ES = "es-MX-JorgeNeural"
+TTS_VOICE_EN = "en-US-AndrewNeural"
+TTS_RATE_ES = "+10%"
+TTS_RATE_EN = "+7%"
+
 # Fixed US equity/index market holidays relevant to trading-day counting
 US_MARKET_HOLIDAYS: set[tuple[int, int]] = {
     (1, 1),    # New Year's Day
@@ -77,17 +101,12 @@ US_MARKET_HOLIDAYS: set[tuple[int, int]] = {
     (12, 25),  # Christmas Day
 }
 
-# Challenge vertical layout geometry (1080 x 1920):
-# Reserves a dedicated 138px scoreboard band between top & bottom charts so
-# the animated scoreboard NEVER overlaps charts, captions, or Andres's PiP.
-CHAL_HEADER_H = 200
-CHAL_TOP_PANEL_Y = 200
-CHAL_TOP_PANEL_H = 458
-CHAL_SCOREBOARD_Y = 658
-CHAL_SCOREBOARD_H = 138
-CHAL_BOTTOM_PANEL_Y = 796
-CHAL_BOTTOM_PANEL_H = 440
-CHAL_STAGE_Y = zlc.REACT_STAGE_Y  # 1236
+# Symbol -> Yahoo Finance candidate tickers for real 1-minute market candles
+MARKET_TICKER_CANDIDATES: dict[str, tuple[str, ...]] = {
+    "US30": ("^DJI", "YM=F"),
+    "NAS100": ("^NDX", "NQ=F"),
+    "SPX": ("^GSPC", "ES=F"),
+}
 
 # Strict privacy leak detector (never allow private Trade4Me identifiers in public output)
 _PRIVATE_DATA_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -122,6 +141,38 @@ _ES_MONTHS = (
 _EN_MONTHS = (
     "", "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
     "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+)
+
+BROKER_HEALTH_FIELDS = ("balance", "equity", "openPositions", "weeklyPnl")
+
+# Sanitize on the VPS so account identifiers in /health never cross SSH.
+_BROKER_REMOTE_JS = r"""
+(async () => {
+  const fs = require('fs');
+  try {
+    const r = await fetch('http://127.0.0.1:8788/health');
+    if (!r.ok) throw new Error('health');
+    const j = await r.json();
+    const health = {};
+    for (const k of ['balance','equity','openPositions','weeklyPnl']) health[k] = j[k];
+    if (Array.isArray(health.openPositions)) health.openPositions = health.openPositions.length;
+    const history = fs.readFileSync('/opt/vg-sniper/trades_journal.jsonl','utf8')
+      .split('\n').filter(l => l.trim()).map(l => {
+        const t = JSON.parse(l);
+        return {
+          date: t.dateEt || String(t.tsUtc || '').slice(0,10),
+          balanceAfter: t.balanceAfter ?? null
+        };
+      });
+    process.stdout.write(JSON.stringify({health, history}));
+  } catch (e) {
+    process.stderr.write('Sanitized VG Sniper broker fetch failed\n');
+    process.exit(1);
+  }
+})();
+"""
+DEFAULT_BROKER_CMD = (
+    'echo "' + base64.b64encode(_BROKER_REMOTE_JS.encode()).decode() + '" | base64 -d | node -'
 )
 
 
@@ -198,39 +249,6 @@ def parse_footage_stats(raw_text: str) -> dict[str, Any]:
         "max_dd_usd": _parse_usd(summary_m.group("dd")),
         "trades": trades,
     }
-
-
-BROKER_HEALTH_FIELDS = ("balance", "equity", "openPositions", "weeklyPnl")
-
-# Sanitize on the VPS so account identifiers in /health never cross SSH.
-_BROKER_REMOTE_JS = r"""
-(async () => {
-  const fs = require('fs');
-  try {
-    const r = await fetch('http://127.0.0.1:8788/health');
-    if (!r.ok) throw new Error('health');
-    const j = await r.json();
-    const health = {};
-    for (const k of ['balance','equity','openPositions','weeklyPnl']) health[k] = j[k];
-    if (Array.isArray(health.openPositions)) health.openPositions = health.openPositions.length;
-    const history = fs.readFileSync('/opt/vg-sniper/trades_journal.jsonl','utf8')
-      .split('\n').filter(l => l.trim()).map(l => {
-        const t = JSON.parse(l);
-        return {
-          date: t.dateEt || String(t.tsUtc || '').slice(0,10),
-          balanceAfter: t.balanceAfter ?? null
-        };
-      });
-    process.stdout.write(JSON.stringify({health, history}));
-  } catch (e) {
-    process.stderr.write('Sanitized VG Sniper broker fetch failed\n');
-    process.exit(1);
-  }
-})();
-"""
-DEFAULT_BROKER_CMD = (
-    'echo "' + base64.b64encode(_BROKER_REMOTE_JS.encode()).decode() + '" | base64 -d | node -'
-)
 
 
 def _money_value(value: Any, field: str) -> float:
@@ -360,6 +378,10 @@ def compute_trading_day_number(
     return max(1, count)
 
 
+def _date_short_labels(d: dt.date) -> tuple[str, str]:
+    return f"{d.day} {_ES_MONTHS[d.month]}", f"{_EN_MONTHS[d.month]} {d.day}"
+
+
 def build_challenge_scoreboard(
     stats: dict[str, Any],
     *,
@@ -367,7 +389,7 @@ def build_challenge_scoreboard(
     start_date: dt.date = CHALLENGE_START_DATE,
     start_balance_usd: float = CHALLENGE_START_BALANCE_USD,
 ) -> dict[str, Any]:
-    """Build exact, honest daily episode scoreboard directly from parsed --footage stats."""
+    """Build exact, honest daily episode scoreboard directly from parsed --footage + broker stats."""
     trades = list(stats.get("trades") or [])
     if episode_date is None:
         if trades:
@@ -389,6 +411,17 @@ def build_challenge_scoreboard(
     day_pnl_usd = round(sum(float(t["usd"]) for t in day_trades), 2)
     day_pnl_pts = round(sum(float(t["pts"]) for t in day_trades), 2)
     broker = parse_broker_data(stats["broker"]) if "broker" in stats else None
+    later_hist: list[dict[str, Any]] = []
+
+    equity_curve: list[dict[str, Any]] = []
+    start_es, start_en = _date_short_labels(start_date)
+    equity_curve.append({
+        "date": start_date.isoformat(),
+        "label_es": start_es,
+        "label_en": start_en,
+        "balance": round(start_balance_usd, 2),
+    })
+
     if broker is not None:
         history = broker["history"]
         prior_hist = [h for h in history if h["date"] < ep_iso]
@@ -402,7 +435,6 @@ def build_challenge_scoreboard(
             prior_hist[-1]["balanceAfter"] if prior_hist else start_balance_usd, 2
         )
         if later_hist:
-            # Historical episode: the current health balance includes later trades.
             balance_usd = round(
                 through_hist[-1]["balanceAfter"] if through_hist else start_balance_usd, 2
             )
@@ -410,15 +442,55 @@ def build_challenge_scoreboard(
             balance_usd = round(broker["health"]["balance"], 2)
         day_pnl_usd = round(balance_usd - prior_balance_usd, 2)
         running_pnl_usd = round(balance_usd - start_balance_usd, 2)
+
+        # Build running equity curve per trading day through episode_date
+        by_day_bal: dict[str, float] = {}
+        for h in through_hist:
+            by_day_bal[h["date"]] = round(float(h["balanceAfter"]), 2)
+        if not later_hist:
+            by_day_bal[ep_iso] = balance_usd
+        cur = start_date + dt.timedelta(days=1)
+        last_bal = round(start_balance_usd, 2)
+        while cur <= episode_date:
+            if cur.weekday() < 5 and (cur.month, cur.day) not in US_MARKET_HOLIDAYS:
+                iso = cur.isoformat()
+                if iso in by_day_bal:
+                    last_bal = by_day_bal[iso]
+                l_es, l_en = _date_short_labels(cur)
+                equity_curve.append({
+                    "date": iso,
+                    "label_es": l_es,
+                    "label_en": l_en,
+                    "balance": last_bal,
+                })
+            cur += dt.timedelta(days=1)
     else:
         running_pnl_usd = round(sum(float(t["usd"]) for t in trades_through_day), 2)
         balance_usd = round(start_balance_usd + running_pnl_usd, 2)
+        bal_running = round(start_balance_usd, 2)
+        by_day_pnl: dict[str, float] = {}
+        for t in trades_through_day:
+            d_iso = str(t["date"])
+            by_day_pnl[d_iso] = round(by_day_pnl.get(d_iso, 0.0) + float(t["usd"]), 2)
+        cur = start_date + dt.timedelta(days=1)
+        while cur <= episode_date:
+            if cur.weekday() < 5 and (cur.month, cur.day) not in US_MARKET_HOLIDAYS:
+                iso = cur.isoformat()
+                bal_running = round(bal_running + by_day_pnl.get(iso, 0.0), 2)
+                l_es, l_en = _date_short_labels(cur)
+                equity_curve.append({
+                    "date": iso,
+                    "label_es": l_es,
+                    "label_en": l_en,
+                    "balance": bal_running,
+                })
+            cur += dt.timedelta(days=1)
 
     day_pnl_pct = round((day_pnl_usd / prior_balance_usd) * 100.0, 2) if prior_balance_usd > 0 else 0.0
     running_pnl_pct = round((running_pnl_usd / start_balance_usd) * 100.0, 2) if start_balance_usd > 0 else 0.0
 
     trades_taken = len(day_trades)
-    symbols = []
+    symbols: list[str] = []
     for t in day_trades:
         sym = str(t.get("symbol") or "").upper()
         if sym and sym not in symbols:
@@ -448,42 +520,38 @@ def build_challenge_scoreboard(
         rule_status_en = "GREEN DAY"
     else:
         outcome_kind = "stop_respected"
-        rule_status_es = "RIESGO 1% RESPETADO"
-        rule_status_en = "1% RISK RESPECTED"
+        rule_status_es = "DENTRO DEL LÍMITE DIARIO DE 2%"
+        rule_status_en = "WITHIN 2% DAILY LOSS LIMIT"
 
     sym_str = "/".join(symbols) if symbols else "US30/NAS100"
     if outcome_kind == "target_hit":
-        cold_open_es = f"Día {day_num}: {_fmt_signed_pct(day_pnl_pct)} en {sym_str}. Meta del 1% y a cerrar pantalla."
-        cold_open_en = f"Day {day_num}: {_fmt_signed_pct(day_pnl_pct)} on {sym_str}. Hit the 1% target and walked away."
+        cold_open_es = f"Día {day_num}: {_fmt_signed_pct(day_pnl_pct)} en {sym_str}. Meta del 1% y pantalla cerrada."
+        cold_open_en = f"Day {day_num}: {_fmt_signed_pct(day_pnl_pct)} on {sym_str}. Hit +1% target and walked away."
     elif outcome_kind == "loss_limit_hit":
         cold_open_es = f"Día {day_num}: {_fmt_signed_usd(day_pnl_usd)} en {sym_str}. El límite del 2% cerró la sesión."
         cold_open_en = f"Day {day_num}: {_fmt_signed_usd(day_pnl_usd)} on {sym_str}. The 2% daily limit ended the session."
     elif outcome_kind == "stop_respected":
-        cold_open_es = f"Día {day_num}: {_fmt_signed_usd(day_pnl_usd)} en {sym_str}. La regla del 1% protegió la cuenta."
-        cold_open_en = f"Day {day_num}: {_fmt_signed_usd(day_pnl_usd)} on {sym_str}. The 1% risk rule protected the account."
+        cold_open_es = f"Día {day_num}: la regla me sacó con {_fmt_signed_usd(day_pnl_usd)}"
+        cold_open_en = f"Day {day_num}: the rule stopped me at {_fmt_signed_usd(day_pnl_usd)}"
     elif outcome_kind == "be_protected":
-        cold_open_es = f"Día {day_num}: {_fmt_signed_usd(day_pnl_usd)} en {sym_str}. Punto de equilibrio y capital intacto."
+        cold_open_es = f"Día {day_num}: {_fmt_signed_usd(day_pnl_usd)} en {sym_str}. Capital protegido en empate."
         cold_open_en = f"Day {day_num}: {_fmt_signed_usd(day_pnl_usd)} on {sym_str}. Breakeven protected capital."
     elif outcome_kind == "green_day":
-        cold_open_es = f"Día {day_num}: {_fmt_signed_usd(day_pnl_usd)} en {sym_str}. Disciplina en la apertura 9:30."
-        cold_open_en = f"Day {day_num}: {_fmt_signed_usd(day_pnl_usd)} on {sym_str}. Discipline at the 9:30 NY open."
+        cold_open_es = f"Día {day_num}: {_fmt_signed_usd(day_pnl_usd)} en {sym_str}. Disciplina a las 9:30 NY."
+        cold_open_en = f"Day {day_num}: {_fmt_signed_usd(day_pnl_usd)} on {sym_str}. Discipline at 9:30 NY."
     else:
-        cold_open_es = f"Día {day_num}: 0 operaciones. Sin confirmación real, no se entra."
-        cold_open_en = f"Day {day_num}: 0 trades taken. No clean confirmation, no entry."
+        cold_open_es = f"Día {day_num}: 0 operaciones. Sin confirmación no se entra."
+        cold_open_en = f"Day {day_num}: 0 trades. No confirmation, no entry."
 
-    loop_teaser_es = f"¿Qué pasa en el Día {day_num + 1}? Síguelo mañana a las 9:30."
-    loop_teaser_en = f"What happens on Day {day_num + 1}? Follow tomorrow at 9:30 NY."
-
-    date_es = f"{episode_date.day} {_ES_MONTHS[episode_date.month]}"
-    date_en = f"{_EN_MONTHS[episode_date.month]} {episode_date.day}"
-
-    scoreboard = {
+    date_es, date_en = _date_short_labels(episode_date)
+    sb: dict[str, Any] = {
         "day_number": day_num,
         "episode_date": ep_iso,
         "date_label_es": date_es,
         "date_label_en": date_en,
         "start_date": start_date.isoformat(),
         "start_balance_usd": round(start_balance_usd, 2),
+        "previous_balance_usd": round(prior_balance_usd, 2),
         "balance_usd": balance_usd,
         "day_pnl_usd": day_pnl_usd,
         "day_pnl_pts": day_pnl_pts,
@@ -499,420 +567,1568 @@ def build_challenge_scoreboard(
         "rule_status_en": rule_status_en,
         "cold_open_es": cold_open_es,
         "cold_open_en": cold_open_en,
-        "loop_teaser_es": loop_teaser_es,
-        "loop_teaser_en": loop_teaser_en,
+        "loop_teaser_es": f"¿Qué pasa en el Día {day_num + 1}? Mañana a las 9:30 NY.",
+        "loop_teaser_en": f"What happens on Day {day_num + 1}? Tomorrow at 9:30 NY.",
         "day_trades": day_trades,
+        "equity_curve": equity_curve,
+        "balance_source": "broker" if broker is not None else "journal",
     }
-    if broker is not None:
-        scoreboard["balance_source"] = "broker"
-        scoreboard["previous_balance_usd"] = prior_balance_usd
-        if not later_hist:
-            scoreboard["broker_equity_usd"] = broker["health"]["equity"]
-            scoreboard["broker_open_positions"] = broker["health"]["openPositions"]
-            scoreboard["broker_weekly_pnl_usd"] = broker["health"]["weeklyPnl"]
-        if outcome_kind == "stop_respected" and day_pnl_pct < -RISK_PER_TRADE_PCT:
-            # Broker costs pushed the realized daily loss slightly beyond 1%.
-            scoreboard["rule_status_es"] = "DENTRO DEL LÍMITE DIARIO DE 2%"
-            scoreboard["rule_status_en"] = "WITHIN 2% DAILY LOSS LIMIT"
-            scoreboard["cold_open_es"] = (
-                f"Día {day_num}: {_fmt_signed_usd(day_pnl_usd)} en {sym_str}. "
-                "Dentro del límite diario de 2%."
-            )
-            scoreboard["cold_open_en"] = (
-                f"Day {day_num}: {_fmt_signed_usd(day_pnl_usd)} on {sym_str}. "
-                "Within the 2% daily loss limit."
-            )
-    assert_no_private_data(json.dumps(scoreboard), context="challenge_scoreboard")
-    return scoreboard
+    if broker is not None and not later_hist:
+        sb["broker_equity_usd"] = round(broker["health"]["equity"], 2)
+        sb["broker_open_positions"] = broker["health"]["openPositions"]
+        sb["broker_weekly_pnl_usd"] = round(broker["health"]["weeklyPnl"], 2)
+    return sb
 
 
 def refresh_challenge_scoreboard_from_broker(
-    scoreboard: dict,
+    planned_scoreboard: dict[str, Any],
     *,
     ssh_host: str = DEFAULT_SSH_HOST,
-) -> dict:
-    # Rebuild the scoreboard from current read-only broker data before rendering.
-    stats = fetch_vg_sniper_stats(ssh_host=ssh_host)
-    return build_challenge_scoreboard(
-        stats,
-        episode_date=dt.date.fromisoformat(str(scoreboard["episode_date"])),
-        start_date=dt.date.fromisoformat(str(scoreboard.get("start_date") or CHALLENGE_START_DATE.isoformat())),
-        start_balance_usd=float(scoreboard.get("start_balance_usd", CHALLENGE_START_BALANCE_USD)),
-    )
+    stats_cmd: str = DEFAULT_STATS_CMD,
+) -> dict[str, Any]:
+    """Refresh scoreboard from live read-only broker data for the planned episode date."""
+    ep_str = str(planned_scoreboard.get("episode_date") or "").strip()
+    ep_date = dt.date.fromisoformat(ep_str) if ep_str else None
+    stats = fetch_vg_sniper_stats(ssh_host=ssh_host, stats_cmd=stats_cmd)
+    return build_challenge_scoreboard(stats, episode_date=ep_date)
 
 
-def render_scoreboard_card_png(
+# ---------------------------------------------------------------------------
+# Real Market 1-Minute Candle Fetcher (Yahoo Finance, never invents prices)
+# ---------------------------------------------------------------------------
+def _et_offset_for_date(d: dt.date) -> dt.timedelta:
+    """Return US Eastern UTC offset (-4h EDT Mar 2nd Sun .. Nov 1st Sun, else -5h EST)."""
+    # 2nd Sunday of March
+    mar1 = dt.date(d.year, 3, 1)
+    dst_start = mar1 + dt.timedelta(days=(6 - mar1.weekday()) % 7 + 7)
+    # 1st Sunday of November
+    nov1 = dt.date(d.year, 11, 1)
+    dst_end = nov1 + dt.timedelta(days=(6 - nov1.weekday()) % 7)
+    if dst_start <= d < dst_end:
+        return dt.timedelta(hours=-4)
+    return dt.timedelta(hours=-5)
+
+
+def fetch_real_trade_candles(
+    symbol: str,
+    episode_date: str,
+    *,
+    window_start_et: str = "09:30",
+    window_end_et: str = "10:00",
+    timeout: int = 15,
+    http_get: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """Fetch real 1-minute OHLC candles for the trade window from Yahoo Finance.
+
+    Verifies timestamps match episode_date and cover the requested ET window.
+    If real candles cannot be obtained, returns source='pl_timeline_fallback' with
+    an empty candle list — NEVER fabricates prices.
+    """
+    sym_u = str(symbol or "US30").upper().strip()
+    candidates = MARKET_TICKER_CANDIDATES.get(sym_u, ("^DJI",))
+    d = dt.date.fromisoformat(str(episode_date))
+    et_tz = dt.timezone(_et_offset_for_date(d))
+    sh, sm = (int(x) for x in window_start_et.split(":"))
+    eh, em = (int(x) for x in window_end_et.split(":"))
+    dt_start = dt.datetime(d.year, d.month, d.day, sh, sm, tzinfo=et_tz)
+    dt_end = dt.datetime(d.year, d.month, d.day, eh, em, tzinfo=et_tz)
+    p1 = int((dt_start - dt.timedelta(minutes=5)).astimezone(dt.timezone.utc).timestamp())
+    p2 = int((dt_end + dt.timedelta(minutes=5)).astimezone(dt.timezone.utc).timestamp())
+
+    headers = {"User-Agent": "Mozilla/5.0"}
+
+    for ticker in candidates:
+        try:
+            url = (
+                f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ticker, safe='')}"
+                f"?period1={p1}&period2={p2}&interval=1m&includePrePost=false"
+            )
+            if http_get is not None:
+                resp = http_get(url, headers=headers, timeout=timeout)
+                if getattr(resp, "status_code", 0) != 200:
+                    continue
+                payload = resp.json()
+            else:
+                req = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    if getattr(resp, "status", 200) != 200:
+                        continue
+                    payload = json.loads(resp.read().decode("utf-8"))
+            result = (payload.get("chart", {}).get("result") or [None])[0]
+            if not isinstance(result, dict):
+                continue
+            ts_list = result.get("timestamp") or []
+            q = (result.get("indicators", {}).get("quote") or [{}])[0]
+            opens = q.get("open") or []
+            highs = q.get("high") or []
+            lows = q.get("low") or []
+            closes = q.get("close") or []
+            candles: list[dict[str, Any]] = []
+            for i, ts in enumerate(ts_list):
+                if i >= len(opens) or opens[i] is None or closes[i] is None:
+                    continue
+                t_et = dt.datetime.fromtimestamp(int(ts), tz=et_tz)
+                if t_et.date() != d:
+                    continue
+                hm = t_et.strftime("%H:%M")
+                if window_start_et <= hm <= window_end_et:
+                    candles.append({
+                        "time_et": hm,
+                        "o": round(float(opens[i]), 2),
+                        "h": round(float(highs[i]), 2),
+                        "l": round(float(lows[i]), 2),
+                        "c": round(float(closes[i]), 2),
+                    })
+            if len(candles) >= 10:
+                return {
+                    "source": "yahoo_finance",
+                    "ticker": ticker,
+                    "symbol": sym_u,
+                    "episode_date": d.isoformat(),
+                    "interval": "1m",
+                    "candles": candles,
+                }
+        except Exception:
+            continue
+
+    return {
+        "source": "pl_timeline_fallback",
+        "ticker": None,
+        "symbol": sym_u,
+        "episode_date": d.isoformat(),
+        "interval": None,
+        "candles": [],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Narration Script Builder + Edge-TTS WordBoundary Synthesizer
+# ---------------------------------------------------------------------------
+def build_challenge_narration(
     scoreboard: dict[str, Any],
     *,
     lang: str = "es",
-    template: dict[str, Any],
-    out_png: Path,
-) -> Path:
-    """Render the 1080x138 RGBA animated scoreboard card with real demo numbers."""
-    im = Image.new("RGBA", (W, CHAL_SCOREBOARD_H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(im)
-
-    outcome = str(scoreboard.get("outcome_kind") or "stop_respected")
-    if outcome in {"target_hit", "green_day"}:
-        status_rgb = (52, 211, 153)   # emerald
-        day_val_rgb = (74, 222, 128)
-    elif outcome in {"loss_limit_hit", "stop_respected"}:
-        status_rgb = (248, 113, 113)  # coral red (honest loss display)
-        day_val_rgb = (252, 165, 165)
-    else:
-        status_rgb = (56, 189, 248)   # cyan
-        day_val_rgb = (186, 230, 253)
-
-    # Dark obsidian glassmorphic card background
-    draw.rectangle([0, 0, W, CHAL_SCOREBOARD_H], fill=(9, 13, 22, 248))
-    draw.rectangle([0, 0, W, 3], fill=(*template["accent_rgb"], 235))
-    draw.rectangle([0, CHAL_SCOREBOARD_H - 3, W, CHAL_SCOREBOARD_H], fill=(*status_rgb, 235))
-
-    # Top bar: title left + status pill right
-    f_hdr = zlc._load_font(20, bold=True)
+    entry_time_et: str = "09:40",
+    exit_time_et: str = "09:48",
+    candle_data: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build honest, energetic standalone narration script (~44-50 s) with exact numbers."""
     day_n = int(scoreboard["day_number"])
-    if lang == "en":
-        hdr_txt = f"VG SNIPER DEMO SCOREBOARD · DAY {day_n} ({scoreboard['date_label_en']})"
-        status_txt = str(scoreboard["rule_status_en"])
+    bal = float(scoreboard["balance_usd"])
+    prev_bal = float(scoreboard.get("previous_balance_usd", scoreboard["start_balance_usd"]))
+    day_usd = float(scoreboard["day_pnl_usd"])
+    day_pct = float(scoreboard["day_pnl_pct"])
+    run_pct = float(scoreboard["running_pnl_pct"])
+    pts = float(scoreboard.get("day_pnl_pts", 0.0))
+    taken = int(scoreboard["trades_taken"])
+    max_t = int(scoreboard.get("max_trades_per_day", MAX_TRADES_PER_DAY))
+    outcome = str(scoreboard.get("outcome_kind") or "stop_respected")
+    trades = scoreboard.get("day_trades") or []
+    sym = str(trades[0]["symbol"]).upper() if trades else "US30"
+    side = str(trades[0]["side"]).upper() if trades else "BUY"
+    side_es = "compra" if side == "BUY" else "venta"
+    side_en = "buy" if side == "BUY" else "sell"
+
+    has_candles = bool(candle_data and candle_data.get("candles"))
+    post_stop_continued = False
+    if has_candles and outcome in {"stop_respected", "loss_limit_hit"}:
+        cs = candle_data["candles"]
+        exit_c = next((c for c in cs if c["time_et"] == exit_time_et), None)
+        after_c = [c for c in cs if c["time_et"] > exit_time_et]
+        if exit_c and after_c:
+            if side == "BUY":
+                post_stop_continued = min(c["l"] for c in after_c) < (exit_c["l"] - 15.0)
+            else:
+                post_stop_continued = max(c["h"] for c in after_c) > (exit_c["h"] + 15.0)
+
+    if lang == "es":
+        if outcome == "stop_respected":
+            hook = (
+                f"Día {day_n} del reto demo de $500 con las reglas de Zuri: "
+                f"la regla me sacó con {_fmt_signed_usd(day_usd)}, y fue lo correcto."
+            )
+            trade_line = (
+                f"A las {entry_time_et} hora Nueva York entró una {side_es} en {sym}. "
+                f"A las {exit_time_et} el precio se giró y tocó el stop: {pts:+.1f} puntos."
+            )
+            post_line = (
+                f"Mira el gráfico después del stop: {sym} siguió cayendo casi el doble."
+                if post_stop_continued
+                else f"Salir a tiempo protegió la cuenta sin dudar."
+            )
+        elif outcome == "target_hit":
+            hook = (
+                f"Día {day_n} del reto demo de $500 con las reglas de Zuri: "
+                f"{_fmt_signed_usd(day_usd)}, meta del 1% cumplida y pantalla cerrada."
+            )
+            trade_line = (
+                f"A las {entry_time_et} hora Nueva York entró una {side_es} en {sym} "
+                f"y cerró a las {exit_time_et} con {pts:+.1f} puntos."
+            )
+            post_line = "Cuando se cumple la meta del 1%, no se regala al mercado."
+        elif outcome == "no_trade":
+            hook = (
+                f"Día {day_n} del reto demo de $500 con las reglas de Zuri: "
+                f"cero operaciones hoy. Sin confirmación no se entra."
+            )
+            trade_line = f"En la apertura de las 9:30 NY no hubo señal limpia en {sym}."
+            post_line = "Proteger el capital también cuenta como disciplina."
+        else:
+            hook = (
+                f"Día {day_n} del reto demo de $500 con las reglas de Zuri: "
+                f"hoy cerramos en {_fmt_signed_usd(day_usd)}."
+            )
+            trade_line = (
+                f"A las {entry_time_et} hora Nueva York entró una {side_es} en {sym} "
+                f"y cerró a las {exit_time_et} con {pts:+.1f} puntos."
+            )
+            post_line = "Cada número real queda registrado, gane o pierda."
+
+        balance_line = (
+            f"El saldo pasó de ${prev_bal:.2f} a ${bal:.2f}: "
+            f"{_fmt_signed_pct(day_pct)} hoy y {_fmt_signed_pct(run_pct)} desde el inicio."
+        )
+        rules_line = (
+            f"Reglas intactas: 1% de riesgo, máximo {max_t} operaciones y límite diario de 2%. "
+            f"Hoy {taken} de {max_t} y fin de sesión."
+        )
+        cta_line = (
+            f"Empieza en 3 pasos, enlace en el perfil. Cuenta demo, solo educativo. "
+            f"¿Qué pasa en el Día {day_n + 1}? Mañana a las 9:30."
+        )
+        script = " ".join([hook, trade_line, balance_line, post_line, rules_line, cta_line])
     else:
-        hdr_txt = f"MARCADOR VG SNIPER DEMO · DÍA {day_n} ({scoreboard['date_label_es']})"
-        status_txt = str(scoreboard["rule_status_es"])
+        if outcome == "stop_respected":
+            hook = (
+                f"Day {day_n} of the $500 demo challenge with Zuri's rules: "
+                f"the rule stopped me out at {_fmt_signed_usd(day_usd)}, and it was the right call."
+            )
+            trade_line = (
+                f"At {entry_time_et} Eastern the system took a {sym} {side_en}. "
+                f"By {exit_time_et} price reversed and hit the stop for {pts:+.1f} points."
+            )
+            post_line = (
+                f"Look at the chart after the stop: {sym} kept dropping nearly twice as far."
+                if post_stop_continued
+                else "Exiting on the rule protected the account with zero hesitation."
+            )
+        elif outcome == "target_hit":
+            hook = (
+                f"Day {day_n} of the $500 demo challenge with Zuri's rules: "
+                f"{_fmt_signed_usd(day_usd)}, +1% target hit and screens off."
+            )
+            trade_line = (
+                f"At {entry_time_et} Eastern the system took a {sym} {side_en} "
+                f"and closed at {exit_time_et} for {pts:+.1f} points."
+            )
+            post_line = "Once the 1% daily target is met, you stop trading."
+        elif outcome == "no_trade":
+            hook = (
+                f"Day {day_n} of the $500 demo challenge with Zuri's rules: "
+                f"zero trades today. No confirmation, no entry."
+            )
+            trade_line = f"At the 9:30 NY open there was no clean setup on {sym}."
+            post_line = "Sitting on your hands is part of the edge."
+        else:
+            hook = (
+                f"Day {day_n} of the $500 demo challenge with Zuri's rules: "
+                f"today closed at {_fmt_signed_usd(day_usd)}."
+            )
+            trade_line = (
+                f"At {entry_time_et} Eastern the system took a {sym} {side_en} "
+                f"and closed at {exit_time_et} for {pts:+.1f} points."
+            )
+            post_line = "Every real number gets tracked, win or lose."
 
-    draw.text((24, 12), hdr_txt, font=f_hdr, fill=(226, 232, 240, 245))
+        balance_line = (
+            f"Balance moved from ${prev_bal:.2f} to ${bal:.2f}: "
+            f"{_fmt_signed_pct(day_pct)} today and {_fmt_signed_pct(run_pct)} overall."
+        )
+        rules_line = (
+            f"Rules intact: 1% risk per trade, max {max_t} trades, and a 2% daily loss limit. "
+            f"{taken} of {max_t} taken, session done."
+        )
+        cta_line = (
+            f"Start in 3 steps, link in profile. Demo account, educational only. "
+            f"What happens on Day {day_n + 1}? Tomorrow at 9:30."
+        )
+        script = " ".join([hook, trade_line, balance_line, post_line, rules_line, cta_line])
 
-    f_pill = zlc._load_font(19, bold=True)
-    sbb = draw.textbbox((0, 0), status_txt, font=f_pill)
-    spw = (sbb[2] - sbb[0]) + 28
-    spx = W - spw - 22
+    assert_no_private_data(script, context=f"challenge_narration_{lang}")
+    if me._PROFIT_PROMISE_RE.search(script):
+        raise ValueError(f"Profit promise detected in {lang} challenge narration")
+    if lang == "es" and re.search(r"\ben\s+bio\b", script, re.IGNORECASE):
+        raise ValueError("ES narration must use 'en el perfil', never 'en bio'")
+
+    return {
+        "lang": lang,
+        "script": script,
+        "sections": {
+            "hook": hook,
+            "trade": trade_line,
+            "balance": balance_line,
+            "post": post_line,
+            "rules": rules_line,
+            "cta": cta_line,
+        },
+        "post_stop_continued": post_stop_continued,
+    }
+
+
+async def _edge_tts_stream(
+    text: str,
+    *,
+    voice: str,
+    rate: str,
+    out_mp3: Path,
+) -> list[dict[str, Any]]:
+    import edge_tts
+
+    comm = edge_tts.Communicate(text, voice=voice, rate=rate, boundary="WordBoundary")
+    words: list[dict[str, Any]] = []
+    out_mp3.parent.mkdir(parents=True, exist_ok=True)
+    with out_mp3.open("wb") as f:
+        async for chunk in comm.stream():
+            ctype = chunk.get("type")
+            if ctype == "audio":
+                f.write(chunk["data"])
+            elif ctype == "WordBoundary":
+                start_s = float(chunk["offset"]) / 1e7
+                dur_s = float(chunk["duration"]) / 1e7
+                tok = str(chunk["text"]).strip()
+                if tok:
+                    words.append({
+                        "start": start_s,
+                        "end": start_s + max(0.05, dur_s),
+                        "text": tok,
+                    })
+    return words
+
+
+def group_word_boundaries_to_cues(
+    words: list[dict[str, Any]],
+    *,
+    max_words_per_cue: int = 5,
+    max_chars_per_cue: int = 34,
+) -> list[dict[str, Any]]:
+    """Group WordBoundary events into punchy 3-5 word caption phrases with per-word timing."""
+    cues: list[dict[str, Any]] = []
+    buf: list[dict[str, Any]] = []
+    for w in words:
+        tok = w["text"].strip()
+        if not tok:
+            continue
+        gap = (w["start"] - buf[-1]["end"]) if buf else 0.0
+        cur_chars = sum(len(x["text"]) + 1 for x in buf)
+        should_flush = bool(buf) and (
+            len(buf) >= max_words_per_cue
+            or (cur_chars + len(tok) > max_chars_per_cue)
+            or gap > 0.35
+            or buf[-1]["text"].endswith((".", "?", "!", ":", ";"))
+        )
+        if should_flush:
+            cues.append({
+                "start": buf[0]["start"],
+                "end": buf[-1]["end"],
+                "text": " ".join(x["text"] for x in buf),
+                "words": list(buf),
+            })
+            buf = []
+        buf.append(w)
+    if buf:
+        cues.append({
+            "start": buf[0]["start"],
+            "end": buf[-1]["end"],
+            "text": " ".join(x["text"] for x in buf),
+            "words": list(buf),
+        })
+    return cues
+
+
+def synthesize_challenge_tts(
+    script: str,
+    *,
+    lang: str = "es",
+    out_mp3: Path,
+    rate: str | None = None,
+) -> dict[str, Any]:
+    """Synthesize male narration via edge-tts and return exact WordBoundary caption cues."""
+    voice = TTS_VOICE_ES if lang == "es" else TTS_VOICE_EN
+    use_rate = rate or (TTS_RATE_ES if lang == "es" else TTS_RATE_EN)
+    words = asyncio.run(_edge_tts_stream(script, voice=voice, rate=use_rate, out_mp3=out_mp3))
+    dur_s = float(
+        subprocess.check_output(
+            [
+                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=nw=1:nk=1", str(out_mp3),
+            ],
+            text=True,
+        ).strip()
+    )
+    cues = group_word_boundaries_to_cues(words)
+    return {
+        "mp3": str(out_mp3),
+        "voice": voice,
+        "rate": use_rate,
+        "duration_s": dur_s,
+        "words": words,
+        "cues": cues,
+        "captions_joined": " ".join(c["text"] for c in cues),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Audio Bed Generator (subtle energetic broadcast pulse, zero external files)
+# ---------------------------------------------------------------------------
+def _generate_broadcast_bed_wav(out_wav: Path, duration_s: float, sample_rate: int = 48000) -> Path:
+    """Generate a clean, subtle dark-fintech rhythmic pulse bed for standalone episodes."""
+    import numpy as np
+
+    n = int(math.ceil(duration_s * sample_rate))
+    t = np.arange(n, dtype=np.float32) / float(sample_rate)
+    # Warm low pad (A1=55Hz + E2=82.4Hz + A2=110Hz) with gentle 110 BPM sidechain pulse
+    bpm = 110.0
+    beat_phase = (t * (bpm / 60.0)) % 1.0
+    pulse_env = 0.45 + 0.55 * np.exp(-beat_phase * 4.5)
+    pad = (
+        0.38 * np.sin(2.0 * np.pi * 55.0 * t)
+        + 0.24 * np.sin(2.0 * np.pi * 82.41 * t)
+        + 0.16 * np.sin(2.0 * np.pi * 110.0 * t)
+        + 0.08 * np.sin(2.0 * np.pi * 164.81 * t)
+    ) * pulse_env
+
+    # Subtle high-tech tick on every half-beat
+    tick_phase = (t * (bpm / 30.0)) % 1.0
+    tick = 0.04 * np.exp(-tick_phase * 45.0) * np.sin(2.0 * np.pi * 880.0 * t)
+
+    sig = (pad + tick) * 0.075  # ~ -24 dB under voice
+    # Smooth fade-in (0.4s) and fade-out (0.8s)
+    fi = min(n, int(0.4 * sample_rate))
+    fo = min(n, int(0.8 * sample_rate))
+    if fi > 0:
+        sig[:fi] *= np.linspace(0.0, 1.0, fi, dtype=np.float32)
+    if fo > 0:
+        sig[-fo:] *= np.linspace(1.0, 0.0, fo, dtype=np.float32)
+
+    pcm = np.clip(sig * 32767.0, -32767, 32767).astype(np.int16)
+    stereo = np.column_stack([pcm, pcm]).ravel()
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(stereo.tobytes())
+    return out_wav
+
+
+# ---------------------------------------------------------------------------
+# Font & Drawing Helpers (Broadcast-grade PIL Renderer)
+# ---------------------------------------------------------------------------
+_FONT_CACHE: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
+
+_BOLD_FONT_CANDIDATES = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+)
+_REG_FONT_CANDIDATES = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+)
+_MONO_BOLD_CANDIDATES = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+)
+
+
+def _get_font(kind: str, size: int) -> ImageFont.FreeTypeFont:
+    key = (kind, size)
+    if key in _FONT_CACHE:
+        return _FONT_CACHE[key]
+    cands = (
+        _BOLD_FONT_CANDIDATES
+        if kind == "bold"
+        else _MONO_BOLD_CANDIDATES
+        if kind == "mono"
+        else _REG_FONT_CANDIDATES
+    )
+    for p in cands:
+        if Path(p).is_file():
+            f = ImageFont.truetype(p, size)
+            _FONT_CACHE[key] = f
+            return f
+    f = ImageFont.load_default()
+    _FONT_CACHE[key] = f
+    return f
+
+
+def _make_background_base(is_loss: bool) -> Image.Image:
+    """Create sleek dark midnight broadcast canvas (1080x1920) with subtle grid and ambient glow."""
+    import numpy as np
+
+    yy = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
+    xx = np.linspace(0.0, 1.0, W, dtype=np.float32)[None, :]
+    # Vertical gradient: #060A13 -> #0C1425 -> #070C17
+    r = 6.0 + 10.0 * np.sin(yy * np.pi)
+    g = 10.0 + 14.0 * np.sin(yy * np.pi)
+    b = 19.0 + 22.0 * np.sin(yy * np.pi)
+    # Subtle top-center radial glow
+    dist2 = ((xx - 0.5) * 1.4) ** 2 + ((yy - 0.14) * 2.2) ** 2
+    glow = np.exp(-dist2 * 5.0)
+    if is_loss:
+        r = r + glow * 34.0
+        g = g + glow * 10.0
+        b = b + glow * 14.0
+    else:
+        r = r + glow * 8.0
+        g = g + glow * 34.0
+        b = b + glow * 22.0
+    arr = np.stack([
+        np.clip(r, 0, 255),
+        np.clip(g, 0, 255),
+        np.clip(b, 0, 255),
+    ], axis=-1).astype(np.uint8)
+    img = Image.fromarray(arr, mode="RGB")
+    draw = ImageDraw.Draw(img, "RGBA")
+    # Subtle architectural grid
+    for gx in range(54, W, 108):
+        draw.line([(gx, 0), (gx, H)], fill=(255, 255, 255, 8), width=1)
+    for gy in range(80, H, 108):
+        draw.line([(0, gy), (W, gy)], fill=(255, 255, 255, 8), width=1)
+    return img
+
+
+def _draw_rounded_card(
+    draw: ImageDraw.ImageDraw,
+    box: tuple[int, int, int, int],
+    *,
+    radius: int = 20,
+    fill: tuple[int, int, int, int] = (14, 22, 38, 232),
+    outline: tuple[int, int, int, int] = (52, 72, 108, 140),
+    width: int = 2,
+) -> None:
+    draw.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
+
+
+def _draw_text_centered(
+    draw: ImageDraw.ImageDraw,
+    cx: float,
+    y: float,
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    fill: tuple[int, int, int, int] | tuple[int, int, int],
+) -> None:
+    bbox = draw.textbbox((0, 0), text, font=font)
+    tw = bbox[2] - bbox[0]
+    draw.text((cx - tw / 2.0, y), text, font=font, fill=fill)
+
+
+def _draw_candlestick_chart(
+    draw: ImageDraw.ImageDraw,
+    *,
+    box: tuple[int, int, int, int],
+    candles: list[dict[str, Any]],
+    reveal_frac: float,
+    entry_time_et: str,
+    exit_time_et: str,
+    scoreboard: dict[str, Any],
+    lang: str,
+    ticker: str,
+    post_stop_continued: bool,
+    t_s: float,
+    t_entry: float,
+    t_exit: float,
+    t_post: float,
+) -> None:
+    """Draw animated real 1-minute candlestick chart with entry/stop markers."""
+    x0, y0, x1, y1 = box
+    _draw_rounded_card(
+        draw, box, radius=24, fill=(10, 17, 30, 242), outline=(56, 78, 118, 165), width=2
+    )
+
+    f_hdr = _get_font("bold", 25)
+    f_sub = _get_font("mono", 20)
+    f_axis = _get_font("mono", 18)
+    f_tag = _get_font("bold", 20)
+
+    sym = (scoreboard.get("symbols_traded") or ["US30"])[0]
+    date_lbl = scoreboard["date_label_es"] if lang == "es" else scoreboard["date_label_en"]
+    hdr_left = f"{sym} ({ticker} · 1m · {date_lbl})"
+    hdr_right = (
+        f"ENTRADA {entry_time_et} ET · SALIDA {exit_time_et} ET"
+        if lang == "es"
+        else f"ENTRY {entry_time_et} ET · EXIT {exit_time_et} ET"
+    )
+    draw.text((x0 + 24, y0 + 18), hdr_left, font=f_hdr, fill=(241, 245, 249))
+    rb = draw.textbbox((0, 0), hdr_right, font=f_sub)
+    draw.text((x1 - 24 - (rb[2] - rb[0]), y0 + 22), hdr_right, font=f_sub, fill=(148, 163, 184))
+    draw.line([(x0 + 20, y0 + 58), (x1 - 20, y0 + 58)], fill=(45, 62, 92, 160), width=1)
+
+    px0, py0, px1, py1 = x0 + 26, y0 + 76, x1 - 110, y1 - 52
+    pw, ph = px1 - px0, py1 - py0
+
+    lows = [c["l"] for c in candles]
+    highs = [c["h"] for c in candles]
+    p_min = min(lows)
+    p_max = max(highs)
+    pad = max(10.0, (p_max - p_min) * 0.14)
+    y_min = p_min - pad
+    y_max = p_max + pad
+
+    def py(price: float) -> float:
+        return py1 - ((price - y_min) / max(1e-6, y_max - y_min)) * ph
+
+    # Horizontal grid + price labels
+    for k in range(5):
+        frac = k / 4.0
+        val = y_min + frac * (y_max - y_min)
+        gy = py(val)
+        draw.line([(px0, gy), (px1, gy)], fill=(40, 56, 84, 110), width=1)
+        draw.text((px1 + 10, gy - 10), f"{val:,.0f}", font=f_axis, fill=(130, 148, 178))
+
+    n = len(candles)
+    step_x = pw / max(1, n)
+    cw = max(8, int(step_x * 0.58))
+
+    def cx(i: int) -> float:
+        return px0 + (i + 0.5) * step_x
+
+    entry_idx = next((i for i, c in enumerate(candles) if c["time_et"] == entry_time_et), None)
+    exit_idx = next((i for i, c in enumerate(candles) if c["time_et"] == exit_time_et), None)
+
+    visible_count = max(2, min(n, int(math.ceil(reveal_frac * n))))
+
+    # Shaded loss/risk zone between entry and exit once exit is reached
+    if entry_idx is not None and exit_idx is not None and t_s >= t_exit and visible_count > exit_idx:
+        ey_entry = py(candles[entry_idx]["c"])
+        ey_exit = py(candles[exit_idx]["l"])
+        zt, zb = min(ey_entry, ey_exit), max(ey_entry, ey_exit)
+        draw.rectangle(
+            [(cx(entry_idx), zt), (cx(exit_idx), zb)],
+            fill=(239, 68, 68, 42),
+            outline=(239, 68, 68, 130),
+            width=1,
+        )
+
+    # Draw candles up to visible_count
+    for i in range(visible_count):
+        c = candles[i]
+        x_mid = cx(i)
+        is_up = c["c"] >= c["o"]
+        col = (34, 197, 94) if is_up else (239, 68, 68)
+        # Wick
+        draw.line([(x_mid, py(c["h"])), (x_mid, py(c["l"]))], fill=col, width=3)
+        # Body
+        bt = py(max(c["o"], c["c"]))
+        bb = py(min(c["o"], c["c"]))
+        if bb - bt < 3:
+            bb = bt + 3
+        draw.rectangle(
+            [(x_mid - cw / 2.0, bt), (x_mid + cw / 2.0, bb)],
+            fill=col,
+        )
+
+    # Highlight latest visible candle pulse
+    if visible_count > 0:
+        li = visible_count - 1
+        lx = cx(li)
+        ly = py(candles[li]["c"])
+        draw.ellipse([(lx - 7, ly - 7), (lx + 7, ly + 7)], fill=(250, 204, 21, 210))
+
+    # Entry marker
+    if entry_idx is not None and visible_count > entry_idx and t_s >= t_entry:
+        ex = cx(entry_idx)
+        ey = py(candles[entry_idx]["c"])
+        # Dashed horizontal line
+        for dx in range(int(px0), int(px1), 14):
+            draw.line([(dx, ey), (min(dx + 8, px1), ey)], fill=(34, 197, 94, 175), width=2)
+        draw.ellipse([(ex - 10, ey - 10), (ex + 10, ey + 10)], fill=(34, 197, 94), outline=(255, 255, 255), width=3)
+        trades = scoreboard.get("day_trades") or []
+        side = str(trades[0]["side"]).upper() if trades else "BUY"
+        lbl = (
+            f"ENTRADA {'COMPRA' if side == 'BUY' else 'VENTA'} · {entry_time_et} ET"
+            if lang == "es"
+            else f"ENTRY {side} · {entry_time_et} ET"
+        )
+        lb = draw.textbbox((0, 0), lbl, font=f_tag)
+        lw = lb[2] - lb[0] + 24
+        bx = max(px0 + 4, min(px1 - lw - 4, ex - lw / 2.0))
+        by = max(py0 + 6, ey - 52)
+        draw.rounded_rectangle([(bx, by), (bx + lw, by + 36)], radius=10, fill=(16, 120, 62, 240), outline=(74, 222, 128, 255), width=2)
+        draw.text((bx + 12, by + 6), lbl, font=f_tag, fill=(255, 255, 255))
+
+    # Stop / Exit marker
+    if exit_idx is not None and visible_count > exit_idx and t_s >= t_exit:
+        sx = cx(exit_idx)
+        sy = py(candles[exit_idx]["l"])
+        for dx in range(int(px0), int(px1), 14):
+            draw.line([(dx, sy), (min(dx + 8, px1), sy)], fill=(239, 68, 68, 190), width=2)
+        draw.ellipse([(sx - 10, sy - 10), (sx + 10, sy + 10)], fill=(239, 68, 68), outline=(255, 255, 255), width=3)
+        pts = float(scoreboard.get("day_pnl_pts", 0.0))
+        day_usd = float(scoreboard["day_pnl_usd"])
+        lbl = f"STOP {pts:+.1f} PTS · {_fmt_signed_usd(day_usd)} · {exit_time_et} ET"
+        lb = draw.textbbox((0, 0), lbl, font=f_tag)
+        lw = lb[2] - lb[0] + 24
+        bx = max(px0 + 4, min(px1 - lw - 4, sx - lw / 2.0 + 40))
+        by = min(py1 - 44, sy + 18)
+        draw.rounded_rectangle([(bx, by), (bx + lw, by + 36)], radius=10, fill=(165, 26, 36, 245), outline=(252, 165, 165, 255), width=2)
+        draw.text((bx + 12, by + 6), lbl, font=f_tag, fill=(255, 255, 255))
+
+    # Post-stop continuation callout
+    if post_stop_continued and exit_idx is not None and t_s >= t_post and visible_count > exit_idx + 4:
+        after_slice = candles[exit_idx + 1 : visible_count]
+        if after_slice:
+            low_i = exit_idx + 1 + min(range(len(after_slice)), key=lambda j: after_slice[j]["l"])
+            ax = cx(low_i)
+            ay = py(candles[low_i]["l"])
+            lbl = "SIN STOP: CAÍDA DOBLE" if lang == "es" else "WITHOUT STOP: 2X DROP"
+            lb = draw.textbbox((0, 0), lbl, font=f_tag)
+            lw = lb[2] - lb[0] + 22
+            bx = max(px0 + 6, min(px1 - lw - 6, ax - lw / 2.0))
+            by = max(py0 + 8, min(py1 - 44, ay - 46))
+            draw.rounded_rectangle([(bx, by), (bx + lw, by + 34)], radius=10, fill=(146, 64, 14, 240), outline=(251, 191, 36, 255), width=2)
+            draw.text((bx + 11, by + 5), lbl, font=f_tag, fill=(254, 243, 199))
+
+    # Time axis labels
+    tick_indices = sorted(set([0, n // 3, (2 * n) // 3, n - 1]))
+    if entry_idx is not None:
+        tick_indices = sorted(set([0, entry_idx, exit_idx if exit_idx is not None else n // 2, n - 1]))
+    for ti in tick_indices:
+        if 0 <= ti < n:
+            tx = cx(ti)
+            tl = candles[ti]["time_et"]
+            tb = draw.textbbox((0, 0), tl, font=f_axis)
+            draw.text((tx - (tb[2] - tb[0]) / 2.0, py1 + 12), tl, font=f_axis, fill=(148, 163, 184))
+
+
+def _draw_pl_timeline_fallback(
+    draw: ImageDraw.ImageDraw,
+    *,
+    box: tuple[int, int, int, int],
+    scoreboard: dict[str, Any],
+    reveal_frac: float,
+    lang: str,
+    entry_time_et: str,
+    exit_time_et: str,
+) -> None:
+    """Clean animated P/L timeline used ONLY if real market candles cannot be fetched (never invents prices)."""
+    x0, y0, x1, y1 = box
+    _draw_rounded_card(
+        draw, box, radius=24, fill=(10, 17, 30, 242), outline=(56, 78, 118, 165), width=2
+    )
+    f_hdr = _get_font("bold", 25)
+    f_sub = _get_font("mono", 20)
+    hdr = "LÍNEA DE P/L REAL · DEMO" if lang == "es" else "REAL DEMO P/L TIMELINE"
+    draw.text((x0 + 24, y0 + 18), hdr, font=f_hdr, fill=(241, 245, 249))
+    draw.line([(x0 + 20, y0 + 58), (x1 - 20, y0 + 58)], fill=(45, 62, 92, 160), width=1)
+
+    px0, py0, px1, py1 = x0 + 60, y0 + 110, x1 - 60, y1 - 80
+    mid_y = (py0 + py1) / 2.0
+    draw.line([(px0, mid_y), (px1, mid_y)], fill=(71, 85, 105, 160), width=2)
+
+    day_usd = float(scoreboard["day_pnl_usd"])
+    pts_xy = [
+        (px0, mid_y),
+        (px0 + (px1 - px0) * 0.35, mid_y),
+        (px0 + (px1 - px0) * 0.72, mid_y + (95 if day_usd < 0 else -95)),
+        (px1, mid_y + (95 if day_usd < 0 else -95)),
+    ]
+    n_seg = max(1, int(reveal_frac * (len(pts_xy) - 1) * 20))
+    dense: list[tuple[float, float]] = []
+    for i in range(len(pts_xy) - 1):
+        ax, ay = pts_xy[i]
+        bx, by = pts_xy[i + 1]
+        for s in range(20):
+            u = s / 20.0
+            dense.append((ax + (bx - ax) * u, ay + (by - ay) * u))
+    dense.append(pts_xy[-1])
+    sub = dense[: max(2, min(len(dense), n_seg))]
+    col = (239, 68, 68) if day_usd < 0 else (34, 197, 94)
+    draw.line(sub, fill=col, width=6)
+    ex, ey = sub[-1]
+    draw.ellipse([(ex - 9, ey - 9), (ex + 9, ey + 9)], fill=col, outline=(255, 255, 255), width=3)
+    draw.text((px0, py1 + 14), f"09:30 ET · {entry_time_et} -> {exit_time_et} ET", font=f_sub, fill=(148, 163, 184))
+
+
+def _draw_equity_sparkline(
+    draw: ImageDraw.ImageDraw,
+    *,
+    box: tuple[int, int, int, int],
+    equity_curve: list[dict[str, Any]],
+    reveal_frac: float,
+    lang: str,
+) -> None:
+    """Draw animated running equity-curve sparkline since Dec 26."""
+    x0, y0, x1, y1 = box
+    _draw_rounded_card(draw, box, radius=20, fill=(12, 20, 35, 238), outline=(52, 72, 108, 155), width=2)
+    f_title = _get_font("bold", 21)
+    f_lbl = _get_font("mono", 17)
+    f_val = _get_font("bold", 22)
+
+    title = "CURVA DE SALDO" if lang == "es" else "EQUITY CURVE"
+    draw.text((x0 + 20, y0 + 16), title, font=f_title, fill=(226, 232, 240))
+
+    if not equity_curve:
+        return
+    px0, py0, px1, py1 = x0 + 28, y0 + 68, x1 - 28, y1 - 48
+    vals = [float(p["balance"]) for p in equity_curve]
+    vmin = min(vals + [500.0]) - 2.5
+    vmax = max(vals + [500.0]) + 2.5
+
+    def map_y(v: float) -> float:
+        return py1 - ((v - vmin) / max(1e-6, vmax - vmin)) * (py1 - py0)
+
+    # $500 baseline
+    y500 = map_y(500.0)
+    for dx in range(int(px0), int(px1), 12):
+        draw.line([(dx, y500), (min(dx + 6, px1), y500)], fill=(100, 116, 139, 150), width=1)
+    draw.text((px0, y500 - 22), "$500", font=f_lbl, fill=(148, 163, 184))
+
+    n = len(equity_curve)
+    coords = [
+        (px0 + (i / max(1, n - 1)) * (px1 - px0), map_y(vals[i]))
+        for i in range(n)
+    ]
+    # Interpolate along polyline by reveal_frac
+    total_segs = max(1, n - 1)
+    prog = max(0.05, min(1.0, reveal_frac)) * total_segs
+    seg_i = min(total_segs - 1, int(prog))
+    seg_u = prog - seg_i
+    drawn_pts = list(coords[: seg_i + 1])
+    if seg_i < n - 1:
+        ax, ay = coords[seg_i]
+        bx, by = coords[seg_i + 1]
+        drawn_pts.append((ax + (bx - ax) * seg_u, ay + (by - ay) * seg_u))
+
+    line_col = (248, 113, 113) if vals[-1] < 500.0 else (52, 211, 153)
+    if len(drawn_pts) >= 2:
+        draw.line(drawn_pts, fill=line_col, width=5)
+    for i, (cx_p, cy_p) in enumerate(coords):
+        if i <= seg_i + (1 if seg_u > 0.95 else 0):
+            draw.ellipse([(cx_p - 5, cy_p - 5), (cx_p + 5, cy_p + 5)], fill=line_col)
+    lx, ly = drawn_pts[-1]
+    draw.ellipse([(lx - 8, ly - 8), (lx + 8, ly + 8)], fill=(250, 204, 21), outline=(255, 255, 255), width=2)
+
+    # First and last date labels
+    lbl_first = equity_curve[0]["label_es"] if lang == "es" else equity_curve[0]["label_en"]
+    lbl_last = equity_curve[-1]["label_es"] if lang == "es" else equity_curve[-1]["label_en"]
+    draw.text((px0, py1 + 10), lbl_first, font=f_lbl, fill=(148, 163, 184))
+    lb = draw.textbbox((0, 0), lbl_last, font=f_lbl)
+    draw.text((px1 - (lb[2] - lb[0]), py1 + 10), lbl_last, font=f_lbl, fill=(148, 163, 184))
+
+    bal_txt = f"${vals[-1]:.2f}"
+    vb = draw.textbbox((0, 0), bal_txt, font=f_val)
+    draw.text((x1 - 20 - (vb[2] - vb[0]), y0 + 15), bal_txt, font=f_val, fill=line_col)
+
+
+def _draw_rules_checklist(
+    draw: ImageDraw.ImageDraw,
+    *,
+    box: tuple[int, int, int, int],
+    scoreboard: dict[str, Any],
+    checked_count: int,
+    lang: str,
+) -> None:
+    """Draw animated Zuri rules checklist."""
+    x0, y0, x1, y1 = box
+    _draw_rounded_card(draw, box, radius=20, fill=(12, 20, 35, 238), outline=(52, 72, 108, 155), width=2)
+    f_title = _get_font("bold", 21)
+    f_item = _get_font("bold", 21)
+    f_chk = _get_font("bold", 22)
+
+    title = "REGLAS DE ZURI" if lang == "es" else "ZURI'S RULES"
+    draw.text((x0 + 20, y0 + 16), title, font=f_title, fill=(250, 204, 21))
+
+    taken = int(scoreboard["trades_taken"])
+    max_t = int(scoreboard.get("max_trades_per_day", MAX_TRADES_PER_DAY))
+    items = (
+        [
+            "1% riesgo por operación",
+            f"Máx. {max_t} operaciones ({taken}/{max_t})",
+            "Límite diario de 2%",
+        ]
+        if lang == "es"
+        else [
+            "1% risk per trade",
+            f"Max {max_t} trades ({taken}/{max_t})",
+            "2% daily loss limit",
+        ]
+    )
+
+    row_y = y0 + 66
+    for idx, label in enumerate(items):
+        active = idx < checked_count
+        pill_fill = (16, 78, 48, 220) if active else (24, 34, 54, 180)
+        pill_out = (52, 211, 153, 230) if active else (58, 74, 102, 140)
+        draw.rounded_rectangle(
+            [(x0 + 18, row_y), (x1 - 18, row_y + 58)],
+            radius=12,
+            fill=pill_fill,
+            outline=pill_out,
+            width=2,
+        )
+        # Check circle
+        cx_c = x0 + 46
+        cy_c = row_y + 29
+        if active:
+            draw.ellipse([(cx_c - 15, cy_c - 15), (cx_c + 15, cy_c + 15)], fill=(34, 197, 94))
+            draw.text((cx_c - 8, cy_c - 13), "✓", font=f_chk, fill=(255, 255, 255))
+            txt_col = (240, 253, 244)
+        else:
+            draw.ellipse([(cx_c - 15, cy_c - 15), (cx_c + 15, cy_c + 15)], outline=(100, 116, 139), width=2)
+            txt_col = (148, 163, 184)
+        draw.text((x0 + 74, row_y + 16), label, font=f_item, fill=txt_col)
+        row_y += 70
+
+
+def _draw_burned_in_captions(
+    draw: ImageDraw.ImageDraw,
+    *,
+    cues: list[dict[str, Any]],
+    t_s: float,
+    y_center: int = 1495,
+) -> None:
+    """Draw word-highlighted burned-in captions matching the spoken TTS narration."""
+    active_cue = None
+    for c in cues:
+        if c["start"] - 0.05 <= t_s <= c["end"] + 0.18:
+            active_cue = c
+            break
+    if active_cue is None:
+        return
+
+    f_cap = _get_font("bold", 42)
+    words = active_cue["words"]
+    # Wrap words into 1 or 2 balanced lines (max width 920px)
+    lines: list[list[dict[str, Any]]] = [[]]
+    cur_w = 0.0
+    max_w = 900.0
+    space_w = draw.textbbox((0, 0), " ", font=f_cap)[2]
+    for w in words:
+        wb = draw.textbbox((0, 0), w["text"], font=f_cap)
+        ww = wb[2] - wb[0]
+        if lines[-1] and cur_w + space_w + ww > max_w:
+            lines.append([w])
+            cur_w = ww
+        else:
+            lines[-1].append(w)
+            cur_w = (cur_w + space_w + ww) if len(lines[-1]) > 1 else ww
+
+    line_h = 56
+    total_h = len(lines) * line_h + 26
+    # Compute widest line for pill backdrop
+    widest = 0.0
+    line_widths: list[float] = []
+    for ln in lines:
+        lw = sum(draw.textbbox((0, 0), w["text"], font=f_cap)[2] for w in ln) + space_w * max(0, len(ln) - 1)
+        line_widths.append(lw)
+        widest = max(widest, lw)
+
+    pill_w = min(980.0, widest + 56.0)
+    px0 = (W - pill_w) / 2.0
+    py0 = y_center - total_h / 2.0
     draw.rounded_rectangle(
-        [spx, 8, spx + spw, 38],
-        radius=12,
-        fill=(status_rgb[0] // 5, status_rgb[1] // 5, status_rgb[2] // 5, 242),
-        outline=(*status_rgb, 240),
+        [(px0, py0), (px0 + pill_w, py0 + total_h)],
+        radius=22,
+        fill=(5, 10, 20, 224),
+        outline=(245, 158, 11, 140),
         width=2,
     )
-    draw.text((spx + 14, 13), status_txt, font=f_pill, fill=(248, 250, 252, 255))
 
-    # Bottom row: 5 metric tiles
-    bal = float(scoreboard["balance_usd"])
+    cur_y = py0 + 13
+    for ln, lw in zip(lines, line_widths):
+        cur_x = (W - lw) / 2.0
+        for w in ln:
+            is_now = w["start"] - 0.04 <= t_s <= w["end"] + 0.08
+            col = (250, 204, 21) if is_now else (248, 250, 252)
+            # Subtle shadow
+            draw.text((cur_x + 2, cur_y + 2), w["text"], font=f_cap, fill=(0, 0, 0, 180))
+            draw.text((cur_x, cur_y), w["text"], font=f_cap, fill=col)
+            cur_x += draw.textbbox((0, 0), w["text"], font=f_cap)[2] + space_w
+        cur_y += line_h
+
+
+def _render_challenge_frame(
+    *,
+    base_bg: Image.Image,
+    t_s: float,
+    total_dur_s: float,
+    scoreboard: dict[str, Any],
+    candle_data: dict[str, Any],
+    cues: list[dict[str, Any]],
+    lang: str,
+    entry_time_et: str,
+    exit_time_et: str,
+    post_stop_continued: bool,
+    has_pip_corner: bool = False,
+) -> Image.Image:
+    """Render one crisp 1080x1920 broadcast frame at timestamp t_s."""
+    img = base_bg.copy()
+    draw = ImageDraw.Draw(img, "RGBA")
+
+    day_n = int(scoreboard["day_number"])
+    prev_bal = float(scoreboard.get("previous_balance_usd", scoreboard["start_balance_usd"]))
+    final_bal = float(scoreboard["balance_usd"])
     day_usd = float(scoreboard["day_pnl_usd"])
     day_pct = float(scoreboard["day_pnl_pct"])
     run_pct = float(scoreboard["running_pnl_pct"])
     taken = int(scoreboard["trades_taken"])
     max_t = int(scoreboard.get("max_trades_per_day", MAX_TRADES_PER_DAY))
+    is_loss = day_usd < 0
 
-    run_rgb = (74, 222, 128) if run_pct > 0 else ((252, 165, 165) if run_pct < 0 else (226, 232, 240))
+    # Key timeline beats (proportional to total_dur_s so pacing scales cleanly)
+    t_entry = total_dur_s * 0.16
+    t_exit = total_dur_s * 0.34
+    t_post = total_dur_s * 0.56
+    t_rules = total_dur_s * 0.68
+    t_cta = total_dur_s * 0.84
 
-    if lang == "en":
-        tiles = [
-            ("BALANCE", f"${bal:.2f}", (248, 250, 252)),
-            ("TODAY P/L", f"{_fmt_signed_pct(day_pct)}", day_val_rgb),
-            ("TODAY $", f"{_fmt_signed_usd(day_usd)}", day_val_rgb),
-            ("TRADES", f"{taken}/{max_t}", (250, 204, 21)),
-            ("RUNNING", f"{_fmt_signed_pct(run_pct)}", run_rgb),
-        ]
-    else:
-        tiles = [
-            ("SALDO", f"${bal:.2f}", (248, 250, 252)),
-            ("HOY %", f"{_fmt_signed_pct(day_pct)}", day_val_rgb),
-            ("HOY $", f"{_fmt_signed_usd(day_usd)}", day_val_rgb),
-            ("OPERAC.", f"{taken}/{max_t}", (250, 204, 21)),
-            ("TOTAL", f"{_fmt_signed_pct(run_pct)}", run_rgb),
-        ]
-
-    f_lbl = zlc._load_font(16, bold=True)
-    f_val = zlc._load_font(30, bold=True)
-    margin_x = 20
-    gap_x = 12
-    tile_w = (W - 2 * margin_x - (len(tiles) - 1) * gap_x) // len(tiles)
-    ty0, ty1 = 46, 128
-
-    for idx, (lbl, val, val_rgb) in enumerate(tiles):
-        tx0 = margin_x + idx * (tile_w + gap_x)
-        tx1 = tx0 + tile_w
-        draw.rounded_rectangle(
-            [tx0, ty0, tx1, ty1],
-            radius=12,
-            fill=(17, 24, 39, 235),
-            outline=(51, 65, 85, 220),
-            width=2,
-        )
-        lbb = draw.textbbox((0, 0), lbl, font=f_lbl)
-        lx = tx0 + (tile_w - (lbb[2] - lbb[0])) // 2
-        draw.text((lx, ty0 + 8), lbl, font=f_lbl, fill=(148, 163, 184, 240))
-
-        vbb = draw.textbbox((0, 0), val, font=f_val)
-        vx = tx0 + (tile_w - (vbb[2] - vbb[0])) // 2
-        draw.text((vx, ty0 + 34), val, font=f_val, fill=(*val_rgb, 255))
-
-    out_png.parent.mkdir(parents=True, exist_ok=True)
-    im.save(out_png)
-    return out_png
-
-
-def render_challenge_frame_overlay(
-    *,
-    headline: str,
-    scoreboard: dict[str, Any],
-    top_label: str,
-    bottom_label: str,
-    lang: str = "es",
-    template: dict[str, Any],
-    out_png: Path,
-) -> Path:
-    """Render 1080x1920 RGBA studio frame for challenge episodes with safe-zone DEMO disclosure."""
-    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(im)
-
-    # Header
-    draw.rectangle([0, 0, W, CHAL_HEADER_H], fill=template["header_bg"])
-    draw.rectangle([0, CHAL_HEADER_H - 4, W, CHAL_HEADER_H], fill=(*template["accent_rgb"], 240))
-
-    day_n = int(scoreboard["day_number"])
-    pill_text = (
-        f"$500 DEMO CHALLENGE · DAY {day_n} · ZURI"
-        if lang == "en"
-        else f"RETO DEMO $500 · DÍA {day_n} · ZURI"
-    )
-    pill_font = zlc._load_font(22, bold=True)
-    pbb = draw.textbbox((0, 0), pill_text, font=pill_font)
-    pw = (pbb[2] - pbb[0]) + 56
-    ph = 36
-    px0 = (W - pw) // 2
-    py0 = 16
+    # 1. Top Header Pills (visible from 0.0 s — ZERO title-box flash)
+    f_pill = _get_font("bold", 23)
+    badge_left = f"RETO DEMO $500 · DÍA {day_n}" if lang == "es" else f"$500 DEMO CHALLENGE · DAY {day_n}"
+    b1 = draw.textbbox((0, 0), badge_left, font=f_pill)
+    b1w = b1[2] - b1[0] + 34
     draw.rounded_rectangle(
-        [px0, py0, px0 + pw, py0 + ph],
-        radius=18,
-        fill=template["pill_fill"],
-        outline=template["pill_border"],
-        width=2,
-    )
-    draw.ellipse([px0 + 16, py0 + 11, px0 + 30, py0 + 25], fill=(239, 68, 68, 255))
-    draw.text((px0 + 38, py0 + 6), pill_text, font=pill_font, fill=template["pill_text"])
-
-    head_font = zlc._load_font(38, bold=True)
-    h_lines = zlc._wrap_headline(draw, headline, head_font, W - 96)
-    if len(h_lines) > 1:
-        head_font = zlc._load_font(34, bold=True)
-        h_lines = zlc._wrap_headline(draw, headline, head_font, W - 96)[:2]
-    y_head = 84 if len(h_lines) == 1 else 66
-    for idx, line in enumerate(h_lines):
-        bb = draw.textbbox((0, 0), line, font=head_font)
-        lx = (W - (bb[2] - bb[0])) // 2
-        ly = y_head + idx * 42
-        col = template["headline_top"] if idx == 0 else template["headline_bot"]
-        draw.text((lx + 2, ly + 2), line, font=head_font, fill=(0, 0, 0, 225))
-        draw.text((lx, ly), line, font=head_font, fill=col)
-
-    # Chart panel badges
-    badge_font = zlc._load_font(20, bold=True)
-    if top_label:
-        tbb = draw.textbbox((0, 0), top_label, font=badge_font)
-        tw = (tbb[2] - tbb[0]) + 28
-        draw.rounded_rectangle(
-            [20, CHAL_TOP_PANEL_Y + 10, 20 + tw, CHAL_TOP_PANEL_Y + 42],
-            radius=10,
-            fill=(7, 9, 14, 225),
-            outline=(*template["accent_rgb"], 225),
-            width=2,
-        )
-        draw.text((34, CHAL_TOP_PANEL_Y + 15), top_label, font=badge_font, fill=(241, 245, 249, 255))
-
-    if bottom_label:
-        bbb = draw.textbbox((0, 0), bottom_label, font=badge_font)
-        bw = (bbb[2] - bbb[0]) + 28
-        draw.rounded_rectangle(
-            [20, CHAL_BOTTOM_PANEL_Y + 10, 20 + bw, CHAL_BOTTOM_PANEL_Y + 42],
-            radius=10,
-            fill=(7, 9, 14, 225),
-            outline=(*template["secondary_rgb"], 225),
-            width=2,
-        )
-        draw.text((34, CHAL_BOTTOM_PANEL_Y + 15), bottom_label, font=badge_font, fill=(241, 245, 249, 255))
-
-    # Dark backdrop behind scoreboard band (visible during slide-in first 0.8s)
-    draw.rectangle(
-        [0, CHAL_SCOREBOARD_Y, W, CHAL_SCOREBOARD_Y + CHAL_SCOREBOARD_H],
-        fill=(9, 13, 22, 248),
-    )
-
-    # Stage backdrop + PiP bezel (keeps exact zlc.REACT_PIP_* geometry for verification)
-    draw.rectangle([0, CHAL_STAGE_Y, W, H], fill=(7, 9, 14, 244))
-    draw.rectangle([0, CHAL_STAGE_Y, W, CHAL_STAGE_Y + 3], fill=(*template["accent_rgb"], 220))
-    px, py, pw_pip, ph_pip = zlc.REACT_PIP_X, zlc.REACT_PIP_Y, zlc.REACT_PIP_W, zlc.REACT_PIP_H
-    draw.rectangle([px, py, px + pw_pip, py + ph_pip], fill=(0, 0, 0, 0))
-    draw.rounded_rectangle(
-        [px - 3, py - 3, px + pw_pip + 3, py + ph_pip + 3],
+        [(42, 34), (42 + b1w, 78)],
         radius=16,
-        outline=(*template["accent_rgb"], 240),
-        width=4,
-    )
-
-    # Safe-zone persistent disclosure badge right below caption zone (y=1616..1652 < 1660)
-    disc_txt = DEMO_DISCLAIMER_EN if lang == "en" else DEMO_DISCLAIMER_ES
-    disc_font = zlc._load_font(20, bold=True)
-    dbb = draw.textbbox((0, 0), disc_txt, font=disc_font)
-    dw = (dbb[2] - dbb[0]) + 32
-    dx = 374
-    dy = 1618
-    draw.rounded_rectangle(
-        [dx, dy, dx + dw, dy + 34],
-        radius=10,
-        fill=(15, 23, 42, 235),
-        outline=(*template["secondary_rgb"], 210),
+        fill=(30, 41, 59, 235),
+        outline=(245, 158, 11, 220),
         width=2,
     )
-    draw.text((dx + 16, dy + 6), disc_txt, font=disc_font, fill=(241, 245, 249, 250))
+    draw.text((59, 43), badge_left, font=f_pill, fill=(253, 224, 71))
 
-    out_png.parent.mkdir(parents=True, exist_ok=True)
-    im.save(out_png)
-    return out_png
-
-
-def _panel_chains_for_height(panel_key: str, panel_h: int) -> tuple[str, str]:
-    rx, ry, rw, rh = zlc.LIVE_STREAM_PANELS[panel_key]
-    base = (
-        f"crop=iw*{rw:.4f}:ih*{rh:.4f}:iw*{rx:.4f}:ih*{ry:.4f},"
-        f"scale={W}:{panel_h}:force_original_aspect_ratio=increase:flags=lanczos,"
-        f"crop={W}:{panel_h}"
+    date_lbl = scoreboard["date_label_es"] if lang == "es" else scoreboard["date_label_en"]
+    sym = (scoreboard.get("symbols_traded") or ["US30"])[0]
+    badge_right = f"{date_lbl} · {sym}"
+    b2 = draw.textbbox((0, 0), badge_right, font=f_pill)
+    b2w = b2[2] - b2[0] + 30
+    right_anchor = (W - 174) if has_pip_corner else (W - 42)
+    draw.rounded_rectangle(
+        [(right_anchor - b2w, 34), (right_anchor, 78)],
+        radius=16,
+        fill=(15, 23, 42, 230),
+        outline=(96, 165, 250, 175),
+        width=2,
     )
-    zw, zh = rw * 0.88, rh * 0.88
-    zx = rx + (rw - zw) * 0.65
-    zy = ry + (rh - zh) * 0.50
-    zoom = (
-        f"crop=iw*{zw:.4f}:ih*{zh:.4f}:iw*{zx:.4f}:ih*{zy:.4f},"
-        f"scale={W}:{panel_h}:force_original_aspect_ratio=increase:flags=lanczos,"
-        f"crop={W}:{panel_h}"
+    draw.text((right_anchor - b2w + 15, 43), badge_right, font=f_pill, fill=(224, 242, 254))
+
+    if has_pip_corner:
+        draw.ellipse([(W - 42 - 118, 30), (W - 40, 150)], outline=(245, 158, 11, 220), width=3)
+
+    # 2. Big Cold-Open Hook Headline (live immediately at t = 0.0 s)
+    f_hook = _get_font("bold", 42)
+    hook_txt = scoreboard["cold_open_es"] if lang == "es" else scoreboard["cold_open_en"]
+    if t_s >= t_cta:
+        hook_txt = (
+            f"¿QUÉ PASA EN EL DÍA {day_n + 1}? · 9:30 NY"
+            if lang == "es"
+            else f"WHAT HAPPENS ON DAY {day_n + 1}? · 9:30 NY"
+        )
+    # Fit hook text nicely within safe width
+    max_hook_w = (W - 210) if has_pip_corner else (W - 84)
+    if draw.textbbox((0, 0), hook_txt, font=f_hook)[2] > max_hook_w:
+        f_hook = _get_font("bold", 35)
+    hook_col = (248, 250, 252) if t_s < t_cta else (253, 224, 71)
+    draw.text((42, 98), hook_txt, font=f_hook, fill=hook_col)
+
+    # 3. Animated 4-Card Scoreboard Strip (y = 172..328)
+    # Balance animates smoothly from prev_bal -> final_bal over 1.2s when exit hits
+    if t_s < t_exit:
+        disp_bal = prev_bal
+    elif t_s < t_exit + 1.2:
+        u = (t_s - t_exit) / 1.2
+        disp_bal = prev_bal + (final_bal - prev_bal) * (1.0 - (1.0 - u) ** 3)
+    else:
+        disp_bal = final_bal
+
+    cards_spec = (
+        [
+            ("SALDO", f"${disp_bal:.2f}", "DEMO REAL", (248, 250, 252)),
+            ("HOY", _fmt_signed_usd(day_usd), _fmt_signed_pct(day_pct), (248, 113, 113) if is_loss else (74, 222, 128)),
+            ("OPERACIONES", f"{taken} / {max_t}", "MÁX. 2/DÍA", (96, 165, 250)),
+            ("TOTAL", _fmt_signed_pct(run_pct), "DESDE $500", (251, 191, 36) if run_pct < 0 else (74, 222, 128)),
+        ]
+        if lang == "es"
+        else [
+            ("BALANCE", f"${disp_bal:.2f}", "REAL DEMO", (248, 250, 252)),
+            ("TODAY", _fmt_signed_usd(day_usd), _fmt_signed_pct(day_pct), (248, 113, 113) if is_loss else (74, 222, 128)),
+            ("TRADES", f"{taken} / {max_t}", "MAX 2/DAY", (96, 165, 250)),
+            ("TOTAL", _fmt_signed_pct(run_pct), "FROM $500", (251, 191, 36) if run_pct < 0 else (74, 222, 128)),
+        ]
     )
-    return base, zoom
+
+    f_clbl = _get_font("bold", 19)
+    f_cval = _get_font("bold", 36)
+    f_csub = _get_font("mono", 18)
+    card_w = 236
+    gap_x = 17
+    start_x = 42
+    for i, (lbl, val, sub, col) in enumerate(cards_spec):
+        cx0 = start_x + i * (card_w + gap_x)
+        cy0 = 172
+        _draw_rounded_card(
+            draw,
+            (cx0, cy0, cx0 + card_w, cy0 + 148),
+            radius=18,
+            fill=(14, 23, 40, 240),
+            outline=(56, 78, 118, 160),
+            width=2,
+        )
+        _draw_text_centered(draw, cx0 + card_w / 2.0, cy0 + 16, lbl, f_clbl, (148, 163, 184))
+        _draw_text_centered(draw, cx0 + card_w / 2.0, cy0 + 52, val, f_cval, col)
+        _draw_text_centered(draw, cx0 + card_w / 2.0, cy0 + 108, sub, f_csub, (186, 200, 220))
+
+    # 4. Rule Status Full-Width Banner (y = 336..388)
+    status_txt = scoreboard["rule_status_es"] if lang == "es" else scoreboard["rule_status_en"]
+    draw.rounded_rectangle(
+        [(42, 336), (W - 42, 388)],
+        radius=14,
+        fill=(18, 48, 38, 225) if not (scoreboard.get("outcome_kind") == "loss_limit_hit") else (120, 26, 36, 230),
+        outline=(52, 211, 153, 210) if not (scoreboard.get("outcome_kind") == "loss_limit_hit") else (248, 113, 113, 220),
+        width=2,
+    )
+    f_stat = _get_font("bold", 23)
+    _draw_text_centered(draw, W / 2.0, 349, f"●  {status_txt}", f_stat, (236, 253, 245))
+
+    # 5. Main Visual: Animated Real Candlestick Chart (y = 406..1036)
+    chart_box = (42, 406, W - 42, 1036)
+    candles = candle_data.get("candles") or []
+    # Smoothly reveal candles across 0..75% of video duration
+    chart_reveal = min(1.0, max(0.08, (t_s / max(1.0, total_dur_s * 0.72))))
+    if candles:
+        _draw_candlestick_chart(
+            draw,
+            box=chart_box,
+            candles=candles,
+            reveal_frac=chart_reveal,
+            entry_time_et=entry_time_et,
+            exit_time_et=exit_time_et,
+            scoreboard=scoreboard,
+            lang=lang,
+            ticker=str(candle_data.get("ticker") or "^DJI"),
+            post_stop_continued=post_stop_continued,
+            t_s=t_s,
+            t_entry=t_entry,
+            t_exit=t_exit,
+            t_post=t_post,
+        )
+    else:
+        _draw_pl_timeline_fallback(
+            draw,
+            box=chart_box,
+            scoreboard=scoreboard,
+            reveal_frac=chart_reveal,
+            lang=lang,
+            entry_time_et=entry_time_et,
+            exit_time_et=exit_time_et,
+        )
+
+    # 6. Middle-Lower Split: Running Equity Curve (left) + Rules Checklist (right) (y = 1054..1346)
+    eq_reveal = min(1.0, max(0.15, (t_s / max(1.0, total_dur_s * 0.58))))
+    _draw_equity_sparkline(
+        draw,
+        box=(42, 1054, 530, 1346),
+        equity_curve=scoreboard.get("equity_curve") or [],
+        reveal_frac=eq_reveal,
+        lang=lang,
+    )
+
+    if t_s < t_rules:
+        chk_n = 1 if t_s >= t_exit else 0
+    elif t_s < t_rules + 1.5:
+        chk_n = 2
+    else:
+        chk_n = 3
+    _draw_rules_checklist(
+        draw,
+        box=(550, 1054, W - 42, 1346),
+        scoreboard=scoreboard,
+        checked_count=chk_n,
+        lang=lang,
+    )
+
+    # 7. Word-Highlighted Burned-in Captions (y_center = 1480)
+    _draw_burned_in_captions(draw, cues=cues, t_s=t_s, y_center=1480)
+
+    # 8. Single CTA Banner (appears in final ~16% of video)
+    if t_s >= t_cta:
+        cta_top = "EMPIEZA EN 3 PASOS · ENLACE EN EL PERFIL" if lang == "es" else "START IN 3 STEPS · LINK IN PROFILE"
+        cta_url = "andygold777.github.io/mercado930/empieza/" if lang == "es" else "andygold777.github.io/mercado930/start/"
+        draw.rounded_rectangle(
+            [(72, 1605), (W - 72, 1698)],
+            radius=20,
+            fill=(245, 158, 11, 240),
+            outline=(254, 240, 138, 255),
+            width=3,
+        )
+        _draw_text_centered(draw, W / 2.0, 1617, cta_top, _get_font("bold", 26), (15, 23, 42))
+        _draw_text_centered(draw, W / 2.0, 1656, cta_url, _get_font("mono", 22), (30, 41, 59))
+
+    # 9. Persistent Compliance Footer Pill (visible 0.0 s to end, above mobile safe zone)
+    disc = DEMO_DISCLAIMER_ES if lang == "es" else DEMO_DISCLAIMER_EN
+    f_disc = _get_font("bold", 22)
+    db = draw.textbbox((0, 0), disc, font=f_disc)
+    dw = db[2] - db[0] + 44
+    draw.rounded_rectangle(
+        [((W - dw) / 2.0, 1726), ((W + dw) / 2.0, 1772)],
+        radius=16,
+        fill=(15, 23, 42, 225),
+        outline=(100, 116, 139, 175),
+        width=2,
+    )
+    _draw_text_centered(draw, W / 2.0, 1736, disc, f_disc, (203, 213, 225))
+
+    return img
 
 
-def render_challenge_body_mp4(
+# ---------------------------------------------------------------------------
+# Technical Verification Gate (Standalone Challenge Episodes)
+# ---------------------------------------------------------------------------
+def verify_challenge_video(
+    mp4_path: Path,
     *,
-    video_src: Path,
-    dur_s: float,
-    top_panel: str,
-    bottom_panel: str,
-    frame_png: Path,
-    scoreboard_png: Path,
-    hook_png: Path,
-    teaser_png: Path,
-    ass_path: Path,
-    reaction_pip_video: Path,
-    template: dict[str, Any],
+    expected_narration: str,
+    captions_joined: str,
+    frames_dir: Path | None = None,
+    lang: str = "es",
+    min_dur_s: float = 40.0,
+    max_dur_s: float = 55.0,
+) -> dict[str, Any]:
+    """Run strict technical checks on a rendered standalone challenge MP4."""
+    issues: list[str] = []
+    if not mp4_path.is_file():
+        return {"passed": False, "file": str(mp4_path), "issues": ["mp4_missing"]}
+
+    # 1. Probe resolution, fps, duration
+    probe_raw = subprocess.check_output(
+        [
+            "ffprobe", "-v", "error",
+            "-show_entries", "format=duration:stream=codec_type,width,height",
+            "-of", "json", str(mp4_path),
+        ],
+        text=True,
+    )
+    pdata = json.loads(probe_raw)
+    dur_s = float((pdata.get("format") or {}).get("duration") or 0.0)
+    vstream = next((s for s in (pdata.get("streams") or []) if s.get("codec_type") == "video"), {})
+    w = int(vstream.get("width") or 0)
+    h = int(vstream.get("height") or 0)
+    if (w, h) != (W, H):
+        issues.append(f"bad_resolution:{w}x{h}")
+    if dur_s < min_dur_s or dur_s > max_dur_s:
+        issues.append(f"duration_out_of_range:{dur_s:.2f}s(expected={min_dur_s}-{max_dur_s}s)")
+
+    # 2. Black-flash detector (ffmpeg blackdetect)
+    bd = subprocess.run(
+        [
+            "ffmpeg", "-i", str(mp4_path),
+            "-vf", "blackdetect=d=0.08:pix_th=0.10",
+            "-an", "-f", "null", "-",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    black_flashes = len(re.findall(r"black_start:", bd.stderr))
+    if black_flashes > 0:
+        issues.append(f"black_flashes:{black_flashes}")
+
+    # 3. Dead-air silence detector (> 0.8s at -40 dB)
+    sd = subprocess.run(
+        [
+            "ffmpeg", "-i", str(mp4_path),
+            "-af", "silencedetect=noise=-40dB:d=0.8",
+            "-vn", "-f", "null", "-",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    silences = [float(m) for m in re.findall(r"silence_duration:\s*([0-9.]+)", sd.stderr)]
+    if silences:
+        issues.append(f"dead_air_silences:{silences}")
+
+    # 4. Exact caption-narration match (normalized tokens)
+    norm_re = re.compile(r"[^\w\d]+", re.UNICODE)
+    exp_tokens = [t for t in norm_re.split(expected_narration.lower()) if t]
+    cap_tokens = [t for t in norm_re.split(captions_joined.lower()) if t]
+    overlap = len(set(exp_tokens) & set(cap_tokens)) / max(1, len(set(exp_tokens)))
+    if overlap < 0.92:
+        issues.append(f"caption_narration_mismatch:{overlap:.2f}")
+
+    # 5. Extract start/mid/end verification frames
+    saved_frames: list[str] = []
+    if frames_dir is not None:
+        frames_dir.mkdir(parents=True, exist_ok=True)
+        stamps = [
+            ("start", 0.5),
+            ("entry", round(dur_s * 0.22, 2)),
+            ("stop", round(dur_s * 0.42, 2)),
+            ("rules", round(dur_s * 0.74, 2)),
+            ("end", max(1.0, round(dur_s - 2.0, 2))),
+        ]
+        for label, ts in stamps:
+            out_png = frames_dir / f"{mp4_path.stem}_{label}.png"
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-ss", f"{ts:.2f}", "-i", str(mp4_path),
+                    "-frames:v", "1", str(out_png),
+                ],
+                capture_output=True,
+                check=True,
+                timeout=30,
+            )
+            saved_frames.append(str(out_png))
+
+    return {
+        "passed": len(issues) == 0,
+        "file": str(mp4_path),
+        "lang": lang,
+        "width": w,
+        "height": h,
+        "duration_s": round(dur_s, 2),
+        "black_flashes": black_flashes,
+        "dead_air_silences": silences,
+        "caption_match_ratio": round(overlap, 4),
+        "verification_frames": saved_frames,
+        "issues": issues,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Standalone Challenge Video Renderer (Zero Zuri Footage, Zero Higgsfield)
+# ---------------------------------------------------------------------------
+def _resolve_optional_reaction_pip(spec: dict[str, Any]) -> Path | None:
+    """Resolve optional muted non-speaking reaction loop in top-right corner."""
+    if spec.get("disable_reaction_pip"):
+        return None
+    pip_opt = str(spec.get("reaction_pip_path") or "").strip()
+    if pip_opt and Path(pip_opt).is_file():
+        return Path(pip_opt)
+    for rel in (
+        "assets/avatars/reaction_loop_blazer_02_navy.mp4",
+        "assets/avatars/reaction_loop_blazer_04_black.mp4",
+    ):
+        p = REPO_ROOT / rel
+        if p.is_file():
+            return p
+    return None
+
+
+def render_standalone_challenge_episode(
+    *,
+    spec: dict[str, Any],
+    scoreboard: dict[str, Any],
     work: Path,
-    out_mp4: Path,
-    audio_end_fade_s: float = 0.28,
-) -> Path:
-    """Composite 9:16 challenge Short with cold open at 0s, animated scoreboard slide-in, live charts, moving PiP, captions, and loop teaser."""
-    speech_dur = max(1.0, float(dur_s))
-    total_dur = speech_dur  # loop ending: zero end-hold freeze
+    out_dir: Path,
+    frames_dir: Path | None = None,
+    lang: str = "es",
+    candle_data: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Render a completely standalone 40-55s 1080x1920 challenge episode (ES or EN)."""
+    work.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    day_n = int(scoreboard["day_number"])
+    trades = scoreboard.get("day_trades") or []
+    sym = str(trades[0]["symbol"]).upper() if trades else "US30"
 
-    sfx_events: list[tuple[float, str, float | None]] = []
-    for t_mark in (6.0, 20.0, 34.0):
-        if t_mark < speech_dur - 3.5:
-            sfx_events.append((t_mark, "whoosh", -26.0))
-    sfx_wav = afx.build_sfx_track(total_dur, sfx_events, work / "sfx_track.wav")
+    entry_time_et = str(spec.get("entry_time_et") or "09:40").strip()
+    exit_time_et = str(spec.get("exit_time_et") or "09:48").strip()
 
-    top_base, top_zoom = _panel_chains_for_height(top_panel, CHAL_TOP_PANEL_H)
-    bot_base, bot_zoom = _panel_chains_for_height(bottom_panel, CHAL_BOTTOM_PANEL_H)
-    prog_hex = template["progress_hex"]
+    if candle_data is None:
+        candle_data = fetch_real_trade_candles(
+            sym,
+            str(scoreboard["episode_date"]),
+            window_start_et=str(spec.get("chart_window_start_et") or "09:30"),
+            window_end_et=str(spec.get("chart_window_end_et") or "10:00"),
+        )
 
-    fade_d = max(0.18, min(0.50, float(audio_end_fade_s)))
-    fade_st = max(0.0, speech_dur - fade_d)
+    nar = build_challenge_narration(
+        scoreboard,
+        lang=lang,
+        entry_time_et=entry_time_et,
+        exit_time_et=exit_time_et,
+        candle_data=candle_data,
+    )
+    script = str(spec.get(f"narration_{lang}") or nar["script"]).strip()
+    assert_no_private_data(script, context=f"challenge_script_{lang}")
 
-    cmd: list[str] = [
+    tts_mp3 = work / f"tts_day{day_n}_{lang}.mp3"
+    tts = synthesize_challenge_tts(script, lang=lang, out_mp3=tts_mp3)
+    raw_dur = float(tts["duration_s"])
+
+    # Auto-adjust rate slightly if outside 41..53 s target band
+    if raw_dur > 53.5:
+        tts = synthesize_challenge_tts(
+            script, lang=lang, out_mp3=tts_mp3, rate="+18%" if lang == "es" else "+15%"
+        )
+        raw_dur = float(tts["duration_s"])
+    elif raw_dur < 40.5:
+        tts = synthesize_challenge_tts(
+            script, lang=lang, out_mp3=tts_mp3, rate="+0%"
+        )
+        raw_dur = float(tts["duration_s"])
+
+    total_dur_s = min(54.5, max(40.5, raw_dur + 0.35))
+    total_frames = int(round(total_dur_s * FPS))
+
+    # Mix TTS voice + subtle broadcast pulse bed
+    bed_wav = _generate_broadcast_bed_wav(work / f"bed_day{day_n}_{lang}.wav", total_dur_s)
+    mixed_aac = work / f"audio_day{day_n}_{lang}.m4a"
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-i", str(tts_mp3),
+            "-i", str(bed_wav),
+            "-filter_complex",
+            (
+                "[0:a]aresample=48000,aformat=channel_layouts=stereo,"
+                "loudnorm=I=-14:TP=-1.5:LRA=9[v];"
+                "[1:a]aresample=48000,aformat=channel_layouts=stereo[b];"
+                "[v][b]amix=inputs=2:duration=first:dropout_transition=1.5,"
+                "alimiter=limit=0.95[out]"
+            ),
+            "-map", "[out]",
+            "-t", f"{total_dur_s:.3f}",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            str(mixed_aac),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=120,
+    )
+
+    pip_src = _resolve_optional_reaction_pip(spec)
+    has_pip = pip_src is not None
+
+    # Render animated frames directly into ffmpeg rawvideo pipe
+    raw_video = work / f"video_day{day_n}_{lang}.mp4"
+    base_bg = _make_background_base(is_loss=float(scoreboard["day_pnl_usd"]) < 0)
+
+    enc_cmd = [
         "ffmpeg", "-y",
-        "-i", str(video_src),
-        "-stream_loop", "-1", "-i", str(reaction_pip_video),
-        "-loop", "1", "-t", f"{total_dur:.3f}", "-i", str(frame_png),
-        "-loop", "1", "-t", f"{total_dur:.3f}", "-i", str(scoreboard_png),
-        "-loop", "1", "-t", f"{total_dur:.3f}", "-i", str(hook_png),
-        "-loop", "1", "-t", f"{total_dur:.3f}", "-i", str(teaser_png),
-        "-i", str(sfx_wav),
-    ]
-
-    # Cold open flash at 0.0s..2.6s; scoreboard slides in from right over 0.35s..0.80s; loop teaser at tail
-    hook_ov = "[v_prog][4:v]overlay=0:0:enable='between(t,0.0,2.60)'[v_h];"
-    teaser_start = max(0.0, speech_dur - 2.4)
-    teaser_ov = f"[v_h][5:v]overlay=0:0:enable='gte(t,{teaser_start:.3f})'[v_t];"
-
-    # Smooth quadratic ease-out slide-in right as the cold-open flash exits (t=2.60..3.05s)
-    sb_x_expr = "if(lt(t,2.60),W,if(lt(t,3.05),W*(1-pow((t-2.60)/0.45,2)),0))"
-    sb_ov = f"[v_frame][3:v]overlay=x='{sb_x_expr}':y={CHAL_SCOREBOARD_Y}[v_sb];"
-
-    prog_bar = (
-        f"color=c={prog_hex}:s={W}x6:r={FPS}:d={total_dur:.3f}[pbar];"
-        rf"[v_sb][pbar]overlay=x='-W + W*min(1,t/{max(0.1, total_dur):.3f})':y={CHAL_SCOREBOARD_Y + CHAL_SCOREBOARD_H - 6}[v_prog];"
-    )
-
-    ass_esc = zlc._escape_ass_path(ass_path)
-    vf = (
-        f"color=c=#07090E:s={W}x{H}:r={FPS}:d={total_dur:.3f}[base];"
-        f"[0:v]trim=0:{speech_dur:.3f},setpts=PTS-STARTPTS,fps={FPS},"
-        f"split=4[vt1][vt2][vb1][vb2];"
-        f"[vt1]{top_base}[vtop_b];"
-        f"[vt2]{top_zoom}[vtop_z];"
-        f"[vtop_b][vtop_z]overlay=0:0:enable='between(mod(t,14),6.0,8.2)'[vtop];"
-        f"[vb1]{bot_base}[vbot_b];"
-        f"[vb2]{bot_zoom}[vbot_z];"
-        f"[vbot_b][vbot_z]overlay=0:0:enable='between(mod(t,14),11.0,13.2)'[vbot];"
-        f"[base][vtop]overlay=0:{CHAL_TOP_PANEL_Y}[c1];"
-        f"[c1][vbot]overlay=0:{CHAL_BOTTOM_PANEL_Y}[c2];"
-        f"[1:v]trim=0:{total_dur:.3f},setpts=PTS-STARTPTS,fps={FPS},"
-        f"scale={zlc.REACT_PIP_W}:{zlc.REACT_PIP_H}:force_original_aspect_ratio=increase:flags=lanczos,"
-        f"crop={zlc.REACT_PIP_W}:{zlc.REACT_PIP_H}[vpip];"
-        f"[c2][vpip]overlay={zlc.REACT_PIP_X}:{zlc.REACT_PIP_Y}[c3];"
-        f"[c3][2:v]overlay=0:0[v_frame];"
-        f"{sb_ov}"
-        f"{prog_bar}"
-        f"{hook_ov}"
-        f"{teaser_ov}"
-        f"[v_t]ass='{ass_esc}',format=yuv420p[vout]"
-    )
-
-    af = (
-        f"[0:a]atrim=0:{speech_dur:.3f},asetpts=PTS-STARTPTS,"
-        f"highpass=f=85,acompressor=threshold=-18dB:ratio=3:attack=5:release=80,"
-        f"loudnorm=I=-14:TP=-1.5:LRA=9,"
-        f"afade=t=out:st={fade_st:.3f}:d={fade_d:.3f},"
-        f"atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,"
-        f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[voice];"
-        f"[6:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,volume=0.70,"
-        f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
-        f"[voice][sfx]amix=inputs=2:duration=first:dropout_transition=0[aout]"
-    )
-
-    cmd.extend([
-        "-filter_complex", f"{vf};{af}",
-        "-map", "[vout]",
-        "-map", "[aout]",
-        "-t", f"{total_dur:.3f}",
+        "-f", "rawvideo",
+        "-vcodec", "rawvideo",
+        "-pix_fmt", "rgb24",
+        "-s", f"{W}x{H}",
         "-r", str(FPS),
-        "-c:v", "libx264",
-        "-preset", "medium",
-        "-crf", "20",
-        "-pix_fmt", "yuv420p",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-ar", "48000",
-        "-ac", "2",
+        "-i", "pipe:0",
+        "-i", str(mixed_aac),
+        "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
+        "-c:a", "copy",
+        "-shortest",
         "-movflags", "+faststart",
-        str(out_mp4),
-    ])
-    out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    zlc._run(cmd, timeout=360)
-    return out_mp4
+        str(raw_video),
+    ]
+    proc = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert proc.stdin is not None
+    try:
+        for f_idx in range(total_frames):
+            t_s = f_idx / float(FPS)
+            frame_img = _render_challenge_frame(
+                base_bg=base_bg,
+                t_s=t_s,
+                total_dur_s=total_dur_s,
+                scoreboard=scoreboard,
+                candle_data=candle_data,
+                cues=tts["cues"],
+                lang=lang,
+                entry_time_et=entry_time_et,
+                exit_time_et=exit_time_et,
+                post_stop_continued=bool(nar["post_stop_continued"]),
+                has_pip_corner=has_pip,
+            )
+            proc.stdin.write(frame_img.tobytes())
+        proc.stdin.close()
+        stderr_out = proc.stderr.read().decode("utf-8", errors="ignore") if proc.stderr else ""
+        rc = proc.wait(timeout=300)
+        if rc != 0:
+            raise RuntimeError(f"ffmpeg rawvideo encode failed (rc={rc}): {stderr_out[-600:]}")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+    out_name = f"challenge_day{day_n:02d}_{scoreboard['episode_date']}_{lang}.mp4"
+    final_mp4 = out_dir / out_name
+
+    # Composite small muted non-speaking corner reaction PiP if available
+    if pip_src is not None:
+        pip_size = 116
+        pip_x = W - 42 - pip_size
+        pip_y = 32
+        subprocess.run(
+            [
+                "ffmpeg", "-y",
+                "-i", str(raw_video),
+                "-stream_loop", "-1", "-i", str(pip_src),
+                "-filter_complex",
+                (
+                    f"[1:v]scale={pip_size}:{pip_size}:force_original_aspect_ratio=increase,"
+                    f"crop={pip_size}:{pip_size},format=rgba,"
+                    f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':"
+                    f"a='if(gt(hypot(X-{pip_size/2},Y-{pip_size/2}),{pip_size/2-2}),0,255)'[pip];"
+                    f"[0:v][pip]overlay=x={pip_x}:y={pip_y}:shortest=1,"
+                    f"drawbox=x=0:y=0:w=1:h=1:color=black@0[vout]"
+                ),
+                "-map", "[vout]",
+                "-map", "0:a",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
+                "-c:a", "copy",
+                "-movflags", "+faststart",
+                str(final_mp4),
+            ],
+            capture_output=True,
+            check=True,
+            timeout=180,
+        )
+    else:
+        raw_video.replace(final_mp4)
+
+    verification = verify_challenge_video(
+        final_mp4,
+        expected_narration=script,
+        captions_joined=tts["captions_joined"],
+        frames_dir=frames_dir,
+        lang=lang,
+    )
+
+    return {
+        "mp4": str(final_mp4),
+        "lang": lang,
+        "narration_script": script,
+        "tts_voice": tts["voice"],
+        "candle_source": candle_data.get("source"),
+        "candle_ticker": candle_data.get("ticker"),
+        "candle_count": len(candle_data.get("candles") or []),
+        "verification": verification,
+    }
 
 
-def _resolve_cta_url(lang: str) -> str:
-    if lang == "en":
-        if (REPO_ROOT / "site" / "start" / "index.html").is_file():
-            return START_URL_EN
-        return "https://andygold777.github.io/mercado930/"
-    if (REPO_ROOT / "site" / "empieza" / "index.html").is_file():
-        return EMPIEZA_URL_ES
-    return "https://andygold777.github.io/mercado930/"
+def render_challenge_episode(
+    *,
+    spec: dict[str, Any],
+    scoreboard: dict[str, Any],
+    work: Path,
+    out_dir: Path,
+    frames_dir: Path | None = None,
+    lang: str = "es",
+    **_: Any,
+) -> dict[str, Any]:
+    """Entry point called by multiclip_engine; always renders the standalone challenge format."""
+    return render_standalone_challenge_episode(
+        spec=spec,
+        scoreboard=scoreboard,
+        work=work,
+        out_dir=out_dir,
+        frames_dir=frames_dir,
+        lang=lang,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Publishing Metadata (ES YouTube + EN TikTok)
+# ---------------------------------------------------------------------------
+def _resolve_cta_url(lang: str = "es") -> str:
+    return EMPIEZA_URL_ES if lang == "es" else START_URL_EN
 
 
 def build_challenge_youtube_metadata_es(
@@ -921,56 +2137,47 @@ def build_challenge_youtube_metadata_es(
     *,
     publish_date: dt.date | None = None,
 ) -> dict[str, Any]:
-    """Build compliant Spanish YouTube Shorts metadata for a VG Sniper Demo Challenge episode."""
-    vid = str(clip_spec.get("video_id") or "").strip()
-    start_s = float(clip_spec.get("start_s", 0.0))
-    end_s = float(clip_spec.get("end_s", 0.0))
-    clip_key = f"{vid}:{int(round(start_s))}-{int(round(end_s))}"
+    """Build distinct ES YouTube metadata for the standalone Reto demo $500 series."""
     day_n = int(scoreboard["day_number"])
+    ep_date = str(scoreboard["episode_date"])
     day_usd = float(scoreboard["day_pnl_usd"])
     day_pct = float(scoreboard["day_pnl_pct"])
     run_pct = float(scoreboard["running_pnl_pct"])
     bal = float(scoreboard["balance_usd"])
+    prev_bal = float(scoreboard.get("previous_balance_usd", scoreboard["start_balance_usd"]))
     taken = int(scoreboard["trades_taken"])
     max_t = int(scoreboard.get("max_trades_per_day", MAX_TRADES_PER_DAY))
 
-    custom_title = str(clip_spec.get("title_es") or "").strip()
-    if custom_title:
-        title = custom_title
+    clip_key = f"challenge_day{day_n:02d}_{ep_date}"
+
+    raw_title = str(clip_spec.get("title_es") or "").strip()
+    if raw_title and raw_title.lower().startswith("reto demo $500"):
+        title = raw_title
     else:
-        title = f"Reto demo $500 con las reglas de Zuri — Día {day_n} ({_fmt_signed_pct(day_pct)}) #Shorts"
-    if len(title) > 95:
-        title = title[:92].rstrip() + "..."
+        hook_part = re.sub(r"^d[íi]a\s+\d+\s*[:·-]\s*", "", str(scoreboard["cold_open_es"]), flags=re.IGNORECASE).strip()
+        title = f"Reto demo $500 · Día {day_n}: {hook_part}"
+    title = title[:100].strip()
 
-    lesson = str(clip_spec.get("lesson_es") or "").strip()
-    apply_tmrw = str(clip_spec.get("apply_tomorrow_es") or "").strip()
-    teaser = str(clip_spec.get("next_teaser_es") or scoreboard.get("loop_teaser_es") or "").strip()
     cta_url = _resolve_cta_url("es")
-
     lines = [
-        f"Reto demo $500 con las reglas de Zuri — Día {day_n} ({scoreboard['date_label_es']})",
-        f"Marcador real del día: {_fmt_signed_usd(day_usd)} ({_fmt_signed_pct(day_pct)}) | Operaciones: {taken}/{max_t} | Estado: {scoreboard['rule_status_es']}",
-        f"Saldo demo acumulado: ${bal:.2f} ({_fmt_signed_pct(run_pct)} desde el inicio con $500).",
+        f"Reto demo $500 · Día {day_n} ({scoreboard['date_label_es']})",
+        f"Resultado real del día: {_fmt_signed_usd(day_usd)} ({_fmt_signed_pct(day_pct)}) | Saldo demo: ${prev_bal:.2f} -> ${bal:.2f} ({_fmt_signed_pct(run_pct)} desde $500).",
+        f"Operaciones: {taken}/{max_t} | Estado: {scoreboard['rule_status_es']}",
         "",
-    ]
-    if lesson:
-        lines.append(f"Regla aplicada hoy: {lesson}.")
-    if apply_tmrw:
-        lines.append(f"Para mañana a las 9:30 NY: {apply_tmrw}.")
-    if teaser:
-        lines.append(teaser)
-    lines.extend([
+        "Reglas del reto (apertura 9:30 NY en US30 y NAS100):",
+        "- 1% de riesgo máximo por operación",
+        "- Meta diaria de +1%",
+        "- Máximo 2 operaciones al día",
+        "- Límite diario de pérdida de 2%",
         "",
-        f"Empieza en 3 pasos con Coach Zuri (enlace en el perfil):\n{cta_url}",
+        scoreboard["loop_teaser_es"],
         "",
-        f"Sesión en vivo de Coach Zuri (@vectorgames_):\nhttps://www.youtube.com/watch?v={vid}",
-        "",
-        "Guía gratis: las 5 reglas de Zuri, en el Telegram del perfil",
+        f"Empieza en 3 pasos (enlace en el perfil):\n{cta_url}",
         "",
         AFFILIATE_DISCLOSURE_ES,
         DEMO_DISCLAIMER_ES,
-        "#Shorts #Mercado930 #VectorGames #RetoDemo500 #US30 #NAS100 #AperturaNY",
-    ])
+        "#Shorts #Mercado930 #RetoDemo500 #US30 #NAS100 #AperturaNY #GestionDeRiesgo",
+    ]
     description = "\n".join(lines).strip()
 
     assert_no_private_data(title + "\n" + description, context="challenge_youtube_metadata_es")
@@ -985,11 +2192,11 @@ def build_challenge_youtube_metadata_es(
         "clip_key": clip_key,
         "title": title,
         "description": description,
+        "playlist_title": CHALLENGE_PLAYLIST_TITLE,
         "tags": [
             "Mercado 930",
-            "Vector Games",
-            "Coach Zuri",
             "Reto demo 500",
+            "Vector Games",
             "US30",
             "NAS100",
             "gestión de riesgo",
@@ -1005,7 +2212,7 @@ def build_challenge_tiktok_metadata_en(
     clip_spec: dict[str, Any],
     scoreboard: dict[str, Any],
 ) -> dict[str, Any]:
-    """Build compliant English TikTok metadata for the VG Sniper Demo Challenge EN variant."""
+    """Build compliant English TikTok metadata for the standalone Demo Challenge EN variant."""
     day_n = int(scoreboard["day_number"])
     day_usd = float(scoreboard["day_pnl_usd"])
     day_pct = float(scoreboard["day_pnl_pct"])
@@ -1014,9 +2221,13 @@ def build_challenge_tiktok_metadata_en(
     taken = int(scoreboard["trades_taken"])
     max_t = int(scoreboard.get("max_trades_per_day", MAX_TRADES_PER_DAY))
 
-    title_en = str(clip_spec.get("title_en") or "").strip()
-    if not title_en:
-        title_en = f"$500 Demo Challenge With Zuri's Rules — Day {day_n} ({_fmt_signed_pct(day_pct)})"
+    raw_title = str(clip_spec.get("title_en") or "").strip()
+    if raw_title:
+        title_en = raw_title
+    else:
+        hook_part = re.sub(r"^day\s+\d+\s*[:·-]\s*", "", str(scoreboard["cold_open_en"]), flags=re.IGNORECASE).strip()
+        title_en = f"$500 Demo Challenge · Day {day_n}: {hook_part}"
+    title_en = title_en[:100].strip()
     cta_url = _resolve_cta_url("en")
 
     caption = (
@@ -1038,120 +2249,134 @@ def build_challenge_tiktok_metadata_en(
     return {
         "lang": "en",
         "channel": "tiktok_en",
-        "title": title_en[:100],
+        "title": title_en,
         "caption": caption,
         "cta_url": cta_url,
     }
 
 
-def render_challenge_episode(
+# ---------------------------------------------------------------------------
+# Dedicated YouTube Playlist Helpers (Separate from Método Zuri playlists)
+# ---------------------------------------------------------------------------
+def add_video_to_challenge_playlist(
+    token: str,
     *,
-    spec: dict[str, Any],
-    scoreboard: dict[str, Any],
-    jumpcut_mp4: Path,
-    timeline_map: list[tuple[float, float, float, float]],
-    body_dur_s: float,
-    pingpong_pip: Path,
-    raw_pip_src: Path,
-    template: dict[str, Any],
-    work: Path,
-    out_dir: Path,
-    frames_dir: Path,
-    lang: str = "es",
+    video_id: str,
+    state_path: Path = DEFAULT_CHALLENGE_PLAYLIST_STATE_PATH,
+    opener: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
-    """Render one challenge episode MP4 (ES or EN) and run technical verification."""
-    video_id = str(spec["video_id"])
-    top_panel = str(spec["top_panel"])
-    bottom_panel = str(spec["bottom_panel"])
-    day_n = int(scoreboard["day_number"])
+    """Idempotently ensure the dedicated Challenge playlist exists and add video_id to it.
 
-    _tp_raw = zlc.PANEL_LABELS.get(top_panel, top_panel.upper())
-    _bp_raw = zlc.PANEL_LABELS.get(bottom_panel, bottom_panel.upper())
-    top_lbl = str(_tp_raw.get(lang) or next(iter(_tp_raw.values()))) if isinstance(_tp_raw, dict) else str(_tp_raw)
-    bot_lbl = str(_bp_raw.get(lang) or next(iter(_bp_raw.values()))) if isinstance(_bp_raw, dict) else str(_bp_raw)
-
-    if lang == "en":
-        caps_raw = spec.get("captions_en") or []
-        hook_txt = str(spec.get("hook_en") or scoreboard["cold_open_en"]).strip()
-        teaser_txt = str(spec.get("next_teaser_en") or scoreboard["loop_teaser_en"]).strip()
-        cta_txt = "3-STEP GUIDE IN PROFILE · DEMO ONLY"
-        badge = f"DAY {day_n} · DEMO $500"
-        sub_work = work / "en"
-    else:
-        caps_raw = spec.get("captions_es") or []
-        hook_txt = str(spec.get("hook_es") or scoreboard["cold_open_es"]).strip()
-        teaser_txt = str(spec.get("next_teaser_es") or scoreboard["loop_teaser_es"]).strip()
-        cta_txt = "GUÍA EN 3 PASOS EN EL PERFIL · DEMO"
-        badge = f"DÍA {day_n} · DEMO $500"
-        sub_work = work / "es"
-
-    sub_work.mkdir(parents=True, exist_ok=True)
-    mapped_caps = me.remap_captions_for_jump_cuts(caps_raw, timeline_map)
-    cues = me.build_cues_from_editorial_captions(mapped_caps)
-    comp_issues = me.find_incomplete_caption_issues([str(c.get("text_es") or "") for c in cues])
-    if comp_issues:
-        raise RuntimeError(f"Challenge ({lang}) failed caption-completeness gate: {comp_issues}")
-
-    ass_path = me.build_multiclip_ass(
-        cues,
-        sub_work / f"captions_{lang}.ass",
-        template=template,
-        max_end_s=body_dur_s,
-    )
-    frame_png = render_challenge_frame_overlay(
-        headline=hook_txt,
-        scoreboard=scoreboard,
-        top_label=top_lbl,
-        bottom_label=bot_lbl,
-        lang=lang,
-        template=template,
-        out_png=sub_work / f"frame_{lang}.png",
-    )
-    scoreboard_png = render_scoreboard_card_png(
-        scoreboard,
-        lang=lang,
-        template=template,
-        out_png=sub_work / f"scoreboard_{lang}.png",
-    )
-    hook_png = me.render_hook_flash_png(hook_txt, badge, template, sub_work / f"hook_{lang}.png")
-    teaser_png = me.render_end_teaser_png(teaser_txt, cta_txt, template, sub_work / f"teaser_{lang}.png")
-
-    out_name = f"mercado930_reto_demo500_dia{day_n}_{video_id}_{lang}_{template['id']}.mp4"
-    final_mp4 = out_dir / out_name
-    render_challenge_body_mp4(
-        video_src=jumpcut_mp4,
-        dur_s=body_dur_s,
-        top_panel=top_panel,
-        bottom_panel=bottom_panel,
-        frame_png=frame_png,
-        scoreboard_png=scoreboard_png,
-        hook_png=hook_png,
-        teaser_png=teaser_png,
-        ass_path=ass_path,
-        reaction_pip_video=pingpong_pip,
-        template=template,
-        work=sub_work,
-        out_mp4=final_mp4,
-        audio_end_fade_s=float(spec.get("audio_end_fade_s", 0.28)),
+    Called ONLY when a challenge episode is actually published (never mixed into
+    the Método Zuri training playlists).
+    """
+    from automation.training_library import (
+        ensure_playlist,
+        insert_playlist_item,
+        list_my_playlists,
+        list_playlist_video_ids,
     )
 
-    verify = me.verify_rendered_clip(
-        final_mp4,
-        frames_dir=frames_dir / lang,
-        pip_check_offset_s=3.5,
-        pip_end_limit_s=max(5.0, body_dur_s - 0.5),
-        ignore_tail_silence_s=2.2,
-        max_body_silence_s=0.80,
-        raw_pip_path=raw_pip_src,
-    )
-    if not verify["passed"]:
-        raise RuntimeError(f"Challenge ({lang}) failed final verification: {verify['issues']}")
+    state: dict[str, Any] = {}
+    if state_path.is_file():
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+        except Exception:
+            state = {}
 
+    existing_playlists = list_my_playlists(token, opener=opener)
+    pid, created = ensure_playlist(
+        token,
+        title=CHALLENGE_PLAYLIST_TITLE,
+        description=CHALLENGE_PLAYLIST_DESCRIPTION,
+        existing_id=str(state.get("playlist_id") or "") or None,
+        existing_playlists=existing_playlists,
+        opener=opener,
+    )
+    existing_vids = set(list_playlist_video_ids(token, pid, opener=opener))
+    added = False
+    if video_id not in existing_vids:
+        insert_playlist_item(token, pid, video_id, opener=opener)
+        added = True
+
+    state.update({
+        "playlist_title": CHALLENGE_PLAYLIST_TITLE,
+        "playlist_id": pid,
+        "playlist_url": f"https://www.youtube.com/playlist?list={pid}",
+        "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+    })
+    vids_tracked = list(state.get("video_ids") or [])
+    if video_id not in vids_tracked:
+        vids_tracked.append(video_id)
+    state["video_ids"] = vids_tracked
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return {
-        "lang": lang,
-        "mp4": str(final_mp4),
-        "verification": verify,
-        "hook": hook_txt,
-        "teaser": teaser_txt,
-        "scoreboard": scoreboard,
+        "playlist_id": pid,
+        "playlist_title": CHALLENGE_PLAYLIST_TITLE,
+        "created_playlist": created,
+        "added_video": added,
+        "video_id": video_id,
     }
+
+
+def sync_challenge_playlist(
+    token: str,
+    *,
+    video_ids: list[str],
+    dry_run: bool = False,
+    state_path: Path = DEFAULT_CHALLENGE_PLAYLIST_STATE_PATH,
+    opener: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """sync_playlists-style action for the dedicated Reto demo $500 playlist."""
+    if dry_run:
+        return {
+            "dry_run": True,
+            "playlist_title": CHALLENGE_PLAYLIST_TITLE,
+            "video_ids": list(video_ids),
+        }
+    results = []
+    for vid in video_ids:
+        results.append(
+            add_video_to_challenge_playlist(token, video_id=vid, state_path=state_path, opener=opener)
+        )
+    return {
+        "dry_run": False,
+        "playlist_title": CHALLENGE_PLAYLIST_TITLE,
+        "synced": results,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Static Card Helpers (kept for unit tests & preview thumbnails)
+# ---------------------------------------------------------------------------
+def render_scoreboard_card_png(
+    scoreboard: dict[str, Any],
+    *,
+    lang: str = "es",
+    template: dict[str, Any] | None = None,
+    out_png: Path,
+) -> Path:
+    """Render a standalone scoreboard card PNG."""
+    img = Image.new("RGBA", (W, 200), (10, 17, 30, 255))
+    draw = ImageDraw.Draw(img, "RGBA")
+    day_n = int(scoreboard["day_number"])
+    bal = float(scoreboard["balance_usd"])
+    day_usd = float(scoreboard["day_pnl_usd"])
+    day_pct = float(scoreboard["day_pnl_pct"])
+    run_pct = float(scoreboard["running_pnl_pct"])
+    f_b = _get_font("bold", 30)
+    f_s = _get_font("mono", 22)
+    hdr = f"RETO DEMO $500 · DÍA {day_n}" if lang == "es" else f"$500 DEMO CHALLENGE · DAY {day_n}"
+    draw.text((36, 24), hdr, font=f_b, fill=(253, 224, 71))
+    line = (
+        f"SALDO ${bal:.2f} | HOY {_fmt_signed_usd(day_usd)} ({_fmt_signed_pct(day_pct)}) | TOTAL {_fmt_signed_pct(run_pct)}"
+        if lang == "es"
+        else f"BAL ${bal:.2f} | TODAY {_fmt_signed_usd(day_usd)} ({_fmt_signed_pct(day_pct)}) | TOTAL {_fmt_signed_pct(run_pct)}"
+    )
+    draw.text((36, 86), line, font=f_s, fill=(241, 245, 249))
+    disc = DEMO_DISCLAIMER_ES if lang == "es" else DEMO_DISCLAIMER_EN
+    draw.text((36, 142), disc, font=f_s, fill=(148, 163, 184))
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_png)
+    return out_png

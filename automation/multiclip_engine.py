@@ -3124,17 +3124,6 @@ def validate_edit_plan(plan: dict[str, Any]) -> list[str]:
         if not isinstance(c, dict):
             errors.append(f"{prefix}:not_object")
             continue
-        for req in ("video_id", "start_s", "end_s", "render_mode", "blazer_id", "top_panel", "bottom_panel", "hook_es", "lesson_es", "apply_tomorrow_es", "captions_es"):
-            if c.get(req) in (None, "", []):
-                errors.append(f"{prefix}:missing_{req}")
-        try:
-            st = float(c.get("start_s", 0.0))
-            en = float(c.get("end_s", 0.0))
-            if en <= st + 10.0:
-                errors.append(f"{prefix}:invalid_range({st}..{en})")
-        except (TypeError, ValueError):
-            errors.append(f"{prefix}:non_numeric_timestamps")
-
         mode = str(c.get("render_mode") or "")
         if mode not in {"host_zuri_clip", "zuri_pip_series", "reaction", "challenge_episode"}:
             errors.append(f"{prefix}:invalid_render_mode:{mode}")
@@ -3151,6 +3140,20 @@ def validate_edit_plan(plan: dict[str, Any]) -> list[str]:
                 priv_leaks = cs.find_private_data_leaks(json.dumps(c, ensure_ascii=False))
                 if priv_leaks:
                     errors.append(f"{prefix}:private_data_leak:{priv_leaks}")
+        else:
+            # Pure Coach Zuri lesson clips must NEVER mix in challenge overlays or scoreboards.
+            if c.get("challenge_scoreboard"):
+                errors.append(f"{prefix}:non_challenge_clip_has_challenge_scoreboard")
+            for req in ("video_id", "start_s", "end_s", "render_mode", "blazer_id", "top_panel", "bottom_panel", "hook_es", "lesson_es", "apply_tomorrow_es", "captions_es"):
+                if c.get(req) in (None, "", []):
+                    errors.append(f"{prefix}:missing_{req}")
+            try:
+                st = float(c.get("start_s", 0.0))
+                en = float(c.get("end_s", 0.0))
+                if en <= st + 10.0:
+                    errors.append(f"{prefix}:invalid_range({st}..{en})")
+            except (TypeError, ValueError):
+                errors.append(f"{prefix}:non_numeric_timestamps")
 
         blazer = str(c.get("blazer_id") or "")
         short_blazer = "_".join(blazer.split("_")[:2]) if "_" in blazer else blazer
@@ -3546,18 +3549,71 @@ def render_from_edit_plan(
         rank = int(spec.get("rank") or (idx + 1))
         if only_rank is not None and rank != only_rank:
             continue
-        video_id = str(spec["video_id"])
-        start_s = float(spec["start_s"])
-        end_s = float(spec["end_s"])
+        video_id = str(spec.get("video_id") or "")
+        start_s = float(spec.get("start_s") or 0.0)
+        end_s = float(spec.get("end_s") or 0.0)
         mode = str(spec["render_mode"])
         tpl_id = str(spec.get("template_id") or VISUAL_TEMPLATES[idx % len(VISUAL_TEMPLATES)]["id"])
         template = templates_by_id.get(tpl_id, VISUAL_TEMPLATES[idx % len(VISUAL_TEMPLATES)])
         macro_meta = spec.get("macro_news") if isinstance(spec.get("macro_news"), dict) else None
         series_badge = str(spec.get("series_badge") or spec.get("series_badge_es") or (macro_meta.get("series_badge_es") if macro_meta else "") or f"PARTE {rank} DE {total}").strip()
-        top_panel = str(spec["top_panel"])
-        bottom_panel = str(spec["bottom_panel"])
         work = work_root / f"clip_{rank:02d}"
         work.mkdir(parents=True, exist_ok=True)
+
+        if mode == "challenge_episode":
+            # Completely standalone format: NEVER downloads or mixes Coach Zuri footage/voice.
+            import challenge_series as cs
+            sb = cs.refresh_challenge_scoreboard_from_broker(spec["challenge_scoreboard"])
+            cs.assert_challenge_hooks_match(spec, spec["challenge_scoreboard"], sb)
+            es_res = cs.render_standalone_challenge_episode(
+                spec=spec,
+                scoreboard=sb,
+                work=work,
+                out_dir=out_dir,
+                frames_dir=frames_dir,
+                lang="es",
+            )
+            en_mp4_path = None
+            en_meta = None
+            en_verify = None
+            if spec.get("render_en"):
+                en_res = cs.render_standalone_challenge_episode(
+                    spec=spec,
+                    scoreboard=sb,
+                    work=work / "en",
+                    out_dir=out_dir,
+                    frames_dir=frames_dir,
+                    lang="en",
+                )
+                en_mp4_path = en_res["mp4"]
+                en_verify = en_res["verification"]
+                en_meta = cs.build_challenge_tiktok_metadata_en(spec, sb)
+            rendered_clips.append({
+                "rank": rank,
+                "series_badge": f"DÍA {int(sb['day_number'])} · DEMO $500",
+                "video_id": video_id or f"challenge_day{int(sb['day_number']):02d}",
+                "render_mode": mode,
+                "template_id": template["id"],
+                "blazer_id": str(spec.get("blazer_id") or ""),
+                "start_s": start_s,
+                "end_s": end_s,
+                "cold_open_at_zero": True,
+                "loop_ending": True,
+                "standalone_challenge": True,
+                "challenge_scoreboard": sb,
+                "candle_source": es_res.get("candle_source"),
+                "candle_ticker": es_res.get("candle_ticker"),
+                "narration_es": es_res.get("narration_script"),
+                "en_mp4": en_mp4_path,
+                "en_verification": en_verify,
+                "en_metadata": en_meta,
+                "mp4": es_res["mp4"],
+                "verification": es_res["verification"],
+            })
+            continue
+
+        top_panel = str(spec["top_panel"])
+        bottom_panel = str(spec["bottom_panel"])
 
         seg_exact = work / f"{video_id}_{int(start_s)}_{int(end_s)}_exact.mp4"
         src_cached = str(spec.get("source_segment_path") or "").strip()
@@ -3608,72 +3664,6 @@ def render_from_edit_plan(
             **({"preserve_end_tail_s": float(spec["preserve_end_tail_s"])} if spec.get("preserve_end_tail_s") else {}),
         )
 
-        if mode == "challenge_episode":
-            import challenge_series as cs
-            sb = cs.refresh_challenge_scoreboard_from_broker(spec["challenge_scoreboard"])
-            cs.assert_challenge_hooks_match(spec, spec["challenge_scoreboard"], sb)
-            es_res = cs.render_challenge_episode(
-                spec=spec,
-                scoreboard=sb,
-                jumpcut_mp4=jumpcut_mp4,
-                timeline_map=timeline_map,
-                body_dur_s=body_dur_s,
-                pingpong_pip=pingpong_pip,
-                raw_pip_src=raw_pip_src,
-                template=template,
-                work=work,
-                out_dir=out_dir,
-                frames_dir=frames_dir,
-                lang="es",
-            )
-            en_mp4_path = None
-            en_meta = None
-            en_verify = None
-            if spec.get("render_en"):
-                en_res = cs.render_challenge_episode(
-                    spec=spec,
-                    scoreboard=sb,
-                    jumpcut_mp4=jumpcut_mp4,
-                    timeline_map=timeline_map,
-                    body_dur_s=body_dur_s,
-                    pingpong_pip=pingpong_pip,
-                    raw_pip_src=raw_pip_src,
-                    template=template,
-                    work=work,
-                    out_dir=out_dir,
-                    frames_dir=frames_dir,
-                    lang="en",
-                )
-                en_mp4_path = en_res["mp4"]
-                en_verify = en_res["verification"]
-                en_meta = cs.build_challenge_tiktok_metadata_en(spec, sb)
-            rendered_clips.append({
-                "rank": rank,
-                "series_badge": f"DÍA {int(sb['day_number'])} · DEMO $500",
-                "video_id": video_id,
-                "render_mode": mode,
-                "template_id": template["id"],
-                "blazer_id": spec["blazer_id"],
-                "reaction_pip_source": str(raw_pip_src),
-                "start_s": start_s,
-                "end_s": end_s,
-                "top_panel": top_panel,
-                "bottom_panel": bottom_panel,
-                "hook_type": str(spec.get("hook_type") or "").strip().lower() or None,
-                "cold_open_at_zero": True,
-                "loop_ending": True,
-                "challenge_scoreboard": sb,
-                "en_mp4": en_mp4_path,
-                "en_verification": en_verify,
-                "en_metadata": en_meta,
-                "hook_es": str(spec["hook_es"]).strip(),
-                "lesson_es": str(spec["lesson_es"]).strip(),
-                "apply_tomorrow_es": str(spec["apply_tomorrow_es"]).strip(),
-                "summary_en": spec.get("summary_en", ""),
-                "mp4": es_res["mp4"],
-                "verification": es_res["verification"],
-            })
-            continue
 
         mapped_caps = remap_captions_for_jump_cuts(spec["captions_es"], timeline_map)
         cues = build_cues_from_editorial_captions(mapped_caps)
