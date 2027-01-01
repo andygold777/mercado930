@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2027-01-01T19:00:50.191558+00:00",
+  "updated_at": "2027-01-01T19:01:31.227496+00:00",
   "days": {
     "2027-01-01": [
       {
@@ -31,17 +31,18 @@
         "uploaded_at": "2027-01-01T18:30:09.284348+00:00"
       },
       {
-        "clip_key": "u3NiIE_QvNY:3113-3165",
+        "clip_key": "u3NiIE_QvNY:3113-3164",
         "video_id": "u3NiIE_QvNY",
         "start_s": 3112.6,
-        "end_s": 3164.6,
-        "youtube_video_id": "kRxlSyVzJCg",
+        "end_s": 3164.24,
+        "youtube_video_id": "g4qE-6yl_GQ",
         "title": "Deja de buscar 10% al día: el plan de 1% de Coach Zuri (Parte 3/3) #Shorts",
-        "publish_at_utc": "2027-01-01T23:04:00Z",
-        "publish_at_ast": "2027-01-01T19:04:00-04:00",
+        "publish_at_utc": null,
+        "publish_at_ast": null,
         "series_badge": "PARTE 3/3",
         "template_id": "crimson_pulse",
-        "uploaded_at": "2027-01-01T18:30:11.460390+00:00"
+        "uploaded_at": "2027-01-01T19:01:31.227442+00:00",
+        "replaces_youtube_video_id": "kRxlSyVzJCg"
       }
     ]
   },
@@ -59,19 +60,6 @@
       "template_id": "midnight_gold",
       "uploaded_at": "2027-01-01T18:30:09.284348+00:00"
     },
-    "u3NiIE_QvNY:3113-3165": {
-      "clip_key": "u3NiIE_QvNY:3113-3165",
-      "video_id": "u3NiIE_QvNY",
-      "start_s": 3112.6,
-      "end_s": 3164.6,
-      "youtube_video_id": "kRxlSyVzJCg",
-      "title": "Deja de buscar 10% al día: el plan de 1% de Coach Zuri (Parte 3/3) #Shorts",
-      "publish_at_utc": "2027-01-01T23:04:00Z",
-      "publish_at_ast": "2027-01-01T19:04:00-04:00",
-      "series_badge": "PARTE 3/3",
-      "template_id": "crimson_pulse",
-      "uploaded_at": "2027-01-01T18:30:11.460390+00:00"
-    },
     "Or3PKqruydQ:2461-2501": {
       "clip_key": "Or3PKqruydQ:2461-2501",
       "video_id": "Or3PKqruydQ",
@@ -85,6 +73,20 @@
       "template_id": "obsidian_emerald",
       "uploaded_at": "2027-01-01T19:00:50.191490+00:00",
       "replaces_youtube_video_id": "RxOTihW29Co"
+    },
+    "u3NiIE_QvNY:3113-3164": {
+      "clip_key": "u3NiIE_QvNY:3113-3164",
+      "video_id": "u3NiIE_QvNY",
+      "start_s": 3112.6,
+      "end_s": 3164.24,
+      "youtube_video_id": "g4qE-6yl_GQ",
+      "title": "Deja de buscar 10% al día: el plan de 1% de Coach Zuri (Parte 3/3) #Shorts",
+      "publish_at_utc": null,
+      "publish_at_ast": null,
+      "series_badge": "PARTE 3/3",
+      "template_id": "crimson_pulse",
+      "uploaded_at": "2027-01-01T19:01:31.227442+00:00",
+      "replaces_youtube_video_id": "kRxlSyVzJCg"
     }
   },
   "replaced": [
@@ -102,6 +104,21 @@
       "uploaded_at": "2027-01-01T18:30:07.044318+00:00",
       "replaced_at": "2027-01-01T19:00:50.191490+00:00",
       "replaced_by_youtube_video_id": "lZBrz19SV7E"
+    },
+    {
+      "clip_key": "u3NiIE_QvNY:3113-3165",
+      "video_id": "u3NiIE_QvNY",
+      "start_s": 3112.6,
+      "end_s": 3164.6,
+      "youtube_video_id": "kRxlSyVzJCg",
+      "title": "Deja de buscar 10% al día: el plan de 1% de Coach Zuri (Parte 3/3) #Shorts",
+      "publish_at_utc": "2027-01-01T23:04:00Z",
+      "publish_at_ast": "2027-01-01T19:04:00-04:00",
+      "series_badge": "PARTE 3/3",
+      "template_id": "crimson_pulse",
+      "uploaded_at": "2027-01-01T18:30:11.460390+00:00",
+      "replaced_at": "2027-01-01T19:01:31.227442+00:00",
+      "replaced_by_youtube_video_id": "g4qE-6yl_GQ"
     }
   ]
 }
