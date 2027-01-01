@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "updated_at": "2027-01-01T22:25:00+00:00",
+  "updated_at": "2027-01-01T22:34:54.993Z",
   "channel_id": "UCMMRqgos55yR-7Eu-t7Fd7A",
   "source_channel_id": "UC5XXALyV0HwtjbGwiDtuGGA",
   "master_playlist": {
     "title": "Curso gratis: Método Coach Zuri en español (todas las lecciones)",
     "description": "Biblioteca ordenada de mini-entrenamientos en español basados en las sesiones en vivo de Coach Zuri (@vectorgames_) sobre SPX, NAS100, US30, la apertura de las 9:30 NY y la gestión de riesgo del 1%.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
-    "playlist_id": null,
-    "playlist_url": null
+    "playlist_id": "PLULjsBPg-tnk",
+    "playlist_url": "https://www.youtube.com/playlist?list=PLULjsBPg-tnk"
   },
   "modules": [
     {
@@ -18,8 +18,8 @@
       "playlist_title": "Método Zuri en español · Módulo 1: Mentalidad y gestión de riesgo",
       "summary": "Cómo proteger tu capital arriesgando máximo 1% (o 0.5%), calibrar el lotaje en cuenta demo y evitar que una pérdida normal controle tus emociones.",
       "playlist_description": "Aprende las bases de mentalidad y gestión de riesgo que enseña Coach Zuri en vivo: arriesgar máximo 1% o 0.5%, practicar primero en demo y aceptar una pérdida normal sin operar por impulso.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
-      "playlist_id": null,
-      "playlist_url": null
+      "playlist_id": "PLZpI85f-Kiwk",
+      "playlist_url": "https://www.youtube.com/playlist?list=PLZpI85f-Kiwk"
     },
     {
       "id": "modulo-2-apertura-930",
@@ -29,8 +29,8 @@
       "playlist_title": "Método Zuri en español · Módulo 2: La apertura de las 9:30 NY",
       "summary": "Rutina antes de la campana de las 9:30 NY: leer el mapa diario, definir el riesgo antes del clic y no entrar a ciegas en los primeros segundos.",
       "playlist_description": "Domina la preparación previa a la apertura de las 9:30 NY con el enfoque de Coach Zuri: mapa de niveles, tamaño de lote definido antes del clic y calma frente a la volatilidad inicial.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
-      "playlist_id": null,
-      "playlist_url": null
+      "playlist_id": "PLahW5Lg_3BiE",
+      "playlist_url": "https://www.youtube.com/playlist?list=PLahW5Lg_3BiE"
     },
     {
       "id": "modulo-3-confirmacion-entradas",
@@ -40,8 +40,8 @@
       "playlist_title": "Método Zuri en español · Módulo 3: Confirmación y entradas",
       "summary": "Por qué Coach Zuri empareja SPX con US30 y NAS100, espera el retroceso y confirma la señal ATM antes de apretar el botón.",
       "playlist_description": "Entrena la lectura de confirmación del método de Coach Zuri: emparejar SPX con US30 y NAS100, esperar el retroceso y respetar la señal ATM antes de ejecutar.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
-      "playlist_id": null,
-      "playlist_url": null
+      "playlist_id": "PLNKfXS8AxPsc",
+      "playlist_url": "https://www.youtube.com/playlist?list=PLNKfXS8AxPsc"
     },
     {
       "id": "modulo-4-cuando-no-operar",
@@ -51,8 +51,8 @@
       "playlist_title": "Método Zuri en español · Módulo 4: Cuándo NO operar",
       "summary": "Identificar días de rango comprimido o días trampa en US30, SPX y NAS100 para reducir el lote o quedarse fuera y cuidar la cuenta.",
       "playlist_description": "Saber cuándo NO entrar protege tu capital. En este módulo verás cómo Coach Zuri detecta rangos estrechos y días trampa en US30, SPX y NAS100 para evitar sobrelotear o forzar entradas.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
-      "playlist_id": null,
-      "playlist_url": null
+      "playlist_id": "PLYBJqeyi3dzM",
+      "playlist_url": "https://www.youtube.com/playlist?list=PLYBJqeyi3dzM"
     },
     {
       "id": "modulo-5-operaciones-en-vivo",
@@ -62,8 +62,8 @@
       "playlist_title": "Método Zuri en español · Módulo 5: Revisión de operaciones en vivo",
       "summary": "Ejemplos reales de sesiones en vivo de Coach Zuri aplicando confirmación entre índices y disciplina en la apertura de Nueva York.",
       "playlist_description": "Repasa análisis y clases en vivo de Coach Zuri en la apertura de Nueva York para ver cómo se aplican en tiempo real la lectura de índices y la gestión de riesgo.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
-      "playlist_id": null,
-      "playlist_url": null
+      "playlist_id": "PLI76Ux885gXw",
+      "playlist_url": "https://www.youtube.com/playlist?list=PLI76Ux885gXw"
     }
   ],
   "lessons": [
