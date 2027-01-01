@@ -5254,6 +5254,261 @@ def _posted_key(lang: str, slot: str = "") -> str:
     return f"{base}:{slot_key}" if slot_key else base
 
 
+PUBLISHED_DAYS_DIR = Path(__file__).resolve().parent / "state" / "published_days"
+YT_API_BASE = "https://www.googleapis.com/youtube/v3"
+
+
+def published_days_path(lang: str, marker_dir: Path | None = None) -> Path:
+    base = "en" if (lang or "").strip().lower() == "en" else "es"
+    root = Path(marker_dir) if marker_dir is not None else PUBLISHED_DAYS_DIR
+    return root / f"{base}.json"
+
+
+def load_published_days(lang: str, marker_dir: Path | None = None) -> dict[str, dict]:
+    path = published_days_path(lang, marker_dir=marker_dir)
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def record_published_day(
+    lang: str,
+    now: dt.datetime,
+    *,
+    video_id: str = "",
+    title: str = "",
+    title_format_id: str = "",
+    episode_number: int = 0,
+    topic: str = "",
+    slot: str = "",
+    marker_dir: Path | None = None,
+) -> Path:
+    """Persist a committed per-day AST upload marker and title/episode history."""
+    path = published_days_path(lang, marker_dir=marker_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    days = load_published_days(lang, marker_dir=marker_dir)
+    today = ast_date_str(now)
+    days[today] = {
+        "video_id": str(video_id or ""),
+        "title": str(title or "").strip(),
+        "title_format_id": str(title_format_id or "").strip(),
+        "episode_number": int(episode_number or 0),
+        "topic": str(topic or "").strip(),
+        "slot": str(slot or "").strip(),
+        "published_at": _to_ast(now).astimezone(dt.timezone.utc).isoformat(),
+    }
+    # Retain last 60 days so the file stays compact while supporting 14+ day anti-repeat.
+    keep = sorted(days.keys())[-60:]
+    trimmed = {k: days[k] for k in keep}
+    path.write_text(json.dumps(trimmed, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def recent_published_titles(
+    lang: str,
+    now: dt.datetime | None = None,
+    *,
+    days: int = 14,
+    marker_dir: Path | None = None,
+    ledger_path: Path | None = None,
+) -> set[str]:
+    """Return normalized lowercase titles published in the last N AST days."""
+    local_today = _to_ast(now).date()
+    cutoff = local_today - dt.timedelta(days=max(1, int(days)))
+    seen: set[str] = set()
+    for day_str, info in load_published_days(lang, marker_dir=marker_dir).items():
+        if not isinstance(info, dict):
+            continue
+        try:
+            d = dt.date.fromisoformat(str(day_str)[:10])
+        except Exception:
+            continue
+        if d >= cutoff:
+            t = str(info.get("title") or "").strip().lower()
+            if t:
+                seen.add(t)
+    raw = _read_ledger_raw(ledger_path)
+    for item in (raw.get("recent_titles") or [])[-days:]:
+        if isinstance(item, dict):
+            t = str(item.get("title") or "").strip().lower()
+        else:
+            t = str(item or "").strip().lower()
+        if t:
+            seen.add(t)
+    return seen
+
+
+def next_episode_number_for_lang(
+    lang: str,
+    *,
+    marker_dir: Path | None = None,
+    ledger_path: Path | None = None,
+) -> int:
+    """Return the next monotonically increasing episode number for lang (never stuck at 1)."""
+    days = load_published_days(lang, marker_dir=marker_dir)
+    max_ep = 0
+    for info in days.values():
+        if isinstance(info, dict):
+            try:
+                max_ep = max(max_ep, int(info.get("episode_number") or 0))
+            except Exception:
+                pass
+    max_ep = max(max_ep, len(days))
+    raw = _read_ledger_raw(ledger_path)
+    try:
+        max_ep = max(max_ep, int(raw.get("episode_number") or 0))
+    except Exception:
+        pass
+    return max_ep + 1
+
+
+def select_rotating_topic(
+    lang: str,
+    now: dt.datetime,
+    preferred_topic: str = "",
+    *,
+    marker_dir: Path | None = None,
+) -> str:
+    """Pick a topic from TOPIC_LABELS that avoids repeating yesterday's campaign topic."""
+    import v9_highlights as _v9
+
+    keys = list(_v9.TOPIC_LABELS.keys())
+    if not keys:
+        return "spx_pairing"
+    days = load_published_days(lang, marker_dir=marker_dir)
+    recent_topics: list[str] = []
+    for day_str in sorted(days.keys())[-3:]:
+        info = days.get(day_str)
+        if isinstance(info, dict):
+            t = str(info.get("topic") or "").strip()
+            if t:
+                recent_topics.append(t)
+    pref = (preferred_topic or "").strip()
+    if pref in keys and (not recent_topics or pref != recent_topics[-1]):
+        return pref
+    fresh = [k for k in keys if k not in recent_topics[-2:]] or [k for k in keys if k != (recent_topics[-1] if recent_topics else "")] or keys
+    idx = _to_ast(now).date().toordinal() % len(fresh)
+    return fresh[idx]
+
+
+def ensure_non_repeating_title(
+    candidate_title: str,
+    lang: str,
+    *,
+    asset: str = "SPX",
+    topic: str = "spx_pairing",
+    episode_number: int = 1,
+    seed: str = "",
+    recent_titles: set[str] | None = None,
+    ledger: dict | None = None,
+) -> tuple[str, str]:
+    """Ensure the chosen YouTube title has not been used in recent_titles (14-day window)."""
+    import v9_highlights as _v9
+
+    used = {str(t or "").strip().lower() for t in (recent_titles or set()) if str(t or "").strip()}
+    clean = (candidate_title or "").strip()[:100]
+    if clean and clean.lower() not in used:
+        return clean, ""
+
+    lang_key = "en" if (lang or "").strip().lower() == "en" else "es"
+    formats = _v9.TITLE_FORMATS_EN if lang_key == "en" else _v9.TITLE_FORMATS_ES
+    topics_to_try = [topic] + [k for k in _v9.TOPIC_LABELS.keys() if k != topic]
+    assets_to_try = [(asset or "SPX").upper()] + [a for a in ("SPX", "NAS100", "US30") if a != (asset or "SPX").upper()]
+    start_idx = _v9._stable_idx(seed or f"{lang_key}|{topic}|{episode_number}", len(formats), salt=f"dedup-{lang_key}")
+
+    for t_key in topics_to_try:
+        for a_key in assets_to_try:
+            for offset in range(len(formats)):
+                fmt = formats[(start_idx + offset) % len(formats)]
+                try:
+                    cand, fmt_id = _v9.render_youtube_title(
+                        lang_key,
+                        asset=a_key,
+                        topic=t_key,
+                        episode_number=episode_number,
+                        seed=seed,
+                        ledger=ledger,
+                        format_override=fmt["id"],
+                    )
+                except Exception:
+                    continue
+                if lang_key == "es":
+                    try:
+                        assert_no_english_leak(cand)
+                    except Exception:
+                        continue
+                if cand.strip().lower() not in used:
+                    return cand[:100], fmt_id
+    # Guaranteed fallback with episode number if all templates collided.
+    suffix = f" (#{max(1, int(episode_number)):02d})"
+    base = clean[: 100 - len(suffix)].rstrip()
+    return f"{base}{suffix}", "episode_dedup"
+
+
+def youtube_api_posted_today(
+    lang: str,
+    now: dt.datetime,
+    *,
+    opener=None,
+) -> bool:
+    """Return True if the authenticated YouTube channel already has an upload published today (AST).
+    Uses YouTube Data API channels.list(mine=true) + playlistItems.list (real-time, no RSS lag)."""
+    if not yt_secrets_present(lang):
+        return False
+    today = ast_date_str(now)
+    open_fn = opener or urllib.request.urlopen
+    try:
+        token = refresh_youtube_token(lang=lang)
+        ch_req = urllib.request.Request(
+            f"{YT_API_BASE}/channels?part=contentDetails&mine=true&maxResults=1",
+            method="GET",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        )
+        with open_fn(ch_req, timeout=20) as resp:
+            ch_data = json.loads(resp.read().decode("utf-8"))
+        items = ch_data.get("items") or []
+        if not items:
+            return False
+        uploads_id = str(
+            ((items[0].get("contentDetails") or {}).get("relatedPlaylists") or {}).get("uploads") or ""
+        ).strip()
+        if not uploads_id:
+            return False
+        pl_url = (
+            f"{YT_API_BASE}/playlistItems?"
+            + urllib.parse.urlencode({"part": "contentDetails,snippet", "playlistId": uploads_id, "maxResults": "10"})
+        )
+        pl_req = urllib.request.Request(
+            pl_url,
+            method="GET",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        )
+        with open_fn(pl_req, timeout=20) as resp:
+            pl_data = json.loads(resp.read().decode("utf-8"))
+        for item in pl_data.get("items") or []:
+            cd = item.get("contentDetails") or {}
+            snip = item.get("snippet") or {}
+            raw_pub = str(cd.get("videoPublishedAt") or snip.get("publishedAt") or "").strip()
+            if not raw_pub:
+                continue
+            try:
+                parsed = dt.datetime.fromisoformat(raw_pub.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=dt.timezone.utc)
+                if parsed.astimezone(AST_TZ).date().isoformat() == today:
+                    return True
+            except Exception:
+                continue
+    except Exception as exc:
+        log(f"YouTube Data API dedup check skipped for {lang}: {exc}")
+        return False
+    return False
+
+
 def youtube_channel_posted_today(
     channel_id: str,
     now: dt.datetime,
@@ -5295,28 +5550,42 @@ def posted_short_today(
     slot: str = "",
     *,
     check_rss: bool | None = None,
+    check_api: bool | None = None,
+    check_marker: bool | None = None,
     rss_fetch_fn=None,
+    api_check_fn=None,
+    marker_dir: Path | None = None,
 ) -> bool:
+    """Enforce strictly 1 Short per AST day per language across ALL slots.
+    Checks: (1) cached ledger across all slots, (2) committed per-day marker,
+    (3) real-time YouTube Data API uploads list, (4) public YouTube RSS feed."""
     data = _read_ledger_raw(ledger_path)
     posted = data.get(POST_LIVE_STATE_KEY) or {}
     today = ast_date_str(now)
     base_key = "en" if lang == "en" else "es"
     if isinstance(posted, dict):
-        if slot:
-            if str(posted.get(_posted_key(lang, slot)) or "") == today:
+        # Strictly 1/day per language: any slot posted today blocks all other slots today.
+        if str(posted.get(base_key) or "") == today:
+            return True
+        for k, v in posted.items():
+            if str(v or "") == today and (k == base_key or str(k).startswith(f"{base_key}:")):
                 return True
-            # Treat midday_recap and default daily key as equivalent so cron + external dispatch never double-post.
-            if slot == "midday_recap" and str(posted.get(base_key) or "") == today:
-                return True
-        else:
-            if str(posted.get(base_key) or "") == today:
-                return True
-            if str(posted.get(_posted_key(lang, "midday_recap")) or "") == today:
-                return True
-    # Live YouTube RSS check prevents duplicates even if the Actions cache is cold or evicted.
+    # Committed per-day marker prevents duplicates even when Actions cache is cold/evicted.
+    do_marker = (ledger_path is None) if check_marker is None else bool(check_marker)
+    if do_marker:
+        days = load_published_days(base_key, marker_dir=marker_dir)
+        if today in days:
+            return True
+    # Real-time YouTube Data API check (no RSS lag) across ALL slots.
+    do_api = (ledger_path is None) if check_api is None else bool(check_api)
+    if do_api:
+        api_fn = api_check_fn or youtube_api_posted_today
+        if api_fn(base_key, now):
+            return True
+    # Live YouTube RSS check across ALL slots (never bypassed for morning_open/evening_zuri).
     do_rss = (ledger_path is None) if check_rss is None else bool(check_rss)
-    if do_rss and (not slot or slot == "midday_recap"):
-        if youtube_channel_posted_today(youtube_channel_id_for_lang(lang), now, fetch_fn=rss_fetch_fn):
+    if do_rss:
+        if youtube_channel_posted_today(youtube_channel_id_for_lang(base_key), now, fetch_fn=rss_fetch_fn):
             return True
     return False
 
@@ -5330,12 +5599,10 @@ def record_posted_short(lang: str, now: dt.datetime, ledger_path: Path | None = 
     posted = dict(raw.get(POST_LIVE_STATE_KEY) or {})
     today = ast_date_str(now)
     base_key = "en" if lang == "en" else "es"
+    # Always record base_key so every slot sees that today's Short is already posted.
+    posted[base_key] = today
     if slot:
         posted[_posted_key(lang, slot)] = today
-        if slot == "midday_recap":
-            posted[base_key] = today
-    else:
-        posted[base_key] = today
     ledger[POST_LIVE_STATE_KEY] = posted
     v9.save_ledger(ledger, target)
 
@@ -5980,17 +6247,46 @@ def main(argv=None) -> int:
                 str(meta.get("utm_shirt_key") or meta.get("andres_shirt") or "shirt"),
             )
             meta["utm_content"] = utm_content
-        caption = tiktok_caption(lang, meta.get("mode") or mode_used, video_for_copy, utm_content=utm_content)
+        ep_num = next_episode_number_for_lang(lang)
+        rot_topic = select_rotating_topic(lang, now, preferred_topic=str(meta.get("topic") or ""))
+        meta["episode_number"] = ep_num
+        meta["topic"] = rot_topic
+        recent_titles_14d = recent_published_titles(lang, now, days=14)
+        import v9_highlights as _v9_rot
+        _v9_ledger = _v9_rot.load_ledger()
+        caption = tiktok_caption(
+            lang,
+            meta.get("mode") or mode_used,
+            video_for_copy,
+            topic=rot_topic,
+            episode_number=ep_num,
+            utm_content=utm_content,
+        )
         snippet = youtube_snippet(
             lang,
             meta.get("mode") or mode_used,
             video_for_copy,
-            topic=str(meta.get("topic") or "spx_pairing"),
+            topic=rot_topic,
+            episode_number=ep_num,
+            seed=f"{today_iso}|{lang}|ep{ep_num}|{rot_topic}|{slot or 'default'}",
+            ledger=_v9_ledger,
             utm_content=utm_content,
             story_angle=str(meta.get("story_angle") or story_angle or ""),
             format_used=str(meta.get("format_used") or ""),
             session=str(slot or ""),
         )
+        dedup_title, dedup_fmt = ensure_non_repeating_title(
+            str(snippet.get("title") or ""),
+            lang,
+            topic=rot_topic,
+            episode_number=ep_num,
+            seed=f"{today_iso}|{lang}|ep{ep_num}|{rot_topic}",
+            recent_titles=recent_titles_14d,
+            ledger=_v9_ledger,
+        )
+        snippet["title"] = dedup_title
+        if dedup_fmt:
+            snippet["title_format_id"] = dedup_fmt
     if meta.get("series_name") and meta.get("cta_caption"):
         s_name = str(meta["series_name"]).strip()
         base_title = str(snippet.get("title") or "").strip()
@@ -6100,13 +6396,28 @@ def main(argv=None) -> int:
 
     upload_mp4 = out_dir / "video.mp4" if (out_dir / "video.mp4").exists() else out_dir / "short.mp4"
     if yt_secrets_present(lang):
+        if args.scheduled and posted_short_today(lang, now, slot=slot):
+            log(f"pre-upload dedup skip: {lang} Short already posted for {ast_date_str(now)} AST")
+            return 0
         try:
-            if meta.get("engine_version") == "v10_studio":
-                yt = upload_youtube_snippet(upload_mp4, snippet, thumbnail_path=thumb_path_for_upload, lang=lang)
-            else:
-                yt = upload_to_youtube(upload_mp4, lang, meta.get("mode") or "recap", video_for_copy, thumbnail_path=thumb_path_for_upload)
+            # Always upload the constructed snippet so rotated titles, episode numbers,
+            # and utm_campaign values are preserved for viral clipping and studio renders alike.
+            yt = upload_youtube_snippet(upload_mp4, snippet, thumbnail_path=thumb_path_for_upload, lang=lang)
             meta["youtube_id"] = yt.get("id")
             log(f"YouTube Short uploaded: {yt.get('id')}")
+            try:
+                record_published_day(
+                    lang,
+                    now,
+                    video_id=str(yt.get("id") or ""),
+                    title=str(snippet.get("title") or ""),
+                    title_format_id=str(snippet.get("title_format_id") or ""),
+                    episode_number=int(meta.get("episode_number") or 0),
+                    topic=str(meta.get("topic") or ""),
+                    slot=str(slot or ""),
+                )
+            except Exception as marker_err:
+                log(f"could not record published day marker: {marker_err}")
             comment = post_youtube_first_comment(
                 str(yt.get("id") or ""),
                 lang,
