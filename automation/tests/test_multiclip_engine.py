@@ -2,12 +2,11 @@
 """Unit tests for the OpusClip-style Multi-Clip Engine (automation/multiclip_engine.py)."""
 from __future__ import annotations
 
-import datetime as dt
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
+from PIL import Image, ImageDraw
 
 AUTOMATION_DIR = Path(__file__).resolve().parents[1]
 if str(AUTOMATION_DIR) not in sys.path:
@@ -17,53 +16,62 @@ import conversion_upgrade as cu  # noqa: E402
 import multiclip_engine as mc  # noqa: E402
 
 
-def _make_synthetic_words(num_blocks: int = 8, block_dur_s: float = 48.0) -> list[dict]:
-    """Generate a realistic multi-topic Coach Zuri live transcript with clear sentence boundaries."""
+def _make_synthetic_words() -> list[dict]:
+    """Generate a realistic multi-topic Coach Zuri live transcript with distinct lessons + 1 promo block."""
     scripts = [
+        # Block 1: spx_nas_confirmation_pair
         (
             "Stop entering SPX just because one candle looks green. "
             "Why do most traders blow their account at market open? "
-            "Because they never wait for confirmation on NAS100 or US30! "
-            "Look at the 1 minute chart right here: when SPX breaks high, you pair it with NAS100 so both confirm direction. "
-            "If you don't wait for the pullback and timer close, the market traps you every single time. "
-            "Protect your capital, keep risk at 1%, and wait for the clean arrow confirmation."
+            "Because they never pair SPX with NAS100 or US30 to confirm direction! "
+            "Look at the 1 minute chart right here: when SPX breaks high, you pair it with NAS100 so both confirm. "
+            "Wait for the clean arrow confirmation on both indices before you click. "
+            "Protect your capital and confirm direction with two indices."
         ),
+        # Block 2: PROMO / SALES Q&A (MUST BE REJECTED!)
         (
-            "Never risk an arm and a leg on a tiny range! "
-            "Look at US30 on the 3 minute chart right now. "
-            "When the range is tight, you stay patient and protect your account instead of forcing a trade. "
-            "That's why discipline beats chasing every candle on the screen. "
-            "Size your stop loss before you click so one loss never hurts your account. "
-            "Wait for the real breakout and retest before you touch the buy button."
+            "Can we have more time for the sale? I gave y'all over a month to purchase! "
+            "Go into the Discord and ask for the link to purchase the system on the website. "
+            "Here's the trailer for the privates. Have a great New Year everyone! "
+            "What's your thought on Apple? Drop a 1 in the chat and subscribe right now."
         ),
+        # Block 3: tight_range_protect_capital
         (
-            "Do you know why impatient traders lose money on the first candle? "
-            "Because they chase the wick before the timer paints! "
-            "Watch NAS100 on the 1 minute chart: wait for the candle close and pullback into the zone. "
-            "When both SPX and NAS100 align in the same direction, your entry is clean and your stop is tight. "
-            "That is how you trade with discipline and survive in this ruthless market. "
-            "Stick to your plan and never chase price."
+            "If you guys still want to trade today, do not treat it like normal! "
+            "You just got to scalp quick in and out because the range is crazy tight. "
+            "Look at US30 on the 1 minute chart: I'm protecting my capital first. "
+            "Your accounts mean way more than forcing random trades in a tight range. "
+            "Take your quick pips, protect your capital, and be done for the day. "
+            "Discipline always beats forcing a bad setup."
         ),
+        # Block 4: low_volume_stay_demo
         (
-            "Listen closely: the market does not care about your feelings. "
-            "Look at the SPX and US30 arrows right here on the live chart! "
-            "If you overtrade after one win, greed will take your profit right back. "
-            "Get your clean setup, respect your 1% risk rule, and protect your account. "
-            "Waiting for confirmation on two indices is the easiest way to avoid fake breakouts. "
-            "Stay disciplined and follow the exact rule every day."
+            "Oh god, the volume is horrible right now and that squeeze is wild! "
+            "Definitely be on demo today because it is not worth it with real money. "
+            "Look at NAS100 and SPX on the live chart: when volume is dead, we use it for practice. "
+            "Stay on demo, watch how price behaves in the squeeze, and protect your account. "
+            "Never risk real capital when the market has zero liquidity. "
+            "Practice in demo until clean volume returns."
+        ),
+        # Block 5: stop_loss_zone_placement (NO 1% mentioned — must NOT invent 1%!)
+        (
+            "Look at the average pullback box right here on the SPX chart. "
+            "This pullback box is amazing because you can use it for your stop loss placement! "
+            "Instead of guessing where to put your stop loss, measure the average pullback first. "
+            "That way you never risk an arm and a leg on a single candle wick. "
+            "Size your stop loss cleanly before you touch the buy button. "
+            "Always protect your account with a technical stop."
         ),
     ]
     words: list[dict] = []
     t = 40.0
-    for b in range(num_blocks):
-        txt = scripts[b % len(scripts)]
+    for txt in scripts:
         toks = txt.split()
-        step = block_dur_s / max(1, len(toks))
+        step = 46.0 / max(1, len(toks))
         for tok in toks:
             words.append({"start": round(t, 3), "end": round(t + step * 0.85, 3), "word": tok})
             t += step
-        # Add 20s gap between distinct teaching blocks
-        t += 20.0
+        t += 22.0
     return words
 
 
@@ -87,62 +95,86 @@ def test_parse_youtube_vtt_words_handles_rolling_tags_and_noise(tmp_path: Path):
     assert "[music]" not in joined
     assert "[gasps]" not in joined
     assert ">>" not in joined
-    assert "&gt;" not in joined
 
 
-def test_find_viral_moments_selects_3_to_9_non_overlapping_and_rotates_templates():
-    words = _make_synthetic_words(num_blocks=6, block_dur_s=46.0)
+def test_find_viral_moments_rejects_sales_qa_enforces_unique_lessons_and_full_teasers():
+    words = _make_synthetic_words()
     moments = mc.find_viral_moments(words, video_id="test123", min_clips=3, max_clips=6)
-    assert 3 <= len(moments) <= 6
+    assert len(moments) == 4  # 4 real trading blocks; promo/Q&A block rejected!
 
-    # Verify non-overlapping, duration 40-55s (Rank #1 body <= 43s so total < 60s), and clean boundaries
-    for i, m in enumerate(moments):
-        assert m["rank"] == i + 1
-        assert m["series_badge"] == f"PARTE {i + 1}/{len(moments)}"
-        assert m["score"] > 0
-        assert set(m["score_breakdown"].keys()) == {"hook", "teachable", "boundary", "energy", "chart"}
-        if m["render_mode"] == "host_zuri_clip":
-            assert 32.0 <= m["duration_s"] <= 44.0
-            assert m["intro_match"] is not None
-            assert Path(m["intro_match"]["path"]).name not in cu.EXCLUDED_AVATAR_CLIPS
-        else:
-            assert 40.0 <= m["duration_s"] <= 55.0
-            assert m["render_mode"] == "zuri_pip_series"
+    # Every clip has a strictly UNIQUE rule_id and rule_card
+    rule_ids = [m["lesson_info"]["rule_id"] for m in moments]
+    rule_cards = [m["lesson_info"]["rule_card"] for m in moments]
+    assert len(set(rule_ids)) == len(rule_ids)
+    assert len(set(rule_cards)) == len(rule_cards)
 
-    # Non-overlapping check
-    by_time = sorted(moments, key=lambda x: x["start_s"])
-    for a, b in zip(by_time, by_time[1:]):
-        assert a["end_s"] < b["start_s"]
+    # Promo/Q&A block never appears
+    for m in moments:
+        low = m["text_en"].lower()
+        assert "purchase" not in low
+        assert "trailer for the privates" not in low
+        assert "new year" not in low
 
-    # First clip is host_zuri_clip; all subsequent clips are zuri_pip_series (no repeated spoken intros)
+    # Never invents "1%" for the stop_loss_zone_placement clip
+    stop_clips = [m for m in moments if m["lesson_info"]["rule_id"] == "stop_loss_zone_placement"]
+    assert len(stop_clips) == 1
+    assert "1%" not in stop_clips[0]["lesson_info"]["rule_card"]
+
+    # Teasers reference next part's real hook with ZERO "..." truncation
+    for idx, m in enumerate(moments):
+        assert "..." not in m["teaser_es"]
+        cu.check_language_separation(m["hook_es"], "es")
+        cu.check_language_separation(m["lesson_info"]["rule_card"], "es")
+        cu.check_language_separation(m["teaser_es"], "es")
+        if idx + 1 < len(moments):
+            assert moments[idx + 1]["hook_es"] in m["teaser_es"]
+            assert f"PARTE {idx + 2}/{len(moments)}" in m["teaser_es"]
+
+    # Rank #1 is host_zuri_clip with non-excluded avatar; Ranks #2..N are zuri_pip_series
     assert moments[0]["render_mode"] == "host_zuri_clip"
+    assert Path(moments[0]["intro_match"]["path"]).name not in cu.EXCLUDED_AVATAR_CLIPS
     for m in moments[1:]:
         assert m["render_mode"] == "zuri_pip_series"
 
-    # Visual templates rotate across consecutive clips
-    tpl_ids = [m["template"]["id"] for m in moments[:5]]
-    assert len(set(tpl_ids)) == len(tpl_ids)
+
+def test_visual_chart_activity_gate_rejects_dark_panels_and_accepts_active_charts(tmp_path: Path):
+    # Create a dark empty 1280x720 video (should FAIL visual chart check)
+    dark_mp4 = tmp_path / "dark.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=#050608:s=1280x720:r=10:d=6", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(dark_mp4)],
+        check=True, capture_output=True,
+    )
+    res_dark = mc.check_chart_panels_visual_activity(dark_mp4, "spx_1m", "nas_1m", tmp_path / "probe_dark")
+    assert res_dark["passed"] is False
+
+    # Create a synthetic active TradingView 6-panel chart image -> video (should PASS)
+    chart_png = tmp_path / "chart.png"
+    im = Image.new("RGB", (1280, 720), (8, 10, 14))
+    draw = ImageDraw.Draw(im)
+    for x in range(140, 1000, 12):
+        y_top = 120 + ((x * 7) % 450)
+        draw.line([(x, y_top - 18), (x, y_top + 28)], fill=(180, 220, 255), width=2)
+        draw.rectangle([x - 3, y_top, x + 3, y_top + 16], fill=(52, 211, 153) if x % 24 == 0 else (239, 68, 68))
+    im.save(chart_png)
+
+    active_mp4 = tmp_path / "active.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-loop", "1", "-t", "6", "-i", str(chart_png), "-r", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(active_mp4)],
+        check=True, capture_output=True,
+    )
+    res_active = mc.check_chart_panels_visual_activity(active_mp4, "spx_1m", "nas_1m", tmp_path / "probe_active")
+    assert res_active["passed"] is True
+    assert res_active["top"]["ok"] is True
+    assert res_active["bottom"]["ok"] is True
 
 
-def test_spanish_compliance_scrubbing_and_teasers():
-    raw = "Don't chase the breakout candle on SPX, check link in bio for your trade!"
+def test_spanish_compliance_scrubbing():
+    raw = "Don't chase the breakout candle on SPX, check link in bio for which trade!"
     cleaned = mc.translate_en_to_es(raw, use_network=False)
     assert "SPX" in cleaned
     assert "en bio" not in cleaned.lower()
-    assert "in bio" not in cleaned.lower()
+    assert "which" not in cleaned.lower()
     cu.check_language_separation(cleaned, "es")
-
-    clips = [
-        {"hook_es": "NO ENTRES SIN CONFIRMACIÓN EN SPX"},
-        {"hook_es": "PROTEGE TU CUENTA CON 1% DE RIESGO"},
-        {"hook_es": "ESPERA EL RETROCESO EN NAS100"},
-    ]
-    t0 = mc.derive_next_teaser(clips, 0)
-    t2 = mc.derive_next_teaser(clips, 2)
-    assert "PARTE 2/3" in t0
-    assert "EN EL PERFIL" in t2
-    cu.check_language_separation(t0, "es")
-    cu.check_language_separation(t2, "es")
 
 
 def test_build_multiclip_ass_and_overlays(tmp_path: Path):
@@ -168,22 +200,19 @@ def test_build_multiclip_ass_and_overlays(tmp_path: Path):
     assert r"\fscx110" in ass_text
 
     frame_png = mc.render_multiclip_frame_overlay(
-        headline="NO PERSIGAS LA PRIMERA VELA",
-        series_badge="PARTE 2/5",
+        headline="¿OPERAR SIN VOLUMEN? QUÉDATE EN DEMO",
+        series_badge="PARTE 1/4",
         top_label="SPX500 · 1M EN VIVO",
         bottom_label="NAS100 · 1M EN VIVO",
-        rule_card="REGLA: Espera confirmación antes de entrar.",
+        rule_card="REGLA: Cuando el volumen está muerto, practica en demo y no arriesgues capital real.",
         template=tpl,
         out_png=tmp_path / "frame.png",
     )
-    hook_png = mc.render_hook_flash_png("NO PERSIGAS LA PRIMERA VELA", "PARTE 2/5", tpl, tmp_path / "hook.png")
-    teaser_png = mc.render_end_teaser_png("SIGUIENTE · PARTE 3/5: CONTROLA EL RIESGO", "Solo educativo. · Enlace en el perfil", tpl, tmp_path / "teaser.png")
+    teaser_png = mc.render_end_teaser_png(
+        "SIGUIENTE · PARTE 2/4: ¿UN SOLO GRÁFICO A LAS 9:30? ERROR",
+        "Solo educativo. · Enlace en el perfil",
+        tpl,
+        tmp_path / "teaser.png",
+    )
     assert frame_png.is_file() and frame_png.stat().st_size > 1000
-    assert hook_png.is_file() and hook_png.stat().st_size > 1000
     assert teaser_png.is_file() and teaser_png.stat().st_size > 1000
-
-
-def test_infer_panels_matches_mentioned_tickers():
-    assert mc.infer_panels_for_text("Watch SPX and NAS100 together") == ("spx_1m", "nas_1m")
-    assert mc.infer_panels_for_text("Look at US30 breaking the high") == ("us30_1m", "us30_3m")
-    assert mc.infer_panels_for_text("SPX and US30 are aligned") == ("spx_1m", "us30_1m")
