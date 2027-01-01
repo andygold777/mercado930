@@ -47,6 +47,8 @@ TRADINGVIEW_URL = "https://www.tradingview.com/?share_your_love=andreshiguera777
 CALC_ES = "https://andygold777.github.io/mercado930/es/calculadora/"
 CALC_EN = "https://andygold777.github.io/mercado930/calculator/"
 TELEGRAM_URL = "https://t.me/mercado930"
+EMPIEZA_ES = "https://andygold777.github.io/mercado930/empieza/"
+START_EN = "https://andygold777.github.io/mercado930/start/"
 
 # Exact slug -> destination. Query strings never choose the target.
 DESTINATIONS: dict[str, str] = {
@@ -57,6 +59,8 @@ DESTINATIONS: dict[str, str] = {
     "calc_es": CALC_ES,
     "calc_en": CALC_EN,
     "tg": TELEGRAM_URL,
+    "empieza": EMPIEZA_ES,
+    "start": START_EN,
 }
 
 ALLOWED_SLUGS = frozenset(DESTINATIONS)

@@ -39,9 +39,42 @@ TOKEN_ENV = "MERCADO930_BOT_TOKEN"
 API_ROOT = "https://api.telegram.org"
 
 CALC_STEP1 = (
-    "https://andygold777.github.io/mercado930/es/calculadora/"
-    "?utm_source=telegram&utm_medium=welcome_bot&utm_campaign=step1_calc"
+    "https://207-246-95-46.sslip.io/go/calc_es"
+    "?src=telegram&utm_source=telegram&utm_medium=welcome_bot&utm_campaign=start_funnel&utm_content=tg_start_calc"
 )
+EMPIEZA_START_URL = (
+    "https://207-246-95-46.sslip.io/go/empieza"
+    "?src=telegram&utm_source=telegram&utm_medium=welcome_bot&utm_campaign=start_funnel&utm_content=tg_start_empieza"
+)
+CRUCIAL_START_URL = (
+    "https://207-246-95-46.sslip.io/go/cm"
+    "?src=telegram&utm_source=telegram&utm_medium=welcome_bot&utm_campaign=start_funnel&utm_content=tg_start_crucial"
+)
+VGLIVE_START_URL = (
+    "https://207-246-95-46.sslip.io/go/vglive"
+    "?src=telegram&utm_source=telegram&utm_medium=welcome_bot&utm_campaign=start_funnel&utm_content=tg_start_vglive"
+)
+EMPIEZA_FOLLOWUP_URL = (
+    "https://207-246-95-46.sslip.io/go/empieza"
+    "?src=telegram_24h&utm_source=telegram&utm_medium=followup_24h&utm_campaign=start_funnel&utm_content=tg_24h_empieza"
+)
+CRUCIAL_FOLLOWUP_URL = (
+    "https://207-246-95-46.sslip.io/go/cm"
+    "?src=telegram_24h&utm_source=telegram&utm_medium=followup_24h&utm_campaign=start_funnel&utm_content=tg_24h_crucial"
+)
+VGLIVE_FOLLOWUP_URL = (
+    "https://207-246-95-46.sslip.io/go/vglive"
+    "?src=telegram_24h&utm_source=telegram&utm_medium=followup_24h&utm_campaign=start_funnel&utm_content=tg_24h_vglive"
+)
+CALC_FOLLOWUP_URL = (
+    "https://207-246-95-46.sslip.io/go/calc_es"
+    "?src=telegram_24h&utm_source=telegram&utm_medium=followup_24h&utm_campaign=start_funnel&utm_content=tg_24h_calc"
+)
+EMPIEZA_PINNED_URL = (
+    "https://207-246-95-46.sslip.io/go/empieza"
+    "?src=telegram_pin&utm_source=telegram&utm_medium=pinned&utm_campaign=start_funnel&utm_content=tg_pinned_empieza"
+)
+FOLLOWUP_DELAY_HOURS = 24
 WHOP_URL = "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera"
 CRUCIAL_URL = "https://dashboard.crucialmarkets.com/r/401491"
 CHANNEL_URL = "https://t.me/mercado930"
@@ -354,11 +387,12 @@ def parse_lot_callback(data: str) -> dict[str, Any] | None:
 def step_1_message() -> dict[str, Any]:
     text = (
         "Bienvenido a Mercado 930.\n\n"
-        "Paso 1 de 3 — Regla del 1%\n"
-        "Antes de la apertura de las 9:30 NY, el riesgo máximo por operación es el 1% "
-        "del capital real. El stop se define primero; el lotaje se calcula después.\n\n"
-        "Abre la calculadora de lotaje y deja el riesgo en 1%.\n\n"
-        f"{DISCLAIMER_ES}"
+        "Empieza a operar la apertura de las 9:30 NY con Coach Zuri en 3 pasos:\n"
+        "1) Mira el en vivo diario de las 9:30 NY en YouTube (@vectorgames_).\n"
+        "2) Abre tu cuenta en Crucial Markets (puedes empezar en demo).\n"
+        "3) Explora VG Live / SiFi en Whop y calcula tu riesgo máximo del 1% antes de entrar.\n\n"
+        "Algunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\n"
+        f"{DISCLAIMER_SHORT}"
     )
     _assert_clean_spanish(text)
     return {
@@ -366,8 +400,37 @@ def step_1_message() -> dict[str, Any]:
         "text": text,
         "reply_markup": {
             "inline_keyboard": [
-                [{"text": "Abrir calculadora 1%", "url": CALC_STEP1}],
-                [{"text": "Siguiente: confirmar SPX", "callback_data": "step_2"}],
+                [{"text": "Guía de 3 pasos (/empieza)", "url": EMPIEZA_START_URL}],
+                [{"text": "Abrir Crucial Markets", "url": CRUCIAL_START_URL}],
+                [{"text": "VG Live / SiFi (Whop)", "url": VGLIVE_START_URL}],
+                [
+                    {"text": "Calculadora 1%", "url": CALC_STEP1},
+                    {"text": "Calcular /lotaje", "callback_data": "lotaje"},
+                ],
+                [{"text": "Ver regla de confirmación SPX", "callback_data": "step_2"}],
+            ]
+        },
+    }
+
+
+def pinned_channel_message() -> dict[str, Any]:
+    """Single-link pinned message for @mercado930 pointing to /empieza/."""
+    text = (
+        "Empieza a operar con Coach Zuri en 3 pasos (apertura 9:30 NY):\n"
+        "1) En vivo diario en @vectorgames_\n"
+        "2) Cuenta en Crucial Markets (empieza en demo si prefieres)\n"
+        "3) VG Live / SiFi en Whop + calculadora gratuita del 1%\n\n"
+        f"Todo en un solo enlace: {EMPIEZA_PINNED_URL}\n\n"
+        "Algunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\n"
+        f"{DISCLAIMER_SHORT}"
+    )
+    _assert_clean_spanish(text)
+    return {
+        "text": text,
+        "reply_markup": {
+            "inline_keyboard": [
+                [{"text": "Abrir guía de 3 pasos", "url": EMPIEZA_PINNED_URL}],
+                [{"text": "Usar bot /start y /lotaje", "url": "https://t.me/mercado930_bot?start=empieza"}],
             ]
         },
     }
@@ -486,6 +549,17 @@ def _connect_events_db(path: Path) -> sqlite3.Connection:
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_events_ts ON bot_events(ts)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_events_kw ON bot_events(keyword)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS start_followups (
+            chat_id INTEGER PRIMARY KEY,
+            started_at TEXT NOT NULL,
+            due_at TEXT NOT NULL,
+            sent_at TEXT,
+            last_error TEXT
+        )
+        """
+    )
     conn.commit()
     return conn
 
@@ -623,6 +697,142 @@ def _record_funnel_event(
             pass
 
 
+
+
+def schedule_start_followup(
+    chat_id: int | str | None,
+    *,
+    chat_type: str = "private",
+    now: datetime | None = None,
+    db_path: str | Path | None = None,
+    delay_hours: int = FOLLOWUP_DELAY_HOURS,
+) -> bool:
+    """Queue a single 24h follow-up ONLY for private users who explicitly ran /start."""
+    if str(chat_type or "").strip().lower() != "private":
+        return False
+    try:
+        cid = int(chat_id)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    if cid <= 0:
+        return False
+    base = now or datetime.now(timezone.utc)
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=timezone.utc)
+    started_iso = base.isoformat()
+    due_iso = (base + timedelta(hours=max(1, int(delay_hours)))).isoformat()
+    try:
+        conn = _connect_events_db(resolve_events_db_path(db_path))
+        try:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO start_followups (chat_id, started_at, due_at)
+                VALUES (?, ?, ?)
+                """,
+                (cid, started_iso, due_iso),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+    except Exception:
+        return False
+
+
+def build_followup_24h_message() -> dict[str, Any]:
+    """Short, honest 24h check-in sent once to users who ran /start."""
+    text = (
+        "Hola, paso a revisar cómo te fue con la apertura de las 9:30 NY.\n\n"
+        "Si todavía no has configurado tus herramientas, aquí tienes la guía de 3 pasos "
+        "(en vivo de Coach Zuri, cuenta demo o real en Crucial Markets, VG Live / SiFi y "
+        "la calculadora del 1%) para avanzar a tu ritmo.\n\n"
+        "Algunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\n"
+        f"{DISCLAIMER_SHORT}"
+    )
+    _assert_clean_spanish(text)
+    return {
+        "kind": "followup_24h",
+        "step": "followup_24h",
+        "text": text,
+        "reply_markup": {
+            "inline_keyboard": [
+                [{"text": "Guía de 3 pasos (/empieza)", "url": EMPIEZA_FOLLOWUP_URL}],
+                [{"text": "Abrir Crucial Markets", "url": CRUCIAL_FOLLOWUP_URL}],
+                [{"text": "VG Live / SiFi (Whop)", "url": VGLIVE_FOLLOWUP_URL}],
+                [{"text": "Calculadora 1%", "url": CALC_FOLLOWUP_URL}],
+            ]
+        },
+    }
+
+
+def process_due_followups(
+    token: str | None = None,
+    *,
+    now: datetime | None = None,
+    db_path: str | Path | None = None,
+    dry_run: bool = False,
+    limit: int = 20,
+) -> int:
+    """Send due 24h follow-ups once to private users who started the bot. Returns count sent."""
+    base = now or datetime.now(timezone.utc)
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=timezone.utc)
+    now_iso = base.isoformat()
+    target_db = resolve_events_db_path(db_path)
+    conn = _connect_events_db(target_db)
+    sent = 0
+    try:
+        rows = conn.execute(
+            """
+            SELECT chat_id, started_at, due_at
+            FROM start_followups
+            WHERE sent_at IS NULL AND due_at <= ?
+            ORDER BY due_at ASC
+            LIMIT ?
+            """,
+            (now_iso, max(1, int(limit))),
+        ).fetchall()
+        if not rows:
+            return 0
+        payload = build_followup_24h_message()
+        for row in rows:
+            cid = int(row["chat_id"])
+            if dry_run:
+                sent += 1
+                continue
+            try:
+                send_payload(cid, payload, token=token)
+                conn.execute(
+                    "UPDATE start_followups SET sent_at = ?, last_error = NULL WHERE chat_id = ?",
+                    (now_iso, cid),
+                )
+                conn.commit()
+                _record_funnel_event("FOLLOWUP_24H", cid, source="followup_24h", event_type="followup", db_path=target_db)
+                sent += 1
+            except urllib.error.HTTPError as exc:
+                err_msg = f"HTTP {exc.code}"
+                if exc.code in (400, 403):
+                    conn.execute(
+                        "UPDATE start_followups SET sent_at = ?, last_error = ? WHERE chat_id = ?",
+                        (f"blocked:{now_iso}", err_msg, cid),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE start_followups SET last_error = ? WHERE chat_id = ?",
+                        (err_msg, cid),
+                    )
+                conn.commit()
+            except Exception as exc:
+                conn.execute(
+                    "UPDATE start_followups SET last_error = ? WHERE chat_id = ?",
+                    (str(exc)[:200], cid),
+                )
+                conn.commit()
+        return sent
+    finally:
+        conn.close()
+
+
 def build_keyword_reply(keyword: str) -> dict[str, Any]:
     """Build a calm, compliant reply delivering the free resource first, then Crucial Markets & VG."""
     kw = KEYWORD_ALIASES.get((keyword or "").strip().lower(), (keyword or "RIESGO").strip().upper())
@@ -750,7 +960,10 @@ def route_update(update: dict[str, Any]) -> dict[str, Any] | None:
     text = message.get("text")
     funnel_kw = extract_funnel_keyword(text)
     if funnel_kw:
+        chat_type = str((message.get("chat") or {}).get("type") or "private")
         _record_funnel_event(funnel_kw, (message.get("from") or {}).get("id") or chat_id, source="start_or_keyword", event_type="keyword")
+        if extract_start_command(text):
+            schedule_start_followup(chat_id, chat_type=chat_type)
         payload = build_keyword_reply(funnel_kw)
         payload["chat_id"] = chat_id
         return payload
@@ -758,7 +971,9 @@ def route_update(update: dict[str, Any]) -> dict[str, Any] | None:
     if checklist_payload:
         return checklist_payload
     if extract_start_command(text):
+        chat_type = str((message.get("chat") or {}).get("type") or "private")
         _record_funnel_event("START", (message.get("from") or {}).get("id") or chat_id, source="start", event_type="command")
+        schedule_start_followup(chat_id, chat_type=chat_type)
         payload = build_step("step_1")
         payload["chat_id"] = chat_id
         payload["kind"] = "start"
@@ -891,6 +1106,7 @@ def poll_forever(token: str, once: bool = False) -> int:
         if now_mono - last_drip >= checklist.DRIP_INTERVAL_S or last_drip == 0.0:
             try:
                 checklist.run_drip(sender=lambda chat_id, payload: send_payload(chat_id, payload, token=token))
+                process_due_followups(token=token)
             except Exception as exc:
                 print(f"drip error: {exc}", file=sys.stderr)
             last_drip = now_mono

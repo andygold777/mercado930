@@ -458,12 +458,18 @@ def build_multiclip_youtube_metadata(
         lines.append(f"Cómo aplicarlo en tu próxima sesión: {apply_tmrw}.")
     if next_teaser:
         lines.append(next_teaser)
+    empieza_link = _tracked_url("empieza", utm_content=f"{utm_content}_empieza")
+    lines.append("")
+    lines.append(
+        "Empieza en 3 pasos con Coach Zuri (en vivo 9:30 NY, Crucial Markets, VG Live y calculadora 1% — enlace en el perfil):\n"
+        f"{empieza_link}"
+    )
     lines.append("")
     lines.append(cta_block)
     lines.append("")
     lines.append(f"Sesión completa en vivo de Coach Zuri (@vectorgames_):\nhttps://www.youtube.com/watch?v={vid}")
     lines.append("")
-    lines.append("Recursos y herramientas en el perfil:\nhttps://andygold777.github.io/mercado930/")
+    lines.append("Guía de 3 pasos en el perfil:\nhttps://andygold777.github.io/mercado930/empieza/")
     lines.append("")
     lines.append(AFFILIATE_DISCLOSURE_ES)
     lines.append(EDUCATIONAL_DISCLAIMER_ES)
