@@ -32,6 +32,7 @@ import html
 import json
 import math
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -450,9 +451,15 @@ _PROFIT_PROMISE_RE = re.compile(
     r"triple\s+(?:your|the)\s+account|"
     r"make\s+\$?\d[\d,]*(?:\s*(?:a|per)\s+(?:day|week|month|hour))?|"
     r"make\s+\d+\s*%\s*(?:a|per)\s+(?:day|week|month)|"
+    r"make\s+money\s+every\s+(?:single\s+)?day|"
     r"guarante\w*|"
     r"easy\s+money|free\s+money|get\s+rich|passive\s+income|"
-    r"100\s*%\s+win|never\s+lose|can't\s+lose|cannot\s+lose"
+    r"100\s*%\s+win|never\s+lose|can't\s+lose|cannot\s+lose|"
+    r"every\s+(?:single\s+)?day\s+we\s+win|"
+    r"we\s+always\s+win|always\s+win(?:ning)?|"
+    r"win\s+every\s+(?:single\s+)?(?:day|time|trade|session)|"
+    r"ganamos\s+todos\s+los\s+d[ií]as|siempre\s+ganamos|nunca\s+perdemos|"
+    r"ganancia\s+garantizada|dinero\s+f[aá]cil"
     r")\b",
     re.IGNORECASE,
 )
@@ -2179,6 +2186,21 @@ def render_zuri_energetic_body(
         f"[v_t]ass='{ass_esc}',format=yuv420p[vout]"
     )
 
+    room_tone_mix = ""
+    if hold_s > 0.01:
+        rt_fade_in = max(0.0, speech_dur - 0.25)
+        rt_fade_out = max(0.0, total_dur - 0.25)
+        room_tone_mix = (
+            f"anoisesrc=d={total_dur:.3f}:c=pink:r=48000:a=0.0028,"
+            f"highpass=f=70,lowpass=f=420,"
+            f"afade=t=in:st={rt_fade_in:.3f}:d=0.25,"
+            f"afade=t=out:st={rt_fade_out:.3f}:d=0.25,"
+            f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[roomtone];"
+        )
+        amix_line = "[voice][sfx][roomtone]amix=inputs=3:duration=first:dropout_transition=0[aout]"
+    else:
+        amix_line = "[voice][sfx]amix=inputs=2:duration=first:dropout_transition=0[aout]"
+
     af = (
         f"[0:a]atrim=0:{speech_dur:.3f},asetpts=PTS-STARTPTS,"
         f"highpass=f=85,acompressor=threshold=-18dB:ratio=3:attack=5:release=80,"
@@ -2188,7 +2210,8 @@ def render_zuri_energetic_body(
         f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[voice];"
         f"[5:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,volume=0.70,"
         f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
-        f"[voice][sfx]amix=inputs=2:duration=first:dropout_transition=0[aout]"
+        f"{room_tone_mix}"
+        f"{amix_line}"
     )
 
     cmd.extend([
@@ -2319,6 +2342,54 @@ def measure_pip_face_motion(
     return {"samples": diffs, "min_diff": min_diff, "mean_diff": mean_diff, "passed": min_diff >= 2.5 and mean_diff >= 4.0}
 
 
+def measure_raw_pip_motion(
+    raw_pip_path: Path,
+    *,
+    min_mean_diff: float = 3.0,
+    min_pair_diff: float = 1.2,
+    work_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Measure frame-differencing pixel motion directly on the RAW PiP source before overlays/zoom."""
+    raw_pip_path = Path(raw_pip_path)
+    if not raw_pip_path.is_file():
+        return {"samples": [], "min_diff": 0.0, "mean_diff": 0.0, "passed": False, "reason": "missing_file"}
+    info = zlc.probe_streams(raw_pip_path)
+    dur = float(info.get("duration") or 0.0)
+    if not info.get("has_video") or dur < 1.5:
+        return {"samples": [], "min_diff": 0.0, "mean_diff": 0.0, "passed": False, "reason": "too_short"}
+
+    tmp_root = work_dir or (raw_pip_path.parent / "_raw_pip_chk")
+    tmp_root.mkdir(parents=True, exist_ok=True)
+    lo = 0.3
+    hi = max(lo + 0.8, dur - 0.3)
+    stamps = [round(lo + (hi - lo) * i / 5.0, 3) for i in range(6)]
+    frames: list[np.ndarray] = []
+    for idx, ts in enumerate(stamps):
+        fp = tmp_root / f"{raw_pip_path.stem}_raw_{idx}.png"
+        subprocess.run(
+            ["ffmpeg", "-y", "-ss", f"{ts:.3f}", "-i", str(raw_pip_path), "-frames:v", "1", str(fp)],
+            capture_output=True, text=True, timeout=30,
+        )
+        if fp.is_file():
+            im = np.asarray(Image.open(fp).convert("RGB"), dtype=np.float32)
+            h, w, _ = im.shape
+            crop = im[int(h * 0.05):int(h * 0.70), int(w * 0.15):int(w * 0.85)]
+            frames.append(crop)
+            fp.unlink(missing_ok=True)
+
+    diffs = [round(float(np.abs(frames[i + 1] - frames[i]).mean()), 3) for i in range(len(frames) - 1)]
+    min_d = min(diffs) if diffs else 0.0
+    mean_d = round(sum(diffs) / len(diffs), 3) if diffs else 0.0
+    passed = len(diffs) >= 3 and mean_d >= min_mean_diff and min_d >= min_pair_diff
+    return {
+        "source": str(raw_pip_path),
+        "samples": diffs,
+        "min_diff": min_d,
+        "mean_diff": mean_d,
+        "passed": passed,
+    }
+
+
 def verify_rendered_clip(
     mp4_path: Path,
     *,
@@ -2326,6 +2397,8 @@ def verify_rendered_clip(
     pip_check_offset_s: float = 4.0,
     pip_end_limit_s: float | None = None,
     ignore_tail_silence_s: float = 2.0,
+    max_body_silence_s: float = 0.80,
+    raw_pip_path: Path | None = None,
 ) -> dict[str, Any]:
     mp4_path = Path(mp4_path)
     info = zlc.probe_streams(mp4_path)
@@ -2356,11 +2429,11 @@ def verify_rendered_clip(
     if black_segments:
         issues.append(f"black_flashes_detected:{len(black_segments)}")
 
-    # Dead-air silence check inside speech body (ignoring intentional trailing teaser hold)
+    # Strict dead-air silence check on FINAL rendered audio: fail if any speech-body gap > max_body_silence_s (0.8s)
     sd = subprocess.run(
         [
             "ffmpeg", "-hide_banner", "-i", str(mp4_path),
-            "-af", "silencedetect=noise=-32dB:d=1.20",
+            "-af", f"silencedetect=noise=-32dB:d={max_body_silence_s:.2f}",
             "-f", "null", "-",
         ],
         capture_output=True,
@@ -2382,14 +2455,21 @@ def verify_rendered_clip(
     if body_silences:
         issues.append(f"dead_air_detected:{body_silences}")
 
-    # Strict face-bbox PiP motion check across 4 windows
+    # Raw PiP motion check BEFORE overlays (prevents zoom/overlay from fooling motion metric)
+    raw_pip_motion: dict[str, Any] | None = None
+    if raw_pip_path is not None:
+        raw_pip_motion = measure_raw_pip_motion(Path(raw_pip_path))
+        if not raw_pip_motion["passed"]:
+            issues.append(f"static_raw_pip:{raw_pip_motion['samples']}")
+
+    # Also check face-bbox PiP motion in the rendered clip
     face_motion = measure_pip_face_motion(
         mp4_path,
         start_offset_s=pip_check_offset_s,
         end_limit_s=pip_end_limit_s,
     )
-    pip_motion = float(face_motion["mean_diff"])
-    if not face_motion["passed"]:
+    pip_motion = float(raw_pip_motion["mean_diff"] if raw_pip_motion is not None else face_motion["mean_diff"])
+    if raw_pip_motion is None and not face_motion["passed"]:
         issues.append(f"static_pip_face:{face_motion['samples']}")
 
     extracted_frames: list[str] = []
@@ -2418,6 +2498,7 @@ def verify_rendered_clip(
         "dead_air_silences": body_silences,
         "pip_motion_score": round(float(pip_motion), 4),
         "pip_face_samples": face_motion["samples"],
+        "raw_pip_motion": raw_pip_motion,
         "frames": extracted_frames,
         "issues": issues,
         "passed": len(issues) == 0,
@@ -2698,16 +2779,519 @@ def render_session_batch(
     return manifest_out
 
 
+
+# ---------------------------------------------------------------------------
+# 8. Editorial Edit-Plan JSON Layer & Candidate Proposer (v1.0)
+# ---------------------------------------------------------------------------
+EDIT_PLAN_SCHEMA_VERSION = "1.0"
+
+_EDITORIAL_WHITELIST_EN: frozenset[str] = frozenset({
+    "spx", "spx500", "nas100", "us30", "atm", "vg", "ny", "recap",
+    "tp", "tp1", "tp2", "tp3", "sl", "stop", "loss", "take", "profit",
+    "break", "even", "pullback", "tradingview", "telegram", "nasdaq",
+    "scalp", "scalping", "demo", "pip", "pips",
+})
+
+
+def _find_editorial_residual_english(text_es: str) -> list[str]:
+    """Check Spanish editorial copy for leaked English words, allowing standard trading terms."""
+    leaks: list[str] = []
+    for raw in re.findall(r"[A-Za-zÁÉÍÓÚáéíóúÑñ0-9']+", text_es or ""):
+        low = raw.lower().strip("'")
+        if not low or low in _EDITORIAL_WHITELIST_EN:
+            continue
+        if raw.upper() in _WHITELISTED_ES_UPPER:
+            continue
+        if low in _RESIDUAL_EN_WORDS:
+            leaks.append(raw)
+    return leaks
+
+
+def validate_edit_plan(plan: dict[str, Any]) -> list[str]:
+    """Validate an Edit Plan JSON dict. Returns a list of error strings (empty = valid)."""
+    errors: list[str] = []
+    if not isinstance(plan, dict):
+        return ["plan_must_be_object"]
+    if str(plan.get("schema_version") or "") != EDIT_PLAN_SCHEMA_VERSION:
+        errors.append(f"unsupported_schema_version:{plan.get('schema_version')}")
+    clips = plan.get("clips")
+    if not isinstance(clips, list) or not clips:
+        return errors + ["clips_must_be_non_empty_list"]
+
+    for idx, c in enumerate(clips):
+        prefix = f"clip[{idx}]"
+        if not isinstance(c, dict):
+            errors.append(f"{prefix}:not_object")
+            continue
+        for req in ("video_id", "start_s", "end_s", "render_mode", "blazer_id", "top_panel", "bottom_panel", "hook_es", "lesson_es", "apply_tomorrow_es", "captions_es"):
+            if c.get(req) in (None, "", []):
+                errors.append(f"{prefix}:missing_{req}")
+        try:
+            st = float(c.get("start_s", 0.0))
+            en = float(c.get("end_s", 0.0))
+            if en <= st + 10.0:
+                errors.append(f"{prefix}:invalid_range({st}..{en})")
+        except (TypeError, ValueError):
+            errors.append(f"{prefix}:non_numeric_timestamps")
+
+        mode = str(c.get("render_mode") or "")
+        if mode not in {"host_zuri_clip", "zuri_pip_series"}:
+            errors.append(f"{prefix}:invalid_render_mode:{mode}")
+
+        blazer = str(c.get("blazer_id") or "")
+        short_blazer = "_".join(blazer.split("_")[:2]) if "_" in blazer else blazer
+        if short_blazer in {"blazer_01", "blazer_05"}:
+            errors.append(f"{prefix}:excluded_blazer:{blazer}")
+
+        if mode == "host_zuri_clip":
+            intro_f = str(c.get("intro_file") or "")
+            outro_f = str(c.get("outro_file") or "")
+            if not intro_f or not outro_f:
+                errors.append(f"{prefix}:host_zuri_clip_requires_intro_and_outro")
+            else:
+                b_tag = short_blazer.replace("blazer_", "b")
+                if b_tag and (b_tag not in intro_f or b_tag not in outro_f):
+                    errors.append(f"{prefix}:blazer_mismatch({blazer},{intro_f},{outro_f})")
+
+        for field in ("summary_en", "transcript_en", "hook_es", "lesson_es", "apply_tomorrow_es", "next_teaser_es"):
+            val = str(c.get(field) or "")
+            if val and _PROFIT_PROMISE_RE.search(val):
+                errors.append(f"{prefix}:profit_promise_in_{field}")
+
+        for field in ("hook_es", "lesson_es", "apply_tomorrow_es"):
+            val = str(c.get(field) or "")
+            leaks = _find_editorial_residual_english(val)
+            if leaks:
+                errors.append(f"{prefix}:english_leak_in_{field}:{leaks[:4]}")
+
+        caps = c.get("captions_es")
+        if isinstance(caps, list):
+            for j, cap in enumerate(caps):
+                if not isinstance(cap, dict):
+                    errors.append(f"{prefix}:caption[{j}]:not_object")
+                    continue
+                try:
+                    cs = float(cap["start_s"])
+                    ce = float(cap["end_s"])
+                except (KeyError, TypeError, ValueError):
+                    errors.append(f"{prefix}:caption[{j}]:bad_timings")
+                    continue
+                if ce <= cs:
+                    errors.append(f"{prefix}:caption[{j}]:end_le_start")
+                txt = str(cap.get("text") or "").strip()
+                if not txt:
+                    errors.append(f"{prefix}:caption[{j}]:empty_text")
+                if _PROFIT_PROMISE_RE.search(txt):
+                    errors.append(f"{prefix}:caption[{j}]:profit_promise")
+                leaks = _find_editorial_residual_english(txt)
+                if leaks:
+                    errors.append(f"{prefix}:caption[{j}]:english_leak:{leaks[:4]}")
+
+    return errors
+
+
+def remap_captions_for_jump_cuts(
+    captions_es: list[dict[str, Any]],
+    timeline_map: list[tuple[float, float, float, float]],
+) -> list[dict[str, Any]]:
+    """Remap editorial Spanish caption lines onto the jump-cut speech timeline."""
+    remapped: list[dict[str, Any]] = []
+    for cap in captions_es:
+        cs = float(cap["start_s"])
+        ce = float(cap["end_s"])
+        txt = str(cap["text"]).strip()
+        if not txt or ce <= cs:
+            continue
+        overlaps: list[tuple[float, float]] = []
+        for orig_a, orig_b, new_a, new_b in timeline_map:
+            ov_a = max(cs, orig_a)
+            ov_b = min(ce, orig_b)
+            if ov_b > ov_a + 0.04:
+                na = new_a + (ov_a - orig_a)
+                nb = new_a + (ov_b - orig_a)
+                overlaps.append((na, nb))
+        if not overlaps and timeline_map:
+            mid = 0.5 * (cs + ce)
+            best = min(timeline_map, key=lambda iv: min(abs(mid - iv[0]), abs(mid - iv[1])))
+            na = best[2]
+            nb = min(best[3], na + max(0.35, min(2.0, ce - cs)))
+            if nb > na + 0.05:
+                overlaps.append((na, nb))
+        if not overlaps:
+            continue
+        mapped_start = overlaps[0][0]
+        mapped_end = overlaps[-1][1]
+        if mapped_end <= mapped_start + 0.05:
+            mapped_end = mapped_start + 0.35
+        remapped.append({
+            "start_s": round(mapped_start, 3),
+            "end_s": round(mapped_end, 3),
+            "text": txt,
+        })
+    remapped.sort(key=lambda x: x["start_s"])
+    for i in range(len(remapped) - 1):
+        if remapped[i]["end_s"] > remapped[i + 1]["start_s"] - 0.02:
+            remapped[i]["end_s"] = round(max(remapped[i]["start_s"] + 0.12, remapped[i + 1]["start_s"] - 0.02), 3)
+    return remapped
+
+
+def build_cues_from_editorial_captions(
+    captions_es: list[dict[str, Any]],
+    *,
+    max_words_per_cue: int = 8,
+) -> list[dict[str, Any]]:
+    """Convert editorial Spanish caption lines into word-timed kinetic ASS cues."""
+    cues: list[dict[str, Any]] = []
+    for cap in captions_es:
+        t0 = float(cap["start_s"])
+        t1 = float(cap["end_s"])
+        tokens = [tok for tok in str(cap["text"]).strip().split() if tok]
+        if not tokens or t1 <= t0:
+            continue
+        total_span = max(0.15, t1 - t0)
+        chunks: list[list[str]] = [
+            tokens[i:i + max_words_per_cue]
+            for i in range(0, len(tokens), max_words_per_cue)
+        ]
+        total_words = len(tokens)
+        cursor_t = t0
+        for ch in chunks:
+            ch_dur = total_span * (len(ch) / total_words)
+            w_step = ch_dur / max(1, len(ch))
+            words_es: list[dict[str, Any]] = []
+            for j, tok in enumerate(ch):
+                ws = cursor_t + j * w_step
+                we = cursor_t + (j + 1) * w_step
+                words_es.append({
+                    "word": tok,
+                    "start": round(ws, 3),
+                    "end": round(max(ws + 0.04, we), 3),
+                })
+            cues.append({
+                "start": round(cursor_t, 3),
+                "end": round(cursor_t + ch_dur, 3),
+                "text_es": " ".join(ch),
+                "words_es": words_es,
+            })
+            cursor_t += ch_dur
+    return cues
+
+
+def propose_candidates_for_editor(
+    *,
+    video_id: str,
+    max_candidates: int = 10,
+    vtt_path: Path | None = None,
+    cache_dir: Path | None = None,
+    out_json: Path | None = None,
+) -> dict[str, Any]:
+    """Proposal step: output transcripts and timestamps of the top ~10 candidates for the LLM editor."""
+    cdir = Path(cache_dir) if cache_dir else Path("/tmp/zuri_proposals_cache")
+    cdir.mkdir(parents=True, exist_ok=True)
+    resolved_vtt = Path(vtt_path) if vtt_path else fetch_session_vtt(video_id, cdir)
+    if resolved_vtt is None or not resolved_vtt.is_file():
+        raise RuntimeError(f"Could not fetch transcript VTT for video_id={video_id}")
+    words = parse_youtube_vtt_words(resolved_vtt)
+    cands = find_viral_moments(
+        words,
+        video_id=video_id,
+        min_clips=1,
+        max_clips=max(1, max_candidates),
+        max_per_rule=4,
+    )
+    proposals = []
+    for idx, c in enumerate(cands, start=1):
+        proposals.append({
+            "proposal_rank": idx,
+            "video_id": video_id,
+            "start_s": round(float(c["start_s"]), 2),
+            "end_s": round(float(c["end_s"]), 2),
+            "duration_s": round(float(c["end_s"]) - float(c["start_s"]), 2),
+            "score": round(float(c["score"]), 1),
+            "suggested_rule_id": c["lesson_info"]["rule_id"],
+            "suggested_top_panel": c["top_panel"],
+            "suggested_bottom_panel": c["bottom_panel"],
+            "transcript_en": c["text_en"],
+        })
+    result = {
+        "schema_version": EDIT_PLAN_SCHEMA_VERSION,
+        "video_id": video_id,
+        "total_proposals": len(proposals),
+        "proposals": proposals,
+    }
+    if out_json is not None:
+        out_p = Path(out_json)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    return result
+
+
+def _resolve_plan_reaction_pip(clip_spec: dict[str, Any]) -> Path:
+    """Resolve the animated reaction PiP file for an Edit Plan clip, preferring reaction_loop_<blazer>_*.mp4."""
+    explicit = str(clip_spec.get("reaction_pip_file") or "").strip()
+    if explicit:
+        p = Path(explicit)
+        if not p.is_absolute():
+            p = cu.AVATARS_DIR / explicit
+        if p.is_file():
+            return p
+    blazer = str(clip_spec.get("blazer_id") or "blazer_02_navy_black_knit")
+    resolved = zlc.resolve_reaction_pip_clip(blazer)
+    if resolved is None or not resolved.is_file():
+        raise RuntimeError(f"No animated reaction PiP clip found for blazer={blazer}")
+    return resolved
+
+
+def render_from_edit_plan(
+    plan_path: Path,
+    out_dir: Path,
+) -> dict[str, Any]:
+    """Render a multi-clip batch strictly from a validated editorial Edit Plan JSON."""
+    plan_path = Path(plan_path)
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    errors = validate_edit_plan(plan)
+    if errors:
+        raise ValueError(f"Invalid edit plan ({len(errors)} errors): {errors}")
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir = out_dir / "cache"
+    work_root = out_dir / "work"
+    frames_dir = out_dir / "frames"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    work_root.mkdir(parents=True, exist_ok=True)
+    frames_dir.mkdir(parents=True, exist_ok=True)
+
+    for old_mp4 in out_dir.glob("*.mp4"):
+        old_mp4.unlink()
+    for old_png in frames_dir.glob("*.png"):
+        old_png.unlink()
+
+    clips_spec = plan["clips"]
+    total = len(clips_spec)
+    templates_by_id = {t["id"]: t for t in VISUAL_TEMPLATES}
+    rendered_clips: list[dict[str, Any]] = []
+
+    for idx, spec in enumerate(clips_spec):
+        rank = int(spec.get("rank") or (idx + 1))
+        video_id = str(spec["video_id"])
+        start_s = float(spec["start_s"])
+        end_s = float(spec["end_s"])
+        mode = str(spec["render_mode"])
+        tpl_id = str(spec.get("template_id") or VISUAL_TEMPLATES[idx % len(VISUAL_TEMPLATES)]["id"])
+        template = templates_by_id.get(tpl_id, VISUAL_TEMPLATES[idx % len(VISUAL_TEMPLATES)])
+        series_badge = f"PARTE {rank}/{total}"
+        top_panel = str(spec["top_panel"])
+        bottom_panel = str(spec["bottom_panel"])
+        work = work_root / f"clip_{rank:02d}"
+        work.mkdir(parents=True, exist_ok=True)
+
+        seg_exact = work / f"{video_id}_{int(start_s)}_{int(end_s)}_exact.mp4"
+        src_cached = str(spec.get("source_segment_path") or "").strip()
+        if src_cached and Path(src_cached).is_file():
+            offset_s = float(spec.get("source_segment_offset_s") or 0.0)
+            rel_start = max(0.0, start_s - offset_s)
+            rel_dur = max(1.0, end_s - start_s)
+            zlc._run([
+                "ffmpeg", "-y",
+                "-ss", f"{rel_start:.3f}",
+                "-i", src_cached,
+                "-t", f"{rel_dur:.3f}",
+                "-r", str(FPS),
+                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                str(seg_exact),
+            ], timeout=180)
+        else:
+            dl = zlc.download_youtube_segment(video_id, start_s, end_s, seg_exact)
+            if dl is None:
+                raise RuntimeError(f"Failed to download segment {video_id} [{start_s}..{end_s}]")
+            seg_exact = dl
+
+        vis = check_chart_panels_visual_activity(seg_exact, top_panel, bottom_panel, work / "vis_probe")
+        if not vis["passed"]:
+            raise RuntimeError(f"Clip {rank} failed visual chart gate: {vis['reason']}")
+
+        raw_pip_src = _resolve_plan_reaction_pip(spec)
+        raw_motion = measure_raw_pip_motion(raw_pip_src, work_dir=work / "raw_pip_chk")
+        if not raw_motion["passed"]:
+            raise RuntimeError(f"Clip {rank} raw PiP failed motion check: {raw_motion}")
+        pingpong_pip = build_pingpong_reaction_pip(raw_pip_src, work / f"pip_pingpong_{raw_pip_src.stem}.mp4")
+
+        max_body = 40.0 if mode == "host_zuri_clip" else 52.0
+        jumpcut_mp4, timeline_map, body_dur_s = trim_dead_air_jump_cuts(
+            seg_exact,
+            work / "zuri_jumpcut.mp4",
+            noise_db=-32.0,
+            min_silence_s=0.55,
+            pad_s=0.14,
+            max_out_dur_s=max_body,
+        )
+        mapped_caps = remap_captions_for_jump_cuts(spec["captions_es"], timeline_map)
+        cues = build_cues_from_editorial_captions(mapped_caps)
+
+        ass_path = build_multiclip_ass(
+            cues,
+            work / "captions_es.ass",
+            template=template,
+            max_end_s=body_dur_s,
+        )
+
+        _tp_raw = zlc.PANEL_LABELS.get(top_panel, top_panel.upper())
+        _bp_raw = zlc.PANEL_LABELS.get(bottom_panel, bottom_panel.upper())
+        top_lbl = str(_tp_raw.get("es") or next(iter(_tp_raw.values()))) if isinstance(_tp_raw, dict) else str(_tp_raw)
+        bot_lbl = str(_bp_raw.get("es") or next(iter(_bp_raw.values()))) if isinstance(_bp_raw, dict) else str(_bp_raw)
+        hook_es = str(spec["hook_es"]).strip()
+        lesson_es = str(spec["lesson_es"]).strip()
+        apply_es = str(spec["apply_tomorrow_es"]).strip()
+        teaser_es = str(spec.get("next_teaser_es") or "").strip()
+        cta_es = str(spec.get("cta_es") or "GUIA Y CALCULADORA GRATIS EN EL PERFIL").strip()
+
+        frame_png = render_multiclip_frame_overlay(
+            headline=hook_es,
+            series_badge=series_badge,
+            top_label=top_lbl,
+            bottom_label=bot_lbl,
+            rule_card=lesson_es,
+            template=template,
+            out_png=work / "frame_overlay.png",
+        )
+        hook_png = render_hook_flash_png(hook_es, series_badge, template, work / "hook_flash.png")
+        teaser_png = render_end_teaser_png(
+            teaser_es or f"APLICA MANANA: {apply_es}",
+            cta_es,
+            template,
+            work / "end_teaser.png",
+        )
+
+        zuri_body_mp4 = render_zuri_energetic_body(
+            video_src=jumpcut_mp4,
+            dur_s=body_dur_s,
+            top_panel=top_panel,
+            bottom_panel=bottom_panel,
+            frame_png=frame_png,
+            hook_png=hook_png,
+            teaser_png=teaser_png,
+            ass_path=ass_path,
+            reaction_pip_video=pingpong_pip,
+            template=template,
+            work=work,
+            out_mp4=work / "zuri_body.mp4",
+            show_hook_flash=(mode != "host_zuri_clip"),
+            show_teaser=(mode != "host_zuri_clip"),
+            end_hold_s=1.5,
+        )
+
+        out_name = f"mercado930_{video_id}_parte{rank}_de_{total}_{template['id']}.mp4"
+        final_mp4 = out_dir / out_name
+        intro_dur = 0.0
+        outro_dur = 0.0
+
+        if mode == "host_zuri_clip":
+            intro_path = cu.AVATARS_DIR / str(spec["intro_file"])
+            outro_path = cu.AVATARS_DIR / str(spec["outro_file"])
+            intro_ov = work / "intro_ov.png"
+            outro_ov = work / "outro_ov.png"
+            zlc.render_host_intro_badge_png(
+                lang="es",
+                out_png=intro_ov,
+                series_badge=series_badge,
+                pain_hook=hook_es,
+            )
+            zlc.render_host_cta_overlay_png(
+                lang="es",
+                out_png=outro_ov,
+                cta_headline="GUÍA + CALCULADORA",
+                cta_pill="GRATIS EN EL PERFIL",
+                disclaimer="Solo educativo.",
+                apply_tomorrow=apply_es,
+            )
+            intro_seg, intro_dur = _render_avatar_segment_with_overlay(intro_path, intro_ov, work / "part_intro.mp4")
+            outro_seg, outro_dur = _render_avatar_segment_with_overlay(outro_path, outro_ov, work / "part_outro.mp4")
+            _concat_segments_clean([intro_seg, zuri_body_mp4, outro_seg], final_mp4)
+        else:
+            shutil.copy2(zuri_body_mp4, final_mp4)
+
+        verify = verify_rendered_clip(
+            final_mp4,
+            frames_dir=frames_dir,
+            pip_check_offset_s=max(3.5, intro_dur + 2.0),
+            pip_end_limit_s=(intro_dur + body_dur_s - 0.5) if mode == "host_zuri_clip" else (body_dur_s - 0.5),
+            ignore_tail_silence_s=(outro_dur + 2.2) if mode == "host_zuri_clip" else 2.2,
+            max_body_silence_s=0.80,
+            raw_pip_path=raw_pip_src,
+        )
+        if not verify["passed"]:
+            raise RuntimeError(f"Clip {rank} failed final verification: {verify['issues']}")
+
+        rendered_clips.append({
+            "rank": rank,
+            "series_badge": series_badge,
+            "video_id": video_id,
+            "render_mode": mode,
+            "template_id": template["id"],
+            "blazer_id": spec["blazer_id"],
+            "reaction_pip_source": str(raw_pip_src),
+            "start_s": start_s,
+            "end_s": end_s,
+            "top_panel": top_panel,
+            "bottom_panel": bottom_panel,
+            "hook_es": hook_es,
+            "lesson_es": lesson_es,
+            "apply_tomorrow_es": apply_es,
+            "summary_en": spec.get("summary_en", ""),
+            "mp4": str(final_mp4),
+            "verification": verify,
+        })
+
+    manifest_out = {
+        "schema_version": EDIT_PLAN_SCHEMA_VERSION,
+        "batch_id": plan.get("batch_id", out_dir.name),
+        "edit_plan": str(plan_path),
+        "generated_at": dt.datetime.now().isoformat(),
+        "total_clips": len(rendered_clips),
+        "clips": rendered_clips,
+    }
+    (out_dir / "batch_manifest.json").write_text(json.dumps(manifest_out, indent=2, ensure_ascii=False), encoding="utf-8")
+    return manifest_out
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="OpusClip-style Multi-Clip Engine for Mercado 930 Shorts")
     parser.add_argument("--video-id", default="", help="YouTube video ID (default: latest Coach Zuri live stream)")
-    parser.add_argument("--out-dir", required=True, help="Output directory for rendered sample batch")
-    parser.add_argument("--max-clips", type=int, default=5, help="Maximum clips to render (3-9)")
+    parser.add_argument("--out-dir", default="", help="Output directory for rendered sample batch")
+    parser.add_argument("--edit-plan", default="", help="Path to editorial Edit Plan JSON (renders strictly from plan)")
+    parser.add_argument("--propose-candidates", default="", help="Output JSON path for top ~10 candidate proposals")
+    parser.add_argument("--max-clips", type=int, default=5, help="Maximum clips to render or propose")
     parser.add_argument("--min-clips", type=int, default=3, help="Minimum clips to target")
     parser.add_argument("--vtt", default="", help="Optional local VTT transcript path")
     parser.add_argument("--offline", action="store_true", help="Disable network translation (offline fallback)")
     args = parser.parse_args()
 
+    if args.propose_candidates:
+        vid = args.video_id
+        if not vid:
+            streams = zlc.discover_fresh_zuri_streams(limit=5)
+            if not streams:
+                raise RuntimeError("No Coach Zuri live streams discovered on @vectorgames_")
+            vid = str(streams[0]["video_id"])
+        res = propose_candidates_for_editor(
+            video_id=vid,
+            max_candidates=max(1, min(15, args.max_clips)),
+            vtt_path=Path(args.vtt) if args.vtt else None,
+            out_json=Path(args.propose_candidates),
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.edit_plan:
+        if not args.out_dir:
+            raise SystemExit("--out-dir is required with --edit-plan")
+        res = render_from_edit_plan(Path(args.edit_plan), Path(args.out_dir))
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+
+    if not args.out_dir:
+        raise SystemExit("--out-dir is required")
     res = render_session_batch(
         video_id=args.video_id or None,
         out_dir=Path(args.out_dir),

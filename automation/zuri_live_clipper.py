@@ -966,6 +966,13 @@ def resolve_reaction_pip_clip(
         stem = stem[:-4]
     short_key = "_".join(stem.split("_")[:2]) if "_" in stem else stem  # e.g. blazer_01
 
+    # Prefer verified animated Higgsfield Muse reaction loops (assets/avatars/reaction_loop_<blazer>_*.mp4)
+    if AVATARS_DIR.is_dir():
+        candidates.extend(sorted(AVATARS_DIR.glob(f"reaction_loop_{short_key}_*.mp4")))
+        candidates.extend(sorted(AVATARS_DIR.glob(f"reaction_loop_{stem}_*.mp4")))
+        for lp in sorted(AVATARS_DIR.glob("reaction_loop_*.mp4")):
+            if lp not in candidates:
+                candidates.append(lp)
     candidates.extend([
         AVATARS_DIR / f"{stem}_reaction_pip.mp4",
         AVATARS_DIR / f"{short_key}_reaction_pip.mp4",

@@ -354,3 +354,148 @@ def test_visual_chart_activity_gate_rejects_bright_white_webpage(tmp_path: Path)
     res = mc.check_chart_panels_visual_activity(white_mp4, "spx_1m", "nas_1m", tmp_path / "probe_white")
     assert res["passed"] is False
     assert "bright_webpage" in res["reason"]
+
+
+def test_profit_promise_filter_expanded():
+    """Expanded promise filter must catch 'every day we win', 'we always win', 'never lose', and Spanish equivalents."""
+    blocked = [
+        "Y'all be chill, every day we win in here.",
+        "Guys we always win on the 9:30 open.",
+        "With this setup you never lose a trade.",
+        "We win every single day on NAS100.",
+        "En este grupo ganamos todos los días.",
+        "Con esta estrategia siempre ganamos y nunca perdemos.",
+    ]
+    for phrase in blocked:
+        assert mc._PROFIT_PROMISE_RE.search(phrase), f"Should have been blocked: {phrase}"
+
+    allowed = [
+        "Pair SPX with US30 or NAS100 for higher accuracy confirmation.",
+        "Aim for 1% and stop before greed takes over.",
+        "Do not go super heavy today because it is a trap day.",
+    ]
+    for phrase in allowed:
+        assert not mc._PROFIT_PROMISE_RE.search(phrase), f"Should NOT have been blocked: {phrase}"
+
+
+def test_validate_edit_plan_valid_and_invalid():
+    """validate_edit_plan accepts a clean plan and catches compliance, blazer, and caption errors."""
+    valid_plan = {
+        "schema_version": "1.0",
+        "batch_id": "test-batch",
+        "language": "es",
+        "clips": [
+            {
+                "rank": 1,
+                "video_id": "Or3PKqruydQ",
+                "start_s": 2463.6,
+                "end_s": 2501.2,
+                "render_mode": "host_zuri_clip",
+                "blazer_id": "blazer_02_navy_black_knit",
+                "intro_file": "intro_hook_confirmation_b02_es.mp4",
+                "outro_file": "outro_cta_calculator_b02_es.mp4",
+                "top_panel": "spx_1m",
+                "bottom_panel": "nas_1m",
+                "hook_es": "¿OPERAS SPX SOLO? POR ESO TE ENGAÑA",
+                "lesson_es": "Empareja SPX con US30 o NAS100 para confirmar dirección",
+                "apply_tomorrow_es": "Revisa US30 y NAS100 antes de entrar en SPX a las 9:30",
+                "summary_en": "Coach Zuri explains why pairing SPX with US30 or NAS100 improves confirmation.",
+                "captions_es": [
+                    {"start_s": 0.0, "end_s": 3.0, "text": "Me gusta operar SPX emparejado con otro índice."},
+                    {"start_s": 3.5, "end_s": 7.0, "text": "Usa stop loss y take profit claros en cada operación."},
+                ],
+            }
+        ],
+    }
+    assert mc.validate_edit_plan(valid_plan) == []
+
+    # Profit promise inside summary_en -> rejected
+    bad_promise = {**valid_plan, "clips": [{**valid_plan["clips"][0], "summary_en": "Every day we win easily."}]}
+    errs = mc.validate_edit_plan(bad_promise)
+    assert any("profit_promise_in_summary_en" in e for e in errs), errs
+
+    # Blazer mismatch between intro and outro -> rejected
+    bad_blazer = {**valid_plan, "clips": [{**valid_plan["clips"][0], "outro_file": "outro_cta_telegram_b04_es.mp4"}]}
+    errs = mc.validate_edit_plan(bad_blazer)
+    assert any("blazer_mismatch" in e for e in errs), errs
+
+    # Excluded blazer_01 -> rejected
+    bad_excl = {**valid_plan, "clips": [{**valid_plan["clips"][0], "blazer_id": "blazer_01_charcoal_white"}]}
+    errs = mc.validate_edit_plan(bad_excl)
+    assert any("excluded_blazer" in e for e in errs), errs
+
+    # Residual English leak in caption -> rejected
+    bad_en = {
+        **valid_plan,
+        "clips": [{
+            **valid_plan["clips"][0],
+            "captions_es": [{"start_s": 0.0, "end_s": 2.0, "text": "Watch because the market is going up"}],
+        }],
+    }
+    errs = mc.validate_edit_plan(bad_en)
+    assert any("english_leak" in e for e in errs), errs
+
+
+def test_remap_captions_for_jump_cuts_and_cues():
+    """Editorial captions remap cleanly onto jump-cut intervals and build word-timed ASS cues."""
+    timeline = [(0.0, 4.0, 0.0, 4.0), (7.0, 12.0, 4.0, 9.0)]
+    caps = [
+        {"start_s": 0.5, "end_s": 3.5, "text": "Me gusta operar SPX emparejado."},
+        {"start_s": 7.5, "end_s": 11.5, "text": "Así confirmas la dirección real del mercado."},
+    ]
+    mapped = mc.remap_captions_for_jump_cuts(caps, timeline)
+    assert len(mapped) == 2
+    assert abs(mapped[0]["start_s"] - 0.5) < 0.05
+    assert abs(mapped[1]["start_s"] - 4.5) < 0.05
+    assert abs(mapped[1]["end_s"] - 8.5) < 0.05
+
+    cues = mc.build_cues_from_editorial_captions(mapped)
+    assert len(cues) == 2
+    assert all(c["words_es"] for c in cues)
+
+
+def test_measure_raw_pip_motion_animated_vs_static(tmp_path: Path):
+    """Raw PiP motion metric passes on animated Higgsfield loops and FAILS on a static still video."""
+    # Real animated loops committed to assets/avatars/
+    for fname in ("reaction_loop_blazer_02_navy.mp4", "reaction_loop_blazer_04_black.mp4"):
+        p = cu.AVATARS_DIR / fname
+        if p.is_file():
+            res = mc.measure_raw_pip_motion(p, work_dir=tmp_path)
+            assert res["passed"], f"Animated loop {fname} failed raw PiP motion: {res}"
+            assert res["mean_diff"] >= 3.0
+
+    # Synthetic 4-second completely static still video MUST FAIL
+    still_png = tmp_path / "still.png"
+    Image.new("RGB", (360, 640), (30, 45, 70)).save(still_png)
+    static_mp4 = tmp_path / "static_pip.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-loop", "1", "-i", str(still_png),
+            "-t", "4", "-r", "30", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(static_mp4),
+        ],
+        check=True, capture_output=True,
+    )
+    res_static = mc.measure_raw_pip_motion(static_mp4, work_dir=tmp_path)
+    assert not res_static["passed"], f"Static video should fail raw PiP motion: {res_static}"
+    assert res_static["mean_diff"] < 0.5
+
+
+def test_verify_rendered_clip_fails_on_dead_air_over_0_8s(tmp_path: Path):
+    """Final audio silencedetect must fail when a body gap exceeds 0.8s."""
+    # Create a 40s 1080x1920 video with tone + 1.4s silence gap at t=15..16.4s + tone
+    mp4 = tmp_path / "gap_test.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=40",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=40",
+            "-af", "volume=enable='between(t,15.0,16.4)':volume=0",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k",
+            str(mp4),
+        ],
+        check=True, capture_output=True,
+    )
+    res = mc.verify_rendered_clip(mp4, max_body_silence_s=0.80)
+    assert not res["passed"]
+    assert any("dead_air_detected" in iss for iss in res["issues"]), res["issues"]
