@@ -1,20 +1,9 @@
 name: Mercado 930 Shorts engine v10 Studio (Daily)
 
 on:
-  schedule:
-    # Post-live trigger (America/Puerto_Rico, AST = UTC-4, year-round; no DST).
-    # Off-peak minutes (:11 / :41) avoid GitHub scheduler congestion at :00 / :30.
-    # Weekdays: poll every 30 min from 9:41 AM to 2:41 PM AST. Each tick posts the
-    # Spanish Short once today's Coach Zuri live has finished and has captions;
-    # otherwise it waits. Ticks before 1:30 PM AST never post a fallback.
-    # The 1:41 PM AST tick is the first fallback (latest finished class). Afternoon
-    # ticks through 2:41 PM AST catch delayed GitHub Actions runs.
-    # Ticks after today's Short was posted exit immediately (1/day guard).
-    - cron: "41 13 * * 1-5"
-    - cron: "11,41 14,15,16,17,18 * * 1-5"
-    # Weekends: 12:11 PM AST fallback plus afternoon safety ticks so the daily
-    # streak never breaks if the first tick is delayed.
-    - cron: "11,41 16,17,18 * * 0,6"
+  # Retired automatic schedule (2027-01-01): replaced by multi-clip publishing
+  # via automation/multiclip_publish.py + .github/workflows/multiclip-publish.yml.
+  # Kept workflow_dispatch only for manual/emergency use.
   workflow_dispatch:
     inputs:
       mode:
