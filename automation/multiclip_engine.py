@@ -56,12 +56,13 @@ FPS = 30
 DEFAULT_MIN_CLIPS = 3
 DEFAULT_MAX_CLIPS = 9
 DEFAULT_MIN_DUR_S = 40.0
-DEFAULT_MAX_DUR_S = 53.0
+DEFAULT_MAX_DUR_S = 78.0
 STRICT_MAX_SHORT_S = 59.0
 MIN_GAP_BETWEEN_CLIPS_S = 15.0
 
 # Visual chart-activity thresholds (TradingView dark-theme panels)
 MIN_CHART_BRIGHT_RATIO = 0.010
+MAX_CHART_BRIGHT_RATIO = 0.35
 MIN_CHART_EDGE_ENERGY = 1.40
 
 # ---------------------------------------------------------------------------
@@ -266,7 +267,7 @@ CLIP_CONCEPT_LIBRARY: tuple[dict[str, Any], ...] = (
         "rule_id": "wait_candle_timer_close",
         "intro_category": "discipline",
         "patterns": (
-            r"\b(?:timer|paint\w*|candle\s+close|wait\s+for\s+the\s+close|two\s+minutes)\b",
+            r"\b(?:timer|paint\w*|candle\s+close|wait\s+for\s+the\s+close|two\s+minutes|30\s+seconds|on\s+my\s+mark)\b",
             r"\b(?:wait\w*|candle|confirm\w*|entry|close)\b",
         ),
         "min_matches": 2,
@@ -297,6 +298,18 @@ CLIP_CONCEPT_LIBRARY: tuple[dict[str, Any], ...] = (
         "hook_es": "¿ARRIESGAS MÁS DEL 1% POR ENTRADA?",
         "rule_card": "REGLA: Limita tu riesgo al 1% y define tu stop antes de abrir cualquier posición.",
         "apply_tomorrow": "Cómo aplicarlo mañana: calcula tu lote al 1% antes de tocar el botón.",
+    },
+    {
+        "rule_id": "lot_size_fear_control",
+        "intro_category": "risk_control",
+        "patterns": (
+            r"\b(?:lot\s+size\s+is\s+too\s+big|exit\s+early|fear\s+comes\s+from|risking\s+too\s+much)\b",
+            r"\b(?:lot\s*size|risk\w*|fear|account|exit|trade)\b",
+        ),
+        "min_matches": 2,
+        "hook_es": "¿LOTE MUY GRANDE? EL MIEDO TE SACA",
+        "rule_card": "REGLA: Si tu lote es demasiado grande, el miedo te hace cerrar antes; calcula tu riesgo primero.",
+        "apply_tomorrow": "Cómo aplicarlo mañana: ajusta el lote a tu cuenta antes de entrar para operar sin miedo.",
     },
     {
         "rule_id": "stop_loss_zone_placement",
@@ -333,6 +346,30 @@ CLIP_CONCEPT_LIBRARY: tuple[dict[str, Any], ...] = (
         "hook_es": "¿RUPTURA REAL O TRAMPA EN EL NIVEL?",
         "rule_card": "REGLA: Identifica liquidez y niveles clave antes de reaccionar a una ruptura.",
         "apply_tomorrow": "Cómo aplicarlo mañana: traza máximos y mínimos clave antes de la apertura.",
+    },
+    {
+        "rule_id": "live_entry_execution",
+        "intro_category": "confirmation",
+        "patterns": (
+            r"\b(?:entering\s+again|sell\s+again|buy\s+again|stay\s+in\s+the\s+trade|selling\s+nasdaq|buying\s+nasdaq|take\s+the\s+trade)\b",
+            r"\b(?:pullback|nasdaq|nas\s*100|spx|us\s*30|sell|buy|entry|trade|candle|zone)\b",
+        ),
+        "min_matches": 2,
+        "hook_es": "¿CUÁNDO REENTRAR EN VIVO SIN PERSEGUIR?",
+        "rule_card": "REGLA: Espera el retroceso confirmado antes de ejecutar una nueva entrada en tendencia.",
+        "apply_tomorrow": "Cómo aplicarlo mañana: prepara la zona y entra solo cuando el retroceso confirme.",
+    },
+    {
+        "rule_id": "losing_day_discipline",
+        "intro_category": "discipline",
+        "patterns": (
+            r"\b(?:losing\s+day|big\s+losing|when\s+to\s+stop|walk\s+away|drawdown)\b",
+            r"\b(?:account|stop|day|money|trade|discipline|risk|lose)\b",
+        ),
+        "min_matches": 2,
+        "hook_es": "¿NO SABES CUÁNDO PARAR EN UN DÍA ROJO?",
+        "rule_card": "REGLA: Define tu límite de pérdida diaria antes de abrir; parar a tiempo salva tu cuenta.",
+        "apply_tomorrow": "Cómo aplicarlo mañana: fija tu pérdida máxima diaria y cierra al alcanzarla.",
     },
     {
         "rule_id": "discipline_follow_plan",
@@ -394,10 +431,65 @@ _SALES_PROMO_QA_RE = re.compile(
     r"welcome\s+in|shout\s*out|what's\s+up\s+guys|"
     r"thailand|phuket|flight|passport|bags|gucci\s+belt|baby\s+daddies|"
     r"xbox|pok[eé]mon|playstation|ps5|nintendo|call\s+of\s+duty|fortnite|minecraft|anime|netflix|airport|"
-    r"three\s+steps\s+please|do\s+the\s+freaking\s+three\s+steps"
+    r"three\s+steps\s+please|do\s+the\s+freaking\s+three\s+steps|"
+    r"did\s+you\s+just\s+get\s+back|road\s+dog|put\s+a\s+(?:one|1)\s+in\s+the\s+chat|"
+    r"type\s+a\s+(?:one|1)|my\s+mods|dropped\s+the\s+link|vgsurvival|bgsurvival|"
+    r"hook\s+your\s+account|who's\s+in\s+the\s+chat|let\s+me\s+know\s+in\s+the\s+chat|"
+    r"biggest\s+problem\s+is|what's\s+up,\s+[a-z]+|what's\s+up\s+(?:katie|bill|simon|jordan|road)|the\s+pam\s+is\s+where"
     r")\b",
     re.IGNORECASE,
 )
+
+
+# Strictly reject profit/return guarantees or income promises (owner compliance rule)
+_PROFIT_PROMISE_RE = re.compile(
+    r"\b(?:"
+    r"(?:going\s+to\s+|gonna\s+|will\s+)?grow\s+(?:by\s+)?\d+\s*%\s*(?:a|per)\s+(?:day|week|month|year)|"
+    r"\d+\s*%\s+a\s+day|"
+    r"double\s+(?:your|the)\s+account|"
+    r"triple\s+(?:your|the)\s+account|"
+    r"make\s+\$?\d[\d,]*(?:\s*(?:a|per)\s+(?:day|week|month|hour))?|"
+    r"make\s+\d+\s*%\s*(?:a|per)\s+(?:day|week|month)|"
+    r"guarante\w*|"
+    r"easy\s+money|free\s+money|get\s+rich|passive\s+income|"
+    r"100\s*%\s+win|never\s+lose|can't\s+lose|cannot\s+lose"
+    r")\b",
+    re.IGNORECASE,
+)
+
+# Chat usernames / viewer shoutouts to strip from captions if they ever appear near boundaries
+_CHAT_USERNAME_RE = re.compile(
+    r"\b(?:what's\s+up,?\s+)?(?:road\s+dog|bill|simon|katie|jordan)\b[,.!?]?",
+    re.IGNORECASE,
+)
+
+# Strict residual English words that must NEVER remain in Spanish captions
+_RESIDUAL_EN_WORDS: frozenset[str] = frozenset({
+    "let", "the", "and", "with", "this", "that", "what", "when", "where", "just",
+    "guys", "look", "watch", "wait", "going", "here", "there", "right", "now",
+    "into", "from", "your", "you", "are", "have", "been", "will", "would", "could",
+    "should", "actually", "really", "very", "about", "because", "before", "after",
+    "small", "big", "good", "bad", "sell", "buy", "trade", "trading", "chart",
+    "candle", "candles", "volume", "squeeze", "confused", "mean", "get", "got",
+    "see", "show", "thing", "stuff", "yeah", "yep", "okay", "back", "did", "was",
+    "were", "not", "but", "for", "out", "off", "all", "any", "can", "our", "they",
+    "them", "their", "his", "her", "she", "him", "who", "why", "how", "too",
+    "much", "many", "some", "more", "most", "only", "still", "even", "down",
+    "over", "under", "again", "stay", "keep", "make", "take", "give", "come",
+    "know", "think", "want", "need", "feel", "call", "put", "set", "hit", "run",
+    "try", "use", "work", "play", "move", "drop", "push", "pull", "hold", "close",
+    "open", "high", "low", "long", "short", "next", "last", "first", "same",
+    "other", "new", "old", "little", "way", "day", "time", "week", "year", "money",
+    "price", "market", "account", "profit", "entry", "exit", "target", "level",
+    "zone", "range", "trend", "setup", "signal", "rule", "risk", "order", "box",
+    "boxes", "average", "drawdown", "pullback", "breakout", "retest",
+    "cuz", "gonna", "wanna", "dont", "cant", "wont", "thats", "lets", "pretty",
+    "wild", "horrible", "terrible", "practice", "difference", "timer", "paint",
+})
+
+_WHITELISTED_ES_UPPER: frozenset[str] = frozenset({
+    "SPX", "SPX500", "NAS100", "US30", "ATM", "VG", "NY", "RECAP", "TP", "TP1", "TP2", "TP3",
+})
 
 # Extra check specifically on the opening 5 seconds (reject sales/promo/chat-question openings)
 _BAD_OPENING_RE = re.compile(
@@ -406,7 +498,7 @@ _BAD_OPENING_RE = re.compile(
 )
 
 _BAD_START_WORDS = frozenset({
-    "and", "but", "so", "or", "because", "um", "uh", "yeah", "yep",
+    "a", "an", "and", "but", "so", "or", "because", "um", "uh", "yeah", "yep",
     "like", "right", "well", "then", "also", "too", "either", "neither",
 })
 _BAD_END_WORDS = frozenset({
@@ -425,7 +517,16 @@ _ES_POWER_WORDS = frozenset({
 })
 
 _ES_LEAK_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\bstop\s+loss\b", re.IGNORECASE), "stop"),
+    (re.compile(r"\bcajero\s+autom[áa]tico\b", re.IGNORECASE), "ATM"),
+    (re.compile(r"\bcajeros\s+autom[áa]ticos\b", re.IGNORECASE), "ATM"),
+    (re.compile(r"\bstop\s+loss\b", re.IGNORECASE), "STOP_LOSS_KEEP"),
+    (re.compile(r"\blot\s+size\b", re.IGNORECASE), "tamaño de lote"),
+    (re.compile(r"\bdrawdown\b", re.IGNORECASE), "retroceso de cuenta"),
+    (re.compile(r"\bconfused\b", re.IGNORECASE), "confundido"),
+    (re.compile(r"\bvolume\b", re.IGNORECASE), "volumen"),
+    (re.compile(r"\bsqueeze\b", re.IGNORECASE), "compresión"),
+    (re.compile(r"\blet's\b", re.IGNORECASE), "vamos a"),
+    (re.compile(r"\blet\b", re.IGNORECASE), "deja"),
     (re.compile(r"\bday\s+trading\b", re.IGNORECASE), "operativa intradía"),
     (re.compile(r"\btrading\b", re.IGNORECASE), "operativa"),
     (re.compile(r"\btraders\b", re.IGNORECASE), "operadores"),
@@ -491,7 +592,7 @@ _ES_LEAK_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bjust\b", re.IGNORECASE), "solo"),
     (re.compile(r"\bdon't\b", re.IGNORECASE), "no"),
     (re.compile(r"\bnever\b", re.IGNORECASE), "nunca"),
-    (re.compile(r"\bstop\b", re.IGNORECASE), "para"),
+    (re.compile(r"\bstop\b", re.IGNORECASE), "stop"),
     (re.compile(r"\bnext\b", re.IGNORECASE), "siguiente"),
     (re.compile(r"\bfree\b", re.IGNORECASE), "gratis"),
     (re.compile(r"\bnow\b", re.IGNORECASE), "ahora"),
@@ -509,6 +610,7 @@ _ES_LEAK_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bquest\b", re.IGNORECASE), "meta"),
     (re.compile(r"\braid\b", re.IGNORECASE), "sesión"),
     (re.compile(r"\bgremio\b", re.IGNORECASE), "equipo"),
+    (re.compile(r"\bSTOP_LOSS_KEEP\b"), "stop loss"),
 )
 
 # ---------------------------------------------------------------------------
@@ -640,7 +742,39 @@ def parse_youtube_vtt_words(vtt_path: Path) -> list[dict[str, Any]]:
                 words.append({"start": round(t_s, 3), "end": round(end_t, 3), "word": tok})
 
     words.sort(key=lambda w: (w["start"], w["end"]))
-    return words
+    return _deduplicate_rolling_vtt_words(words)
+
+
+def _deduplicate_rolling_vtt_words(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Remove duplicated rolling n-grams emitted by YouTube auto-captions."""
+    if len(words) < 3:
+        return words
+    out: list[dict[str, Any]] = []
+    i = 0
+    n = len(words)
+    while i < n:
+        skipped = False
+        max_k = min(6, len(out), n - i)
+        for k in range(max_k, 1, -1):
+            prev_seq = [re.sub(r"[^a-z0-9]+", "", str(w["word"]).lower()) for w in out[-k:]]
+            curr_seq = [re.sub(r"[^a-z0-9]+", "", str(words[i + m]["word"]).lower()) for m in range(k)]
+            if prev_seq == curr_seq and any(prev_seq):
+                dt_gap = float(words[i]["start"]) - float(out[-k]["start"])
+                if dt_gap <= 4.5:
+                    i += k
+                    skipped = True
+                    break
+        if skipped:
+            continue
+        if out:
+            prev_tok = re.sub(r"[^a-z0-9]+", "", str(out[-1]["word"]).lower())
+            curr_tok = re.sub(r"[^a-z0-9]+", "", str(words[i]["word"]).lower())
+            if prev_tok and prev_tok == curr_tok and (float(words[i]["start"]) - float(out[-1]["end"])) < 0.25:
+                i += 1
+                continue
+        out.append(words[i])
+        i += 1
+    return out
 
 
 def segment_into_sentences(
@@ -723,6 +857,39 @@ def classify_clip_concept(text_en: str) -> dict[str, str] | None:
     }
 
 
+def compute_trimmed_speech_metrics(
+    all_words: list[dict[str, Any]],
+    *,
+    max_gap_s: float = 0.6,
+    pad_s: float = 0.15,
+) -> tuple[float, float, float, int]:
+    """Compute active speech duration, active ratio, trimmed WPS, and >0.6s gap count."""
+    if not all_words:
+        return 0.0, 0.0, 0.0, 0
+    t0 = float(all_words[0]["start"])
+    t1 = float(all_words[-1]["end"])
+    raw_dur = max(0.1, t1 - t0)
+    trimmed_s = 0.0
+    long_gaps = 0
+    cur_start = float(all_words[0]["start"])
+    cur_end = float(all_words[0]["end"])
+    for w in all_words[1:]:
+        ws = float(w["start"])
+        we = float(w["end"])
+        gap = ws - cur_end
+        if gap > max_gap_s:
+            trimmed_s += max(0.05, cur_end - cur_start) + min(gap, 2.0 * pad_s)
+            long_gaps += 1
+            cur_start = ws
+            cur_end = max(ws, we)
+        else:
+            cur_end = max(cur_end, we)
+    trimmed_s += max(0.05, cur_end - cur_start)
+    active_ratio = min(1.0, trimmed_s / raw_dur)
+    trimmed_wps = len(all_words) / max(1.0, trimmed_s)
+    return round(trimmed_s, 3), round(active_ratio, 3), round(trimmed_wps, 3), long_gaps
+
+
 def score_candidate_window(
     sentences: list[dict[str, Any]],
     start_idx: int,
@@ -736,12 +903,41 @@ def score_candidate_window(
     dur_s = max(0.1, end_s - start_s)
     full_text = " ".join(s["text"] for s in window_sents).strip()
 
-    wps = len(all_words) / dur_s
-    # Strictly reject sales/promo pitches, Q&A housekeeping, holiday chatter, or dead air
-    if _SALES_PROMO_QA_RE.search(full_text) or wps < 1.15:
+    trimmed_speech_s, active_ratio, trimmed_wps, _long_gaps = compute_trimmed_speech_metrics(all_words)
+    wps = trimmed_wps
+    # Strictly reject profit/return promises (owner compliance: zero profit guarantees)
+    if _PROFIT_PROMISE_RE.search(full_text):
+        return {
+            "total": 0.0,
+            "rejected_reason": "profit_or_return_promise_detected",
+            "breakdown": {"hook": 0, "teachable": 0, "boundary": 0, "energy": 0, "chart": 0},
+        }
+
+    # Strictly reject sales/promo pitches, viewer chat banter, or dead-air windows
+    if (
+        _SALES_PROMO_QA_RE.search(full_text)
+        or len(all_words) < 50
+        or trimmed_speech_s < 27.0
+        or trimmed_wps < 1.45
+        or active_ratio < 0.40
+    ):
         return {
             "total": 0.0,
             "rejected_reason": "sales_promo_qa_or_low_speech_density",
+            "breakdown": {"hook": 0, "teachable": 0, "boundary": 0, "energy": 0, "chart": 0},
+        }
+
+    # Verify the lesson's key trading concepts are actually explained (not mostly viewer small-talk)
+    teaching_sents = sum(
+        1
+        for s in window_sents
+        if _TEACHABLE_CONCEPT_RE.search(s["text"]) or _CHART_ACTION_RE.search(s["text"])
+    )
+    teaching_ratio = teaching_sents / max(1, len(window_sents))
+    if teaching_ratio < 0.24:
+        return {
+            "total": 0.0,
+            "rejected_reason": "low_teaching_ratio_chat_banter",
             "breakdown": {"hook": 0, "teachable": 0, "boundary": 0, "energy": 0, "chart": 0},
         }
 
@@ -813,7 +1009,7 @@ def score_candidate_window(
     unique_chart = len(set(m.lower() for m in _CHART_ACTION_RE.findall(full_text)))
     chart_score = min(15.0, unique_chart * 2.2 + min(5.0, chart_hits * 0.6))
 
-    if teachable_score < 8.0 or chart_score < 5.0:
+    if teachable_score < 8.0 or (chart_score < 4.5 and teachable_score < 14.0):
         return {
             "total": 0.0,
             "rejected_reason": "insufficient_trading_or_chart_value",
@@ -872,6 +1068,98 @@ def infer_panels_for_text(text: str, clip_index: int = 0) -> tuple[str, str]:
     return rotations[clip_index % len(rotations)]
 
 
+# Strict mapping from clip rule_id to semantically compatible non-excluded ES intros
+_RULE_ALLOWED_INTROS: dict[str, tuple[str, ...]] = {
+    "three_assets_open_sync": ("intro_hook_confirmation_b02_es.mp4", "intro_hook_confirmation_b03_es.mp4"),
+    "spx_nas_confirmation_pair": ("intro_hook_confirmation_b02_es.mp4", "intro_hook_confirmation_b03_es.mp4"),
+    "pullback_retest_patience": ("intro_hook_discipline_b02_es.mp4", "intro_hook_confirmation_b03_es.mp4"),
+    "live_entry_execution": ("intro_hook_confirmation_b03_es.mp4", "intro_hook_discipline_b02_es.mp4"),
+    "wait_candle_timer_close": ("intro_hook_discipline_b02_es.mp4", "intro_hook_confirmation_b03_es.mp4"),
+    "tiny_range_refuse_trade": ("intro_hook_discipline_b02_es.mp4",),
+    "pass_setup_even_if_hits_tp": ("intro_hook_discipline_b02_es.mp4",),
+    "breakout_structure_levels": ("intro_hook_confirmation_b03_es.mp4",),
+    "lot_size_fear_control": ("intro_hook_risk_control_b04_es.mp4",),
+    "risk_one_percent_sizing": ("intro_hook_risk_control_b04_es.mp4",),
+    "stop_loss_zone_placement": ("intro_hook_risk_control_b04_es.mp4",),
+    "avoid_overtrading_greed": ("intro_hook_discipline_b04_es.mp4",),
+    "losing_day_discipline": ("intro_hook_discipline_b04_es.mp4",),
+    "tight_range_protect_capital": ("intro_hook_discipline_b04_es.mp4",),
+    "discipline_follow_plan": ("intro_hook_discipline_b04_es.mp4", "intro_hook_discipline_b02_es.mp4"),
+    # Dead-volume demo clips must NEVER use "Esperar también es operar bien" or "regla de disciplina" mismatch
+    "low_volume_stay_demo": (),
+}
+
+
+def select_semantically_matched_intro_for_clip(clip: dict[str, Any]) -> dict[str, Any] | None:
+    """Return a non-excluded ES intro avatar whose spoken promise strictly matches the clip's rule and transcript."""
+    rule_id = str((clip.get("lesson_info") or {}).get("rule_id") or "")
+    allowed_files = _RULE_ALLOWED_INTROS.get(rule_id, ())
+    if not allowed_files:
+        return None
+    text_en = str(clip.get("text_en") or "")
+    pool_by_file: dict[str, dict[str, Any]] = {}
+    for cat, variants in cu.INTRO_CLIP_POOL.items():
+        for item in variants:
+            pool_by_file[item["file"]] = {**item, "category": cat}
+
+    for fname in allowed_files:
+        if fname in cu.EXCLUDED_AVATAR_CLIPS:
+            continue
+        spec = pool_by_file.get(fname)
+        if not spec:
+            continue
+        fpath = cu.AVATARS_DIR / fname
+        if not fpath.is_file():
+            continue
+        if select_matching_outro_for_blazer(spec["blazer"]) is None:
+            continue
+        promise = spec.get("promise") or {}
+        req_groups = promise.get("required_groups") or ()
+        forb = promise.get("forbidden_patterns") or ()
+        if any(re.search(fp, text_en, re.IGNORECASE) for fp in forb):
+            continue
+        if req_groups and not all(re.search(rg, text_en, re.IGNORECASE) for rg in req_groups):
+            continue
+        return {
+            "file": fname,
+            "path": str(fpath),
+            "blazer": spec["blazer"],
+            "category": spec["category"],
+            "spoken_es": spec.get("spoken_es", ""),
+        }
+    return None
+
+
+def select_matching_outro_for_blazer(
+    blazer_id: str,
+    preferred_cta_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Return a non-excluded ES outro avatar with the EXACT same blazer as the Rank #1 intro."""
+    ordered_cats: list[str] = []
+    if preferred_cta_id and preferred_cta_id in cu.OUTRO_CLIP_POOL:
+        ordered_cats.append(preferred_cta_id)
+    for cat in cu.OUTRO_CLIP_POOL.keys():
+        if cat not in ordered_cats:
+            ordered_cats.append(cat)
+
+    for cat in ordered_cats:
+        for item in cu.OUTRO_CLIP_POOL.get(cat, ()):
+            if item["file"] in cu.EXCLUDED_AVATAR_CLIPS:
+                continue
+            if item.get("blazer") != blazer_id:
+                continue
+            fpath = cu.AVATARS_DIR / item["file"]
+            if fpath.is_file():
+                return {
+                    "file": item["file"],
+                    "path": str(fpath),
+                    "blazer": item["blazer"],
+                    "cta_id": cat,
+                    "spoken_es": item.get("spoken_es", ""),
+                }
+    return None
+
+
 def _assign_series_metadata(selected: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Assign final ranks, series badges, templates, render modes, and full readable teasers."""
     # Promote highest-scoring clip that passes the semantic intro gate to Rank #1
@@ -917,6 +1205,7 @@ def find_viral_moments(
     max_dur_s: float = DEFAULT_MAX_DUR_S,
     min_gap_s: float = MIN_GAP_BETWEEN_CLIPS_S,
     skip_intro_s: float = 30.0,
+    max_per_rule: int = 1,
 ) -> list[dict[str, Any]]:
     """Find 3 to 9 non-overlapping, unique-lesson viral moments from a session transcript."""
     sentences = segment_into_sentences(words)
@@ -935,6 +1224,8 @@ def find_viral_moments(
 
         best_for_start: dict[str, Any] | None = None
         for j in range(i, n):
+            if j > i and (float(sentences[j]["start"]) - float(sentences[j - 1]["end"])) > 10.0:
+                break
             s_end = float(sentences[j]["end"])
             dur = s_end - s_start
             if dur < min_dur_s:
@@ -967,14 +1258,14 @@ def find_viral_moments(
 
     candidates.sort(key=lambda c: (-c["score"], c["start_s"]))
 
-    # Select non-overlapping moments with STRICTLY UNIQUE rule_id (no two clips share the same lesson!)
+    # Select non-overlapping moments (strictly unique rule_id by default; backup candidates allowed before visual gate)
     selected: list[dict[str, Any]] = []
-    used_rule_ids: set[str] = set()
+    rule_counts: dict[str, int] = {}
     for cand in candidates:
         if len(selected) >= max_clips:
             break
         rid = str(cand["lesson_info"]["rule_id"])
-        if rid in used_rule_ids:
+        if rule_counts.get(rid, 0) >= max_per_rule:
             continue
         overlaps = any(
             not (cand["end_s"] + min_gap_s <= prev["start_s"] or cand["start_s"] >= prev["end_s"] + min_gap_s)
@@ -982,28 +1273,15 @@ def find_viral_moments(
         )
         if overlaps:
             continue
-        used_rule_ids.add(rid)
+        rule_counts[rid] = rule_counts.get(rid, 0) + 1
         selected.append(cand)
 
-    # Enrich each candidate with panels & semantic intro check
+    # Enrich each candidate with panels & STRICT clip-grounded semantic intro check
     for idx, clip in enumerate(selected):
         top_p, bot_p = infer_panels_for_text(clip["text_en"], idx)
         clip["top_panel"] = top_p
         clip["bottom_panel"] = bot_p
-        clip["intro_match"] = None
-        pseudo_clip = {"transcript_en": clip["text_en"], "cues_en": [[0.0, clip["duration_s"], clip["text_en"], 0]]}
-        try:
-            intro_var = cu.select_semantically_matched_intro(
-                preferred_category=clip["lesson_info"]["intro_category"],
-                lang="es",
-                zuri_clip=pseudo_clip,
-                when=dt.date.today(),
-                history=[],
-            )
-            if intro_var and intro_var.get("path") and Path(intro_var["path"]).name not in cu.EXCLUDED_AVATAR_CLIPS:
-                clip["intro_match"] = intro_var
-        except cu.IntroSemanticMismatchError:
-            clip["intro_match"] = None
+        clip["intro_match"] = select_semantically_matched_intro_for_clip(clip)
 
     return _assign_series_metadata(selected)
 
@@ -1061,6 +1339,7 @@ def check_chart_panels_visual_activity(
     work_dir: Path,
     *,
     min_bright_ratio: float = MIN_CHART_BRIGHT_RATIO,
+    max_bright_ratio: float = MAX_CHART_BRIGHT_RATIO,
     min_edge_energy: float = MIN_CHART_EDGE_ENERGY,
 ) -> dict[str, Any]:
     """Extract 3 sample frames from video_src and verify BOTH chart crops show active TradingView candles."""
@@ -1096,12 +1375,20 @@ def check_chart_panels_visual_activity(
     bot_b = float(np.mean([s[0] for s in bot_scores]))
     bot_e = float(np.mean([s[1] for s in bot_scores]))
 
-    top_ok = top_b >= min_bright_ratio and top_e >= min_edge_energy
-    bot_ok = bot_b >= min_bright_ratio and bot_e >= min_edge_energy
+    top_max_b = max(s[0] for s in top_scores)
+    bot_max_b = max(s[0] for s in bot_scores)
+    top_ok = top_b >= min_bright_ratio and top_max_b <= max_bright_ratio and top_e >= min_edge_energy
+    bot_ok = bot_b >= min_bright_ratio and bot_max_b <= max_bright_ratio and bot_e >= min_edge_energy
     passed = top_ok and bot_ok
+    reason = "ok"
+    if not passed:
+        if top_max_b > max_bright_ratio or bot_max_b > max_bright_ratio:
+            reason = f"bright_webpage_or_non_chart_screen(top_max={top_max_b:.2f},bot_max={bot_max_b:.2f})"
+        else:
+            reason = f"dark_or_empty_chart_panel(top_ok={top_ok},bot_ok={bot_ok})"
     return {
         "passed": passed,
-        "reason": "ok" if passed else f"dark_or_empty_chart_panel(top_ok={top_ok},bot_ok={bot_ok})",
+        "reason": reason,
         "top": {"panel": top_panel, "bright_ratio": round(top_b, 4), "edge_energy": round(top_e, 3), "ok": top_ok},
         "bottom": {"panel": bottom_panel, "bright_ratio": round(bot_b, 4), "edge_energy": round(bot_e, 3), "ok": bot_ok},
     }
@@ -1113,6 +1400,7 @@ def check_chart_panels_visual_activity(
 def scrub_spanish_copy(text: str) -> str:
     """Scrub English leaks and enforce Mercado 930 Spanish copy compliance."""
     out = (text or "").strip()
+    out = re.sub(r"\[\s*_+\s*\]|\[\s*$|\b_+\]", "", out)
     out = re.sub(r"\s+", " ", out)
     for pat, repl in _ES_LEAK_REPLACEMENTS:
         out = pat.sub(repl, out)
@@ -1137,39 +1425,86 @@ def _strip_residual_en_tokens(text: str) -> str:
     return out
 
 
+_GLOSSARY_PLACEHOLDERS: tuple[tuple[re.Pattern[str], str, str], ...] = (
+    (re.compile(r"\bspx\s*500\b", re.IGNORECASE), "ZXSPX500ZX", "SPX500"),
+    (re.compile(r"\bspx\b", re.IGNORECASE), "ZXSPXZX", "SPX"),
+    (re.compile(r"\b(?:nas\s*100|nasdaq|naz)\b", re.IGNORECASE), "ZXNAS100ZX", "NAS100"),
+    (re.compile(r"\bus\s*30\b", re.IGNORECASE), "ZXUS30ZX", "US30"),
+    (re.compile(r"\batm\b", re.IGNORECASE), "ZXATMZX", "ATM"),
+    (re.compile(r"\bstop\s+loss\b", re.IGNORECASE), "ZXSTOPLOSSZX", "stop loss"),
+    (re.compile(r"\b(?:vg|bg)\b", re.IGNORECASE), "ZXVGZX", "VG"),
+)
+
+
+def _protect_trading_glossary(text: str) -> str:
+    out = _CHAT_USERNAME_RE.sub("", text or "")
+    out = re.sub(r"\s+", " ", out).strip()
+    for pat, token, _ in _GLOSSARY_PLACEHOLDERS:
+        out = pat.sub(token, out)
+    return out
+
+
+def _restore_trading_glossary(text: str) -> str:
+    out = text or ""
+    for _, token, canonical in _GLOSSARY_PLACEHOLDERS:
+        out = re.sub(re.escape(token), canonical, out, flags=re.IGNORECASE)
+    return out
+
+
+def find_residual_english_words(text_es: str) -> list[str]:
+    """Return any forbidden leftover English words in Spanish caption text."""
+    leaks: list[str] = []
+    masked = re.sub(r"\bstop\s+loss\b", "", text_es or "", flags=re.IGNORECASE)
+    for raw_tok in re.findall(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9']+", masked):
+        if raw_tok.upper() in _WHITELISTED_ES_UPPER:
+            continue
+        low = raw_tok.lower().strip("'")
+        if low in _RESIDUAL_EN_WORDS:
+            leaks.append(raw_tok)
+    return leaks
+
+
+def _google_translate_en_es(text: str, *, timeout: int = 8) -> str:
+    try:
+        import requests
+
+        resp = requests.get(
+            "https://translate.googleapis.com/translate_a/single",
+            params={"client": "gtx", "sl": "en", "tl": "es", "dt": "t", "q": text},
+            timeout=timeout,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            return "".join(seg[0] for seg in data[0] if seg and seg[0])
+    except Exception:
+        pass
+    return ""
+
+
 def translate_en_to_es(text: str, *, use_network: bool = True) -> str:
-    """Translate Coach Zuri's English speech to punchy, compliant Spanish."""
+    """Translate Coach Zuri's English speech to punchy, compliant Spanish with glossary protection."""
     raw = re.sub(r"\s+", " ", (text or "").strip())
     if not raw:
         return ""
 
-    protected = raw
-    protected = re.sub(r"\bspx\s*500\b", "SPX500", protected, flags=re.IGNORECASE)
-    protected = re.sub(r"\bspx\b", "SPX", protected, flags=re.IGNORECASE)
-    protected = re.sub(r"\bnas\s*100\b", "NAS100", protected, flags=re.IGNORECASE)
-    protected = re.sub(r"\bus\s*30\b", "US30", protected, flags=re.IGNORECASE)
-    protected = re.sub(r"\batm\b", "ATM", protected, flags=re.IGNORECASE)
+    protected = _protect_trading_glossary(raw)
+    if not protected:
+        return ""
 
-    translated = ""
-    if use_network:
-        try:
-            import requests
-
-            resp = requests.get(
-                "https://translate.googleapis.com/translate_a/single",
-                params={"client": "gtx", "sl": "en", "tl": "es", "dt": "t", "q": protected},
-                timeout=8,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                translated = "".join(seg[0] for seg in data[0] if seg and seg[0])
-        except Exception:
-            translated = ""
-
+    translated = _google_translate_en_es(protected, timeout=8) if use_network else ""
     if not translated:
         translated = protected
 
-    cleaned = scrub_spanish_copy(translated)
+    restored = _restore_trading_glossary(translated)
+    cleaned = scrub_spanish_copy(restored)
+
+    leaks = find_residual_english_words(cleaned)
+    if leaks:
+        for bad in leaks:
+            cleaned = re.sub(r"\b" + re.escape(bad) + r"\b", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,;:-")
+
     try:
         cu.check_language_separation(cleaned, "es")
     except ValueError:
@@ -1215,24 +1550,15 @@ def build_spanish_cues(
         chunks.append(cur)
 
     en_lines = [" ".join(w["word"] for w in ch) for ch in chunks]
+    prot_lines = [_protect_trading_glossary(ln) for ln in en_lines]
     es_lines: list[str] = []
-    if use_network and en_lines:
-        joined = "\n".join(en_lines)
-        try:
-            import requests
-
-            resp = requests.get(
-                "https://translate.googleapis.com/translate_a/single",
-                params={"client": "gtx", "sl": "en", "tl": "es", "dt": "t", "q": joined},
-                timeout=12,
-            )
-            if resp.status_code == 200:
-                full_es = "".join(seg[0] for seg in resp.json()[0] if seg and seg[0])
-                split_es = [ln.strip() for ln in full_es.splitlines() if ln.strip()]
-                if len(split_es) == len(en_lines):
-                    es_lines = [scrub_spanish_copy(ln) for ln in split_es]
-        except Exception:
-            es_lines = []
+    if use_network and prot_lines:
+        joined = "\n".join(prot_lines)
+        full_es = _google_translate_en_es(joined, timeout=12)
+        if full_es:
+            split_es = [ln.strip() for ln in full_es.splitlines() if ln.strip()]
+            if len(split_es) == len(en_lines):
+                es_lines = [scrub_spanish_copy(_restore_trading_glossary(ln)) for ln in split_es]
 
     if len(es_lines) != len(en_lines):
         es_lines = [translate_en_to_es(ln, use_network=use_network) for ln in en_lines]
@@ -1241,7 +1567,16 @@ def build_spanish_cues(
     for ch, en_txt, es_txt in zip(chunks, en_lines, es_lines):
         t0 = float(ch[0]["start"])
         t1 = max(t0 + 0.35, float(ch[-1]["end"]))
-        clean_es = _strip_residual_en_tokens(scrub_spanish_copy(es_txt)) or "Observa la confirmación en vivo."
+        clean_es = scrub_spanish_copy(_restore_trading_glossary(es_txt))
+        leaks = find_residual_english_words(clean_es)
+        if leaks and use_network:
+            clean_es = translate_en_to_es(en_txt, use_network=True)
+            leaks = find_residual_english_words(clean_es)
+        if leaks:
+            for bad in leaks:
+                clean_es = re.sub(r"\b" + re.escape(bad) + r"\b", "", clean_es, flags=re.IGNORECASE)
+            clean_es = re.sub(r"\s+", " ", clean_es).strip(" ,;:-")
+        clean_es = _strip_residual_en_tokens(clean_es) or "Observa la confirmación en vivo."
         es_words = clean_es.split()
         total_chars = sum(max(1, len(w)) for w in es_words)
         cursor = t0
@@ -1550,20 +1885,205 @@ def render_end_teaser_png(teaser_text: str, cta_text: str, template: dict[str, A
 
 
 # ---------------------------------------------------------------------------
-# 6. Energetic Rendering & Verification
+# 6. Dead-Air Jump Cuts, Animated Ping-Pong PiP, Energetic Rendering & Verification
 # ---------------------------------------------------------------------------
-def _zoom_crop_expr(panel_key: str, *, phase_offset: int) -> str:
-    base_crop = zlc._panel_crop_expr(panel_key)
-    ph = float(phase_offset)
-    z_expr = f"if(gte(t\\,{ph})*lt(mod(t-{ph}\\,10)\\,2.5)\\,1.05\\,1.0)"
-    panel_h = zlc.REACT_PANEL_H
-    return (
-        f"{base_crop},"
-        f"scale={int(round(W * 1.06))}:{int(round(panel_h * 1.06))}:force_original_aspect_ratio=increase:flags=lanczos,"
-        f"crop=w='trunc({W}/{z_expr}/2)*2':h='trunc({panel_h}/{z_expr}/2)*2':"
-        f"x='(iw-ow)/2':y='(ih-oh)/2',"
-        f"scale={W}:{panel_h}:flags=lanczos"
+def detect_speech_intervals(
+    media_path: Path,
+    *,
+    noise_db: float = -32.0,
+    min_silence_s: float = 0.60,
+    pad_s: float = 0.15,
+) -> list[tuple[float, float]]:
+    """Detect non-silent speech intervals via ffmpeg silencedetect, removing gaps > min_silence_s."""
+    info = zlc.probe_streams(media_path)
+    total_dur = max(0.1, float(info.get("duration") or 0.0))
+    proc = subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-i", str(media_path),
+            "-af", f"silencedetect=noise={noise_db}dB:d={min_silence_s:.2f}",
+            "-f", "null", "-",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=90,
     )
+    silences: list[tuple[float, float]] = []
+    cur_start: float | None = None
+    for line in proc.stderr.splitlines():
+        m_st = re.search(r"silence_start:\s*([\d.]+)", line)
+        if m_st:
+            cur_start = float(m_st.group(1))
+        m_en = re.search(r"silence_end:\s*([\d.]+)", line)
+        if m_en and cur_start is not None:
+            silences.append((cur_start, float(m_en.group(1))))
+            cur_start = None
+    if cur_start is not None:
+        silences.append((cur_start, total_dur))
+
+    speech: list[tuple[float, float]] = []
+    cursor = 0.0
+    for s_st, s_en in silences:
+        if s_st > cursor + 0.05:
+            speech.append((cursor, s_st))
+        cursor = max(cursor, s_en)
+    if total_dur > cursor + 0.05:
+        speech.append((cursor, total_dur))
+
+    if not speech:
+        return [(0.0, total_dur)]
+
+    padded: list[tuple[float, float]] = []
+    for a, b in speech:
+        pa = max(0.0, a - pad_s)
+        pb = min(total_dur, b + pad_s)
+        if padded and pa <= padded[-1][1] + 0.08:
+            padded[-1] = (padded[-1][0], max(padded[-1][1], pb))
+        else:
+            padded.append((round(pa, 3), round(pb, 3)))
+    return [(round(a, 3), round(b, 3)) for a, b in padded if (b - a) >= 0.18]
+
+
+def trim_dead_air_jump_cuts(
+    src_mp4: Path,
+    out_mp4: Path,
+    *,
+    noise_db: float = -32.0,
+    min_silence_s: float = 0.60,
+    pad_s: float = 0.15,
+    max_out_dur_s: float = 51.0,
+) -> tuple[Path, list[tuple[float, float, float, float]], float]:
+    """Physically jump-cut dead-air silences > min_silence_s and return (out_mp4, timeline_map, dur_s)."""
+    intervals = detect_speech_intervals(
+        src_mp4, noise_db=noise_db, min_silence_s=min_silence_s, pad_s=pad_s
+    )
+    chosen: list[tuple[float, float]] = []
+    acc = 0.0
+    for a, b in intervals:
+        seg_d = b - a
+        if acc + seg_d <= max_out_dur_s:
+            chosen.append((a, b))
+            acc += seg_d
+        else:
+            rem = max_out_dur_s - acc
+            if rem >= 0.50:
+                chosen.append((a, round(a + rem, 3)))
+                acc += rem
+            break
+    if not chosen:
+        chosen = [(0.0, min(max_out_dur_s, float(zlc.probe_streams(src_mp4).get("duration") or 10.0)))]
+
+    timeline_map: list[tuple[float, float, float, float]] = []
+    fc_parts: list[str] = []
+    concat_refs: list[str] = []
+    new_cursor = 0.0
+    for idx, (a, b) in enumerate(chosen):
+        seg_d = max(0.05, b - a)
+        fade_out_st = max(0.0, seg_d - 0.015)
+        fc_parts.append(
+            f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS,fps={FPS}[v{idx}];"
+        )
+        fc_parts.append(
+            f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,"
+            f"afade=t=in:st=0:d=0.015,afade=t=out:st={fade_out_st:.3f}:d=0.015[a{idx}];"
+        )
+        concat_refs.append(f"[v{idx}][a{idx}]")
+        timeline_map.append((a, b, round(new_cursor, 3), round(new_cursor + seg_d, 3)))
+        new_cursor += seg_d
+
+    fc = "".join(fc_parts) + f"{''.join(concat_refs)}concat=n={len(chosen)}:v=1:a=1[vout][aout]"
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "ffmpeg", "-y",
+        "-i", str(src_mp4),
+        "-filter_complex", fc,
+        "-map", "[vout]",
+        "-map", "[aout]",
+        "-r", str(FPS),
+        "-c:v", "libx264",
+        "-preset", "fast",
+        "-crf", "18",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-b:a", "192k",
+        "-ar", "48000",
+        "-ac", "2",
+        str(out_mp4),
+    ]
+    zlc._run(cmd, timeout=240)
+    return out_mp4, timeline_map, round(new_cursor, 3)
+
+
+def remap_words_for_jump_cuts(
+    words: list[dict[str, Any]],
+    clip_start: float,
+    timeline_map: list[tuple[float, float, float, float]],
+) -> list[dict[str, Any]]:
+    """Remap word timestamps from the original clip into the jump-cut timeline."""
+    remapped: list[dict[str, Any]] = []
+    for w in words:
+        rel_s = float(w["start"]) - clip_start
+        rel_e = float(w["end"]) - clip_start
+        mid = 0.5 * (rel_s + rel_e)
+        for orig_s, orig_e, new_s, new_e in timeline_map:
+            if orig_s - 0.12 <= mid <= orig_e + 0.12:
+                ns = max(new_s, new_s + (rel_s - orig_s))
+                ne = min(new_e, max(ns + 0.06, new_s + (rel_e - orig_s)))
+                remapped.append({
+                    "start": round(ns, 3),
+                    "end": round(ne, 3),
+                    "word": str(w["word"]).strip(),
+                })
+                break
+    return remapped
+
+
+def build_pingpong_reaction_pip(src_mp4: Path, out_mp4: Path) -> Path:
+    """Create a seamless ping-pong animated Andres reaction PiP (zero static frames, zero loop jump)."""
+    if out_mp4.is_file() and out_mp4.stat().st_size > 100_000:
+        return out_mp4
+    info = zlc.probe_streams(src_mp4)
+    dur = max(2.0, min(9.6, float(info.get("duration") or 9.6) - 0.15))
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    fc = (
+        f"[0:v]trim=0:{dur:.3f},setpts=PTS-STARTPTS,fps={FPS},"
+        f"scale={zlc.REACT_PIP_W}:{zlc.REACT_PIP_H}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop={zlc.REACT_PIP_W}:{zlc.REACT_PIP_H},split=2[fwd][rev_src];"
+        f"[rev_src]reverse,trim=0.15:{max(0.5, dur - 0.15):.3f},setpts=PTS-STARTPTS[rev];"
+        f"[fwd][rev]concat=n=2:v=1:a=0,format=yuv420p[vout]"
+    )
+    cmd = [
+        "ffmpeg", "-y",
+        "-an", "-i", str(src_mp4),
+        "-filter_complex", fc,
+        "-map", "[vout]",
+        "-r", str(FPS),
+        "-c:v", "libx264",
+        "-preset", "fast",
+        "-crf", "18",
+        "-pix_fmt", "yuv420p",
+        str(out_mp4),
+    ]
+    zlc._run(cmd, timeout=120)
+    return out_mp4
+
+
+def _panel_base_and_zoom_chains(panel_key: str) -> tuple[str, str]:
+    """Return static-dimension base and 1.06x punch-in zoom chains (zero dynamic crop glitches/black flashes)."""
+    base_crop = zlc._panel_crop_expr(panel_key)
+    panel_h = zlc.REACT_PANEL_H
+    base_chain = (
+        f"{base_crop},"
+        f"scale={W}:{panel_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop={W}:{panel_h}"
+    )
+    zoom_w = int(round(W * 1.06))
+    zoom_h = int(round(panel_h * 1.06))
+    zoom_chain = (
+        f"{base_crop},"
+        f"scale={zoom_w}:{zoom_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop={W}:{panel_h}:x='(iw-{W})/2':y='(ih-{panel_h})/2'"
+    )
+    return base_chain, zoom_chain
 
 
 def render_zuri_energetic_body(
@@ -1582,44 +2102,45 @@ def render_zuri_energetic_body(
     out_mp4: Path,
     show_hook_flash: bool = True,
     show_teaser: bool = True,
+    end_hold_s: float = 0.0,
 ) -> Path:
+    speech_dur = max(1.0, float(dur_s))
+    hold_s = max(0.0, float(end_hold_s))
+    total_dur = speech_dur + hold_s
+
+    # Soft whoosh ONLY at punch-in zooms during active speech (ZERO beeps / chimes / thumps)
     sfx_events: list[tuple[float, str, float | None]] = []
-    if show_hook_flash:
-        sfx_events.append((0.05, "thump", -18.0))
-    t_mark = 5.0
-    while t_mark < dur_s - 4.0:
-        sfx_events.append((t_mark, "whoosh", -22.0))
-        t_mark += 10.0
-    if show_teaser and dur_s > 6.0:
-        sfx_events.append((max(0.5, dur_s - 3.6), "confirm_chime", -20.0))
+    for t_mark in (6.0, 20.0, 34.0):
+        if t_mark < speech_dur - 3.5:
+            sfx_events.append((t_mark, "whoosh", -26.0))
 
-    sfx_wav = afx.build_sfx_track(dur_s, sfx_events, work / "sfx_track.wav")
+    sfx_wav = afx.build_sfx_track(total_dur, sfx_events, work / "sfx_track.wav")
 
-    top_chain = _zoom_crop_expr(top_panel, phase_offset=5)
-    bot_chain = _zoom_crop_expr(bottom_panel, phase_offset=10)
+    top_base, top_zoom = _panel_base_and_zoom_chains(top_panel)
+    bot_base, bot_zoom = _panel_base_and_zoom_chains(bottom_panel)
     top_y = zlc.REACT_TOP_PANEL_Y
     bot_y = zlc.REACT_BOTTOM_PANEL_Y
     div_y = zlc.REACT_DIVIDER_Y
     prog_hex = template["progress_hex"]
-    fade_d = 0.30
-    fade_st = max(0.0, dur_s - fade_d)
+    fade_d = 0.28
+    fade_st = max(0.0, speech_dur - fade_d)
 
     cmd = [
         "ffmpeg", "-y",
         "-i", str(video_src),
         "-an", "-stream_loop", "-1", "-i", str(reaction_pip_video),
-        "-loop", "1", "-t", f"{dur_s:.3f}", "-i", str(frame_png),
-        "-loop", "1", "-t", f"{dur_s:.3f}", "-i", str(hook_png),
-        "-loop", "1", "-t", f"{dur_s:.3f}", "-i", str(teaser_png),
+        "-loop", "1", "-t", f"{total_dur:.3f}", "-i", str(frame_png),
+        "-loop", "1", "-t", f"{total_dur:.3f}", "-i", str(hook_png),
+        "-loop", "1", "-t", f"{total_dur:.3f}", "-i", str(teaser_png),
         "-i", str(sfx_wav),
     ]
 
     hook_ov = (
-        f"[v_prog][3:v]overlay=0:0:enable='between(t,0.0,3.2)'[v_h];"
+        f"[v_prog][3:v]overlay=0:0:enable='between(t,0.0,3.0)'[v_h];"
         if show_hook_flash
         else "[v_prog]copy[v_h];"
     )
-    teaser_start = max(0.0, dur_s - 3.6)
+    teaser_start = max(0.0, speech_dur - 2.2)
     teaser_ov = (
         f"[v_h][4:v]overlay=0:0:enable='gte(t,{teaser_start:.3f})'[v_t];"
         if show_teaser
@@ -1628,18 +2149,26 @@ def render_zuri_energetic_body(
 
     ass_esc = zlc._escape_ass_path(ass_path)
     prog_bar = (
-        f"color=c={prog_hex}:s={W}x6:r={FPS}:d={dur_s:.3f}[pbar];"
-        f"[v_frame][pbar]overlay=x='-W + W*min(1\\,t/{max(0.1, dur_s):.3f})':y={div_y}[v_prog];"
+        f"color=c={prog_hex}:s={W}x6:r={FPS}:d={total_dur:.3f}[pbar];"
+        rf"[v_frame][pbar]overlay=x='-W + W*min(1\,t/{max(0.1, total_dur):.3f})':y={div_y}[v_prog];"
     )
 
+    tpad_expr = f",tpad=stop_mode=clone:stop_duration={hold_s:.3f}" if hold_s > 0.01 else ""
+    apad_expr = f",apad=pad_dur={hold_s:.3f}" if hold_s > 0.01 else ""
+
     vf = (
-        f"color=c=#07090E:s={W}x{H}:r={FPS}:d={dur_s:.3f}[base];"
-        f"[0:v]trim=0:{dur_s:.3f},setpts=PTS-STARTPTS,fps={FPS},split=2[vtop_raw][vbot_raw];"
-        f"[vtop_raw]{top_chain}[vtop];"
-        f"[vbot_raw]{bot_chain}[vbot];"
+        f"color=c=#07090E:s={W}x{H}:r={FPS}:d={total_dur:.3f}[base];"
+        f"[0:v]trim=0:{speech_dur:.3f},setpts=PTS-STARTPTS,fps={FPS}{tpad_expr},"
+        f"split=4[vt1][vt2][vb1][vb2];"
+        f"[vt1]{top_base}[vtop_b];"
+        f"[vt2]{top_zoom}[vtop_z];"
+        f"[vtop_b][vtop_z]overlay=0:0:enable='between(mod(t,14),6.0,8.2)'[vtop];"
+        f"[vb1]{bot_base}[vbot_b];"
+        f"[vb2]{bot_zoom}[vbot_z];"
+        f"[vbot_b][vbot_z]overlay=0:0:enable='between(mod(t,14),11.0,13.2)'[vbot];"
         f"[base][vtop]overlay=0:{top_y}[c1];"
         f"[c1][vbot]overlay=0:{bot_y}[c2];"
-        f"[1:v]trim=0:{dur_s:.3f},setpts=PTS-STARTPTS,fps={FPS},"
+        f"[1:v]trim=0:{total_dur:.3f},setpts=PTS-STARTPTS,fps={FPS},"
         f"scale={zlc.REACT_PIP_W}:{zlc.REACT_PIP_H}:force_original_aspect_ratio=increase:flags=lanczos,"
         f"crop={zlc.REACT_PIP_W}:{zlc.REACT_PIP_H}[vpip];"
         f"[c2][vpip]overlay={zlc.REACT_PIP_X}:{zlc.REACT_PIP_Y}[c3];"
@@ -1651,12 +2180,13 @@ def render_zuri_energetic_body(
     )
 
     af = (
-        f"[0:a]atrim=0:{dur_s:.3f},asetpts=PTS-STARTPTS,"
+        f"[0:a]atrim=0:{speech_dur:.3f},asetpts=PTS-STARTPTS,"
         f"highpass=f=85,acompressor=threshold=-18dB:ratio=3:attack=5:release=80,"
         f"loudnorm=I=-14:TP=-1.5:LRA=9,"
-        f"afade=t=out:st={fade_st:.3f}:d={fade_d:.3f},"
+        f"afade=t=out:st={fade_st:.3f}:d={fade_d:.3f}{apad_expr},"
+        f"atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,"
         f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[voice];"
-        f"[5:a]atrim=0:{dur_s:.3f},asetpts=PTS-STARTPTS,volume=0.85,"
+        f"[5:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,volume=0.70,"
         f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[sfx];"
         f"[voice][sfx]amix=inputs=2:duration=first:dropout_transition=0[aout]"
     )
@@ -1665,7 +2195,7 @@ def render_zuri_energetic_body(
         "-filter_complex", f"{vf};{af}",
         "-map", "[vout]",
         "-map", "[aout]",
-        "-t", f"{dur_s:.3f}",
+        "-t", f"{total_dur:.3f}",
         "-r", str(FPS),
         "-c:v", "libx264",
         "-preset", "medium",
@@ -1681,7 +2211,6 @@ def render_zuri_energetic_body(
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     zlc._run(cmd, timeout=300)
     return out_mp4
-
 
 def _render_avatar_segment_with_overlay(
     avatar_mp4: Path,
@@ -1751,11 +2280,52 @@ def _concat_segments_clean(parts: list[Path], out_mp4: Path) -> Path:
     return out_mp4
 
 
+def measure_pip_face_motion(
+    mp4_path: Path,
+    *,
+    start_offset_s: float = 4.0,
+    end_limit_s: float | None = None,
+    work_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Measure pixel motion strictly inside Andres's face bbox (x=80..290, y=1300..1530) across 4 windows."""
+    info = zlc.probe_streams(mp4_path)
+    dur = float(info.get("duration") or 0.0)
+    hi = min(dur - 1.2, end_limit_s if end_limit_s is not None else dur - 2.0)
+    lo = min(max(1.0, start_offset_s), max(1.0, hi - 3.0))
+    span = max(1.0, hi - lo)
+    sample_times = [round(lo + span * frac, 2) for frac in (0.05, 0.35, 0.65, 0.90)]
+    tmp_root = work_dir or (mp4_path.parent / "_face_chk")
+    tmp_root.mkdir(parents=True, exist_ok=True)
+    diffs: list[float] = []
+    for idx, ts in enumerate(sample_times):
+        p1 = tmp_root / f"{mp4_path.stem}_m{idx}_a.png"
+        p2 = tmp_root / f"{mp4_path.stem}_m{idx}_b.png"
+        subprocess.run(
+            ["ffmpeg", "-y", "-ss", f"{ts:.2f}", "-i", str(mp4_path), "-frames:v", "1", str(p1)],
+            capture_output=True, text=True, timeout=30,
+        )
+        subprocess.run(
+            ["ffmpeg", "-y", "-ss", f"{ts + 0.60:.2f}", "-i", str(mp4_path), "-frames:v", "1", str(p2)],
+            capture_output=True, text=True, timeout=30,
+        )
+        if p1.is_file() and p2.is_file():
+            a = np.asarray(Image.open(p1).convert("RGB"), dtype=np.float32)[1300:1530, 80:290]
+            b = np.asarray(Image.open(p2).convert("RGB"), dtype=np.float32)[1300:1530, 80:290]
+            diffs.append(round(float(np.abs(b - a).mean()), 3))
+            p1.unlink(missing_ok=True)
+            p2.unlink(missing_ok=True)
+    min_diff = min(diffs) if diffs else 0.0
+    mean_diff = round(sum(diffs) / len(diffs), 3) if diffs else 0.0
+    return {"samples": diffs, "min_diff": min_diff, "mean_diff": mean_diff, "passed": min_diff >= 2.5 and mean_diff >= 4.0}
+
+
 def verify_rendered_clip(
     mp4_path: Path,
     *,
     frames_dir: Path | None = None,
-    pip_check_offset_s: float = 6.0,
+    pip_check_offset_s: float = 4.0,
+    pip_end_limit_s: float | None = None,
+    ignore_tail_silence_s: float = 2.0,
 ) -> dict[str, Any]:
     mp4_path = Path(mp4_path)
     info = zlc.probe_streams(mp4_path)
@@ -1771,10 +2341,11 @@ def verify_rendered_clip(
     if dur < 35.0:
         issues.append(f"too_short:{dur:.2f}s")
 
+    # Strict blackdetect: catch even single-frame (33ms) black flashes
     bd = subprocess.run(
         [
             "ffmpeg", "-hide_banner", "-i", str(mp4_path),
-            "-vf", "blackdetect=d=0.10:pix_th=0.08",
+            "-vf", "blackdetect=d=0.03:pix_th=0.10",
             "-an", "-f", "null", "-",
         ],
         capture_output=True,
@@ -1785,22 +2356,46 @@ def verify_rendered_clip(
     if black_segments:
         issues.append(f"black_flashes_detected:{len(black_segments)}")
 
-    pip_motion = 0.0
-    try:
-        start_chk = min(max(1.0, pip_check_offset_s), max(1.0, dur - 6.0))
-        raw_motion = zlc.assert_pip_region_animated(mp4_path, start_s=start_chk, dur_s=3.0)
-        pip_motion = (
-            (sum(float(x) for x in raw_motion) / len(raw_motion))
-            if isinstance(raw_motion, (list, tuple)) and raw_motion
-            else float(raw_motion or 0.0)
-        )
-    except Exception as exc:
-        issues.append(f"pip_motion_check_failed:{exc}")
+    # Dead-air silence check inside speech body (ignoring intentional trailing teaser hold)
+    sd = subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-i", str(mp4_path),
+            "-af", "silencedetect=noise=-32dB:d=1.20",
+            "-f", "null", "-",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    body_silences: list[tuple[float, float]] = []
+    cur_st: float | None = None
+    for ln in sd.stderr.splitlines():
+        m1 = re.search(r"silence_start:\s*([\d.]+)", ln)
+        if m1:
+            cur_st = float(m1.group(1))
+        m2 = re.search(r"silence_end:\s*([\d.]+)", ln)
+        if m2 and cur_st is not None:
+            s_en = float(m2.group(1))
+            if cur_st < max(0.0, dur - ignore_tail_silence_s - 0.3):
+                body_silences.append((round(cur_st, 2), round(s_en, 2)))
+            cur_st = None
+    if body_silences:
+        issues.append(f"dead_air_detected:{body_silences}")
+
+    # Strict face-bbox PiP motion check across 4 windows
+    face_motion = measure_pip_face_motion(
+        mp4_path,
+        start_offset_s=pip_check_offset_s,
+        end_limit_s=pip_end_limit_s,
+    )
+    pip_motion = float(face_motion["mean_diff"])
+    if not face_motion["passed"]:
+        issues.append(f"static_pip_face:{face_motion['samples']}")
 
     extracted_frames: list[str] = []
     if frames_dir is not None:
         frames_dir.mkdir(parents=True, exist_ok=True)
-        stamps = [0.6, 3.8, min(14.0, dur * 0.35), min(28.0, dur * 0.65), max(1.0, dur - 1.8)]
+        stamps = [0.6, 3.8, min(14.0, dur * 0.35), min(28.0, dur * 0.65), max(1.0, dur - 1.0)]
         for idx_f, ts in enumerate(stamps):
             fp = frames_dir / f"{mp4_path.stem}_f{idx_f + 1}_{ts:.1f}s.png"
             subprocess.run(
@@ -1820,12 +2415,13 @@ def verify_rendered_clip(
         "has_video": info.get("has_video"),
         "has_audio": info.get("has_audio"),
         "black_flashes": len(black_segments),
+        "dead_air_silences": body_silences,
         "pip_motion_score": round(float(pip_motion), 4),
+        "pip_face_samples": face_motion["samples"],
         "frames": extracted_frames,
         "issues": issues,
         "passed": len(issues) == 0,
     }
-
 
 # ---------------------------------------------------------------------------
 # 7. End-to-End Batch Pipeline (with Visual Chart-Activity Gate & Renumbering)
@@ -1871,17 +2467,22 @@ def render_session_batch(
         words,
         video_id=video_id,
         min_clips=min_clips,
-        max_clips=min(9, max_clips + 4),
+        max_clips=min(14, max_clips + 8),
+        max_per_rule=2,
     )
     if not raw_candidates:
         raise RuntimeError(f"No passing viral moments found in transcript for video_id={video_id}")
 
     # Download each candidate & run Visual Chart-Activity Gate; drop dark/empty chart crops!
     passing_moments: list[dict[str, Any]] = []
+    used_final_rules: set[str] = set()
     dropped_candidates: list[dict[str, Any]] = []
     for cand_idx, cand in enumerate(raw_candidates):
         if len(passing_moments) >= max_clips:
             break
+        rid_cand = str(cand["lesson_info"]["rule_id"])
+        if rid_cand in used_final_rules:
+            continue
         seg_raw = cache_dir / f"{video_id}_seg_{int(cand['start_s'])}_{int(cand['end_s'])}.mp4"
         if not (seg_raw.is_file() and seg_raw.stat().st_size > 100_000):
             dl = zlc.download_youtube_segment(video_id, cand["start_s"], cand["end_s"] + 1.0, seg_raw)
@@ -1900,6 +2501,7 @@ def render_session_batch(
             })
             continue
         cand["segment_path"] = seg_raw
+        used_final_rules.add(rid_cand)
         passing_moments.append(cand)
 
     if not passing_moments:
@@ -1908,38 +2510,56 @@ def render_session_batch(
     # Renumber series badges (PARTE 1/K .. PARTE K/K), templates, and full non-truncated teasers AFTER filtering!
     moments = _assign_series_metadata(passing_moments)
 
-    for m in moments:
-        m["cues_es"] = build_spanish_cues(
-            m["words"], m["start_s"], m["end_s"], use_network=use_network_translation
-        )
-
-    pip_src = zlc.resolve_reaction_pip_clip("blazer_01")
-    if pip_src is None or not pip_src.is_file():
+    raw_pip_src = zlc.resolve_reaction_pip_clip("blazer_01")
+    if raw_pip_src is None or not raw_pip_src.is_file():
         raise RuntimeError("Missing animated Andres reaction PiP asset in assets/avatars/")
+    pip_src = build_pingpong_reaction_pip(raw_pip_src, work_root / "andres_reaction_pip_pingpong.mp4")
 
     cta_info = cu.select_cta_for_date(lang="es", when=dt.date.today())
-    outro_var = cu.select_fresh_outro_variant(cta_info["id"], "es", when=dt.date.today(), history=[])
-    if outro_var is None or not outro_var.get("path") or Path(outro_var["path"]).name in cu.EXCLUDED_AVATAR_CLIPS:
-        outro_path = None
-        for cat_items in cu.OUTRO_CTA_POOL.values():
-            for item in cat_items:
-                if item["file"] not in cu.EXCLUDED_AVATAR_CLIPS:
-                    cand_p = cu.AVATARS_DIR / item["file"]
-                    if cand_p.is_file():
-                        outro_path = cand_p
-                        break
-            if outro_path:
-                break
-    else:
-        outro_path = Path(outro_var["path"])
 
     rendered_clips: list[dict[str, Any]] = []
     for idx, m in enumerate(moments):
         clip_work = work_root / f"clip_{idx + 1:02d}"
         clip_work.mkdir(parents=True, exist_ok=True)
         seg_raw = Path(m["segment_path"])
-        seg_info = zlc.probe_streams(seg_raw)
-        body_dur = min(float(m["duration_s"]), max(30.0, float(seg_info["duration"]) - 0.15))
+        is_host = m["render_mode"] == "host_zuri_clip" and bool(m.get("intro_match"))
+        max_body_target = 41.5 if is_host else 50.0
+
+        min_body_target = 32.0 if is_host else 38.5
+        seg_trimmed, timeline_map, trimmed_dur = trim_dead_air_jump_cuts(
+            seg_raw,
+            clip_work / "zuri_jumpcut.mp4",
+            noise_db=-32.0,
+            min_silence_s=0.60,
+            pad_s=0.15,
+            max_out_dur_s=max_body_target,
+        )
+        # If dead-air jump cuts shortened the body below target, extend raw segment by +18s once
+        if trimmed_dur < min_body_target:
+            ext_end = float(m["end_s"]) + 18.0
+            seg_ext = cache_dir / f"{video_id}_seg_{int(m['start_s'])}_{int(ext_end)}_ext.mp4"
+            dl_ext = (
+                seg_ext
+                if (seg_ext.is_file() and seg_ext.stat().st_size > 100_000)
+                else zlc.download_youtube_segment(video_id, float(m["start_s"]), ext_end + 1.0, seg_ext)
+            )
+            if dl_ext is not None:
+                m["end_s"] = round(ext_end, 3)
+                m["words"] = [w for w in words if float(w["end"]) > float(m["start_s"]) and float(w["start"]) < ext_end]
+                m["text_en"] = " ".join(str(w["word"]) for w in m["words"]).strip()
+                seg_trimmed, timeline_map, trimmed_dur = trim_dead_air_jump_cuts(
+                    seg_ext,
+                    clip_work / "zuri_jumpcut.mp4",
+                    noise_db=-32.0,
+                    min_silence_s=0.60,
+                    pad_s=0.15,
+                    max_out_dur_s=max_body_target,
+                )
+        remapped_words = remap_words_for_jump_cuts(m["words"], m["start_s"], timeline_map)
+        m["cues_es"] = build_spanish_cues(
+            remapped_words, 0.0, trimmed_dur, use_network=use_network_translation
+        )
+        body_dur = trimmed_dur
         tpl = m["template"]
 
         ass_path = build_multiclip_ass(
@@ -1968,8 +2588,9 @@ def render_session_batch(
             clip_work / "end_teaser.png",
         )
 
+        end_hold_s = 0.0 if is_host else 1.5
         body_mp4 = render_zuri_energetic_body(
-            video_src=seg_raw,
+            video_src=seg_trimmed,
             dur_s=body_dur,
             top_panel=m["top_panel"],
             bottom_panel=m["bottom_panel"],
@@ -1981,17 +2602,30 @@ def render_session_batch(
             template=tpl,
             work=clip_work,
             out_mp4=clip_work / "zuri_body.mp4",
-            show_hook_flash=(m["render_mode"] != "host_zuri_clip"),
-            show_teaser=(m["render_mode"] != "host_zuri_clip"),
+            show_hook_flash=(not is_host),
+            show_teaser=(not is_host),
+            end_hold_s=end_hold_s,
         )
 
         final_mp4 = out_dir / f"mercado930_{video_id}_parte{idx + 1}_de_{len(moments)}_{tpl['id']}.mp4"
         intro_used = None
         outro_used = None
-        pip_check_offset = 4.0
+        intro_blazer = None
+        outro_blazer = None
+        pip_check_offset = 3.5
+        pip_end_limit = body_dur + end_hold_s - 1.5
 
-        if m["render_mode"] == "host_zuri_clip" and m.get("intro_match") and outro_path:
-            intro_path = Path(m["intro_match"]["path"])
+        if is_host:
+            intro_spec = m["intro_match"]
+            intro_path = Path(intro_spec["path"])
+            intro_blazer = str(intro_spec["blazer"])
+            matched_outro = select_matching_outro_for_blazer(intro_blazer, preferred_cta_id=cta_info["id"])
+            if matched_outro is None:
+                raise RuntimeError(f"No non-excluded ES outro matches intro blazer={intro_blazer}")
+            outro_path = Path(matched_outro["path"])
+            outro_blazer = str(matched_outro["blazer"])
+            assert intro_blazer == outro_blazer, f"Blazer mismatch: {intro_blazer} != {outro_blazer}"
+
             intro_badge = zlc.render_host_intro_badge_png(
                 lang="es",
                 out_png=clip_work / "host_intro_badge.png",
@@ -2012,13 +2646,20 @@ def render_session_batch(
             _concat_segments_clean([intro_seg, body_mp4, outro_seg], final_mp4)
             intro_used = intro_path.name
             outro_used = outro_path.name
-            pip_check_offset = intro_dur + 3.0
+            pip_check_offset = intro_dur + 2.0
+            pip_end_limit = intro_dur + body_dur - 1.5
         else:
             if final_mp4.exists():
                 final_mp4.unlink()
             subprocess.run(["cp", str(body_mp4), str(final_mp4)], check=True)
 
-        verification = verify_rendered_clip(final_mp4, frames_dir=frames_dir, pip_check_offset_s=pip_check_offset)
+        verification = verify_rendered_clip(
+            final_mp4,
+            frames_dir=frames_dir,
+            pip_check_offset_s=pip_check_offset,
+            pip_end_limit_s=pip_end_limit,
+            ignore_tail_silence_s=(0.8 if is_host else 2.2),
+        )
         rendered_clips.append({
             "rank": m["rank"],
             "series_badge": m["series_badge"],
@@ -2039,6 +2680,8 @@ def render_session_batch(
             "transcript_en": m["text_en"],
             "intro_clip": intro_used,
             "outro_clip": outro_used,
+            "intro_blazer": intro_blazer,
+            "outro_blazer": outro_blazer,
             "file": str(final_mp4),
             "duration_s": verification["duration_s"],
             "verification": verification,
