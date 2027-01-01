@@ -34,7 +34,10 @@ import base64
 import difflib
 import datetime as dt
 import json
+import logging
 import math
+import os
+import shutil
 import re
 import subprocess
 import sys
@@ -98,6 +101,13 @@ TTS_VOICE_ES = "es-MX-JorgeNeural"
 TTS_VOICE_EN = "en-US-AndrewNeural"
 TTS_RATE_ES = "+10%"
 TTS_RATE_EN = "+7%"
+
+# Higgsfield ElevenLabs v4 Turbo conversational male voice (preset: Cillian)
+HIGGSFIELD_VOICE_NAME = "Cillian"
+HIGGSFIELD_VOICE_ID_ES = "d8ba9f14-8a24-44db-932b-99e16c45bd32"
+HIGGSFIELD_VOICE_ID_EN = "d8ba9f14-8a24-44db-932b-99e16c45bd32"
+HIGGSFIELD_AUDIO_MODEL = "elevenlabs_v4_turbo"
+_LOG = logging.getLogger(__name__)
 
 # Fixed US equity/index market holidays relevant to trading-day counting
 US_MARKET_HOLIDAYS: set[tuple[int, int]] = {
@@ -709,6 +719,65 @@ def fetch_real_trade_candles(
 # ---------------------------------------------------------------------------
 # Narration Script Builder + Edge-TTS WordBoundary Synthesizer
 # ---------------------------------------------------------------------------
+def _strip_leading_zero_time(hhmm: str) -> str:
+    raw = str(hhmm or "").strip()
+    if re.fullmatch(r"0\d:\d{2}", raw):
+        return raw[1:]
+    return raw
+
+
+def _elapsed_minutes(entry_time_et: str, exit_time_et: str) -> int | None:
+    try:
+        eh, em = (int(x) for x in entry_time_et.strip().split(":")[:2])
+        xh, xm = (int(x) for x in exit_time_et.strip().split(":")[:2])
+        diff = (xh * 60 + xm) - (eh * 60 + em)
+        return diff if diff > 0 else None
+    except Exception:
+        return None
+
+
+def _small_int_word(n: int, lang: str) -> str:
+    es_words = {
+        1: "Un", 2: "Dos", 3: "Tres", 4: "Cuatro", 5: "Cinco",
+        6: "Seis", 7: "Siete", 8: "Ocho", 9: "Nueve", 10: "Diez",
+        11: "Once", 12: "Doce", 15: "Quince", 20: "Veinte",
+    }
+    en_words = {
+        1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five",
+        6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten",
+        11: "Eleven", 12: "Twelve", 15: "Fifteen", 20: "Twenty",
+    }
+    table = es_words if lang == "es" else en_words
+    return table.get(n, str(n))
+
+
+def _spoken_balance(bal: float, lang: str) -> str:
+    cents = int(round(abs(bal) * 100))
+    dollars, rem = divmod(cents, 100)
+    if lang == "es":
+        unit = "dólar" if dollars == 1 else "dólares"
+        if rem == 0:
+            return f"{dollars} {unit}"
+        return f"{dollars} {unit} con {rem}"
+    unit = "dollar" if dollars == 1 else "dollars"
+    if rem == 0:
+        return f"{dollars} {unit}"
+    c_unit = "cent" if rem == 1 else "cents"
+    return f"{dollars} {unit} and {rem} {c_unit}"
+
+
+def _rounded_dollars(amount_usd: float, lang: str) -> str:
+    mag = abs(amount_usd)
+    if mag < 1.0:
+        return "menos de 1 dólar" if lang == "es" else "less than a dollar"
+    whole = int(round(mag))
+    if lang == "es":
+        unit = "dólar" if whole == 1 else "dólares"
+        return f"unos {whole} {unit}"
+    unit = "dollar" if whole == 1 else "dollars"
+    return f"about {whole} {unit}"
+
+
 def build_challenge_narration(
     scoreboard: dict[str, Any],
     *,
@@ -717,13 +786,10 @@ def build_challenge_narration(
     exit_time_et: str = "09:48",
     candle_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build honest, energetic standalone narration script (~44-50 s) with exact numbers."""
+    """Build conversational, first-person creator narration (~43-50 s) with honest rounded key numbers."""
     day_n = int(scoreboard["day_number"])
     bal = float(scoreboard["balance_usd"])
-    prev_bal = float(scoreboard.get("previous_balance_usd", scoreboard["start_balance_usd"]))
     day_usd = float(scoreboard["day_pnl_usd"])
-    day_pct = float(scoreboard["day_pnl_pct"])
-    run_pct = float(scoreboard["running_pnl_pct"])
     pts = float(scoreboard.get("day_pnl_pts", 0.0))
     taken = int(scoreboard["trades_taken"])
     max_t = int(scoreboard.get("max_trades_per_day", MAX_TRADES_PER_DAY))
@@ -733,6 +799,13 @@ def build_challenge_narration(
     side = str(trades[0]["side"]).upper() if trades else "BUY"
     side_es = "compra" if side == "BUY" else "venta"
     side_en = "buy" if side == "BUY" else "sell"
+
+    t_in = _strip_leading_zero_time(entry_time_et)
+    t_out = _strip_leading_zero_time(exit_time_et)
+    mins = _elapsed_minutes(entry_time_et, exit_time_et)
+    pts_abs = int(round(abs(pts)))
+    bal_spoken = _spoken_balance(bal, lang)
+    day_rounded = _rounded_dollars(day_usd, lang)
 
     has_candles = bool(candle_data and candle_data.get("candles"))
     post_stop_continued = False
@@ -749,115 +822,115 @@ def build_challenge_narration(
     if lang == "es":
         if outcome == "stop_respected":
             hook = (
-                f"Día {day_n} del reto demo de $500 con las reglas de Zuri: "
-                f"la regla me sacó con {_fmt_signed_usd(day_usd)}, y fue lo correcto."
+                f"Día {day_n} del reto demo de 500 dólares: hoy perdí {day_rounded}... "
+                f"y fue lo mejor que pudo pasar."
             )
+            if mins:
+                m_word = _small_int_word(mins, "es")
+                m_unit = "minuto" if mins == 1 else "minutos"
+                twist = f"{m_word} {m_unit} después, a las {t_out}, el precio se giró y tocó el stop."
+            else:
+                twist = f"A las {t_out}, el precio se giró y tocó el stop."
             trade_line = (
-                f"A las {entry_time_et} hora Nueva York entró una {side_es} en {sym}. "
-                f"A las {exit_time_et} el precio se giró y tocó el stop: {pts:+.1f} puntos."
+                f"A las {t_in}, hora de Nueva York, entró una {side_es} en {sym}. "
+                f"{twist} Unos {pts_abs} puntos abajo."
             )
             post_line = (
-                f"Mira el gráfico después del stop: {sym} siguió cayendo casi el doble."
+                f"Ahora mira el gráfico: después del stop, {sym} siguió cayendo casi el doble. Esa regla me salvó."
                 if post_stop_continued
-                else f"Salir a tiempo protegió la cuenta sin dudar."
+                else "Salir en el stop protegió la cuenta sin dudar. Esa regla me salvó."
             )
         elif outcome == "target_hit":
             hook = (
-                f"Día {day_n} del reto demo de $500 con las reglas de Zuri: "
-                f"{_fmt_signed_usd(day_usd)}, meta del 1% cumplida y pantalla cerrada."
+                f"Día {day_n} del reto demo de 500 dólares: hoy cerré arriba con {day_rounded}... "
+                f"y apagué la pantalla."
             )
             trade_line = (
-                f"A las {entry_time_et} hora Nueva York entró una {side_es} en {sym} "
-                f"y cerró a las {exit_time_et} con {pts:+.1f} puntos."
+                f"A las {t_in}, hora de Nueva York, entró una {side_es} en {sym}. "
+                f"A las {t_out} tocó la meta: unos {pts_abs} puntos a favor."
             )
-            post_line = "Cuando se cumple la meta del 1%, no se regala al mercado."
+            post_line = "Cuando cumples la meta del 1%, no le regalas nada al mercado."
         elif outcome == "no_trade":
             hook = (
-                f"Día {day_n} del reto demo de $500 con las reglas de Zuri: "
-                f"cero operaciones hoy. Sin confirmación no se entra."
+                f"Día {day_n} del reto demo de 500 dólares: hoy no hice ni una sola operación... "
+                f"y eso también es operar bien."
             )
-            trade_line = f"En la apertura de las 9:30 NY no hubo señal limpia en {sym}."
-            post_line = "Proteger el capital también cuenta como disciplina."
+            trade_line = f"En la apertura de las 9:30, hora de Nueva York, no hubo confirmación limpia en {sym}."
+            post_line = "Sin señal clara, las manos quietas. Proteger la cuenta va primero."
         else:
-            hook = (
-                f"Día {day_n} del reto demo de $500 con las reglas de Zuri: "
-                f"hoy cerramos en {_fmt_signed_usd(day_usd)}."
-            )
+            verb = "gané" if day_usd >= 0 else "perdí"
+            hook = f"Día {day_n} del reto demo de 500 dólares: hoy {verb} {day_rounded}."
             trade_line = (
-                f"A las {entry_time_et} hora Nueva York entró una {side_es} en {sym} "
-                f"y cerró a las {exit_time_et} con {pts:+.1f} puntos."
+                f"A las {t_in}, hora de Nueva York, entró una {side_es} en {sym}, "
+                f"y cerró a las {t_out} con unos {pts_abs} puntos."
             )
-            post_line = "Cada número real queda registrado, gane o pierda."
+            post_line = "Aquí se muestra todo real, gane o pierda."
 
-        balance_line = (
-            f"El saldo pasó de ${prev_bal:.2f} a ${bal:.2f}: "
-            f"{_fmt_signed_pct(day_pct)} hoy y {_fmt_signed_pct(run_pct)} desde el inicio."
-        )
+        balance_line = f"El saldo quedó en {bal_spoken}."
         rules_line = (
-            f"Reglas intactas: 1% de riesgo, máximo {max_t} operaciones y límite diario de 2%. "
-            f"Hoy {taken} de {max_t} y fin de sesión."
+            f"1% de riesgo, límite diario de 2%, y {taken} de {max_t} operaciones usadas. Fin de sesión."
         )
         cta_line = (
-            f"Empieza en 3 pasos, enlace en el perfil. Cuenta demo, solo educativo. "
+            f"Empieza en 3 pasos, enlace en el perfil. Cuenta demo. Solo educativo. "
             f"¿Qué pasa en el Día {day_n + 1}? Mañana a las 9:30."
         )
-        script = " ".join([hook, trade_line, balance_line, post_line, rules_line, cta_line])
+        script = " ".join([hook, trade_line, post_line, balance_line, rules_line, cta_line])
     else:
         if outcome == "stop_respected":
             hook = (
-                f"Day {day_n} of the $500 demo challenge with Zuri's rules: "
-                f"the rule stopped me out at {_fmt_signed_usd(day_usd)}, and it was the right call."
+                f"Day {day_n} of the 500 dollar demo challenge: I lost {day_rounded} today... "
+                f"and honestly, it was the best thing that could happen."
             )
+            if mins:
+                m_word = _small_int_word(mins, "en")
+                m_unit = "minute" if mins == 1 else "minutes"
+                twist = f"{m_word} {m_unit} later, at {t_out}, price reversed and hit my stop."
+            else:
+                twist = f"At {t_out}, price reversed and hit my stop."
             trade_line = (
-                f"At {entry_time_et} Eastern the system took a {sym} {side_en}. "
-                f"By {exit_time_et} price reversed and hit the stop for {pts:+.1f} points."
+                f"At {t_in} Eastern, a {sym} {side_en} triggered. "
+                f"{twist} About {pts_abs} points down."
             )
             post_line = (
-                f"Look at the chart after the stop: {sym} kept dropping nearly twice as far."
+                f"Now look at the chart: right after the stop, {sym} kept dropping nearly twice as far. That rule saved me."
                 if post_stop_continued
-                else "Exiting on the rule protected the account with zero hesitation."
+                else "Taking the stop protected the account with zero hesitation. That rule saved me."
             )
         elif outcome == "target_hit":
             hook = (
-                f"Day {day_n} of the $500 demo challenge with Zuri's rules: "
-                f"{_fmt_signed_usd(day_usd)}, +1% target hit and screens off."
+                f"Day {day_n} of the 500 dollar demo challenge: I closed up {day_rounded} today... "
+                f"and walked away."
             )
             trade_line = (
-                f"At {entry_time_et} Eastern the system took a {sym} {side_en} "
-                f"and closed at {exit_time_et} for {pts:+.1f} points."
+                f"At {t_in} Eastern, a {sym} {side_en} triggered, "
+                f"and by {t_out} it hit target for about {pts_abs} points."
             )
-            post_line = "Once the 1% daily target is met, you stop trading."
+            post_line = "Once the 1% daily target hits, screens go off."
         elif outcome == "no_trade":
             hook = (
-                f"Day {day_n} of the $500 demo challenge with Zuri's rules: "
-                f"zero trades today. No confirmation, no entry."
+                f"Day {day_n} of the 500 dollar demo challenge: zero trades today... "
+                f"and that is still a win for discipline."
             )
-            trade_line = f"At the 9:30 NY open there was no clean setup on {sym}."
-            post_line = "Sitting on your hands is part of the edge."
+            trade_line = f"At the 9:30 NY open, {sym} never gave a clean confirmation."
+            post_line = "Sitting on your hands protects capital."
         else:
-            hook = (
-                f"Day {day_n} of the $500 demo challenge with Zuri's rules: "
-                f"today closed at {_fmt_signed_usd(day_usd)}."
-            )
+            verb = "made" if day_usd >= 0 else "lost"
+            hook = f"Day {day_n} of the 500 dollar demo challenge: I {verb} {day_rounded} today."
             trade_line = (
-                f"At {entry_time_et} Eastern the system took a {sym} {side_en} "
-                f"and closed at {exit_time_et} for {pts:+.1f} points."
+                f"At {t_in} Eastern, a {sym} {side_en} triggered "
+                f"and closed at {t_out} for about {pts_abs} points."
             )
-            post_line = "Every real number gets tracked, win or lose."
+            post_line = "Every real day gets shown here, win or lose."
 
-        balance_line = (
-            f"Balance moved from ${prev_bal:.2f} to ${bal:.2f}: "
-            f"{_fmt_signed_pct(day_pct)} today and {_fmt_signed_pct(run_pct)} overall."
-        )
+        balance_line = f"Balance sits at {bal_spoken}."
         rules_line = (
-            f"Rules intact: 1% risk per trade, max {max_t} trades, and a 2% daily loss limit. "
-            f"{taken} of {max_t} taken, session done."
+            f"1% risk, 2% daily loss limit, {taken} of {max_t} trades used. Session done."
         )
         cta_line = (
             f"Start in 3 steps, link in profile. Demo account, educational only. "
             f"What happens on Day {day_n + 1}? Tomorrow at 9:30."
         )
-        script = " ".join([hook, trade_line, balance_line, post_line, rules_line, cta_line])
+        script = " ".join([hook, trade_line, post_line, balance_line, rules_line, cta_line])
 
     assert_no_private_data(script, context=f"challenge_narration_{lang}")
     if me._PROFIT_PROMISE_RE.search(script):
@@ -871,8 +944,8 @@ def build_challenge_narration(
         "sections": {
             "hook": hook,
             "trade": trade_line,
-            "balance": balance_line,
             "post": post_line,
+            "balance": balance_line,
             "rules": rules_line,
             "cta": cta_line,
         },
@@ -1116,39 +1189,481 @@ def synthesize_challenge_tts(
 
 
 # ---------------------------------------------------------------------------
+def _probe_audio_duration(audio_path: Path) -> float:
+    return float(
+        subprocess.check_output(
+            [
+                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=nw=1:nk=1", str(audio_path),
+            ],
+            text=True,
+        ).strip()
+    )
+
+
+def _transcribe_audio_words_whisper(audio_path: Path, *, lang: str = "es") -> list[dict[str, Any]]:
+    """Transcribe audio with local faster_whisper (via ffmpeg PCM decode) to get word timestamps."""
+    import numpy as np
+    import faster_whisper
+
+    raw = subprocess.check_output(
+        ["ffmpeg", "-v", "error", "-i", str(audio_path), "-ar", "16000", "-ac", "1", "-f", "f32le", "-"],
+        timeout=120,
+    )
+    pcm = np.frombuffer(raw, dtype=np.float32)
+    model = faster_whisper.WhisperModel("small", device="cpu", compute_type="int8")
+    segs, _info = model.transcribe(pcm, language=lang, word_timestamps=True)
+    words: list[dict[str, Any]] = []
+    for seg in segs:
+        for w in (seg.words or []):
+            tok = str(w.word or "").strip()
+            if tok:
+                words.append({"text": tok, "start": round(float(w.start), 3), "end": round(float(w.end), 3)})
+    return words
+
+
+def _norm_align_token(tok: str, lang: str) -> str:
+    t = tok.lower().strip()
+    t = t.replace("$", "").replace("%", "").replace("us-30", "us30")
+    t = re.sub(r"[^\w\d]+", "", t, flags=re.UNICODE)
+    num_map = {
+        "cero": "0", "uno": "1", "un": "1", "una": "1", "dos": "2", "tres": "3",
+        "cuatro": "4", "cinco": "5", "seis": "6", "siete": "7", "ocho": "8", "nueve": "9", "diez": "10",
+        "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
+        "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10",
+    }
+    return num_map.get(t, t)
+
+
+def _align_spoken_words_fuzzy(
+    script: str,
+    spoken: list[dict[str, Any]],
+    *,
+    dur_s: float,
+    lang: str = "es",
+) -> list[dict[str, Any]]:
+    """Robustly map Whisper word timestamps onto exact script tokens even when currency/numbers format differently."""
+    script_tokens = [t for t in re.split(r"\s+", script.strip()) if t]
+    if not script_tokens:
+        return []
+    if not spoken:
+        step = max(0.05, dur_s / len(script_tokens))
+        return [
+            {"text": tok, "start": round(i * step, 3), "end": round((i + 1) * step, 3)}
+            for i, tok in enumerate(script_tokens)
+        ]
+
+    # Expand Whisper currency tokens like "$494.62" into spoken-equivalent words with subdivided timing
+    expanded: list[dict[str, Any]] = []
+    for w in spoken:
+        txt = str(w.get("text", "")).strip()
+        st = float(w.get("start", 0.0))
+        en = max(st + 0.02, float(w.get("end", st + 0.05)))
+        if "$" in txt:
+            sp = build_challenge_tts_text(txt, lang=lang)
+            parts = [p for p in re.split(r"\s+", sp) if p]
+            if len(parts) > 1:
+                dt_part = (en - st) / len(parts)
+                for idx, p in enumerate(parts):
+                    expanded.append({"text": p, "start": st + idx * dt_part, "end": st + (idx + 1) * dt_part})
+                continue
+        expanded.append({"text": txt, "start": st, "end": en})
+
+    s_norm = [_norm_align_token(t, lang) for t in script_tokens]
+    w_norm = [_norm_align_token(x["text"], lang) for x in expanded]
+    sm = difflib.SequenceMatcher(None, s_norm, w_norm, autojunk=False)
+
+    starts: list[float | None] = [None] * len(script_tokens)
+    ends: list[float | None] = [None] * len(script_tokens)
+
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if i1 == i2:
+            continue
+        if tag == "equal":
+            for k in range(i2 - i1):
+                starts[i1 + k] = float(expanded[j1 + k]["start"])
+                ends[i1 + k] = float(expanded[j1 + k]["end"])
+        elif tag == "replace" and j2 > j1:
+            t0 = float(expanded[j1]["start"])
+            t1 = max(t0 + 0.04, float(expanded[j2 - 1]["end"]))
+            weights = [max(1, len(script_tokens[i])) for i in range(i1, i2)]
+            total_w = sum(weights)
+            cur = t0
+            for idx, i in enumerate(range(i1, i2)):
+                span = (t1 - t0) * (weights[idx] / total_w)
+                starts[i] = cur
+                ends[i] = cur + span
+                cur += span
+
+    # Interpolate any unmatched ("delete") runs between neighboring anchored timestamps
+    n_tok = len(script_tokens)
+    i = 0
+    while i < n_tok:
+        if starts[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < n_tok and starts[j] is None:
+            j += 1
+        t0 = ends[i - 1] if i > 0 and ends[i - 1] is not None else 0.05
+        t1 = starts[j] if j < n_tok and starts[j] is not None else max(t0 + 0.1, dur_s - 0.05)
+        if t1 <= t0:
+            t1 = t0 + 0.04 * (j - i)
+        step = (t1 - t0) / (j - i)
+        for k in range(i, j):
+            starts[k] = t0 + (k - i) * step
+            ends[k] = t0 + (k - i + 1) * step
+        i = j
+
+    out: list[dict[str, Any]] = []
+    prev_s = 0.0
+    for idx, tok in enumerate(script_tokens):
+        st = max(prev_s, float(starts[idx] or prev_s))
+        en = max(st + 0.02, float(ends[idx] or (st + 0.05)))
+        out.append({"text": tok, "start": round(st, 3), "end": round(en, 3)})
+        prev_s = st
+    return out
+
+
+def align_audio_to_script_cues(
+    audio_path: Path,
+    script: str,
+    *,
+    lang: str = "es",
+    precomputed_words: list[dict[str, Any]] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], float]:
+    """Align spoken audio to exact script words using Whisper timestamps (with proportional fallback)."""
+    dur_s = _probe_audio_duration(audio_path)
+    spoken = list(precomputed_words) if precomputed_words else []
+    if not spoken:
+        try:
+            spoken = _transcribe_audio_words_whisper(audio_path, lang=lang)
+        except Exception as exc:
+            _LOG.warning("Whisper alignment unavailable (%s); falling back to proportional timing", exc)
+            tokens = [t for t in re.split(r"\s+", script.strip()) if t]
+            total_chars = max(1, sum(len(t) for t in tokens))
+            cursor = 0.08
+            usable = max(1.0, dur_s - 0.16)
+            words: list[dict[str, Any]] = []
+            for tok in tokens:
+                span = usable * (len(tok) / total_chars)
+                words.append({"text": tok, "start": round(cursor, 3), "end": round(cursor + span, 3)})
+                cursor += span
+            return words, group_word_boundaries_to_cues(words), dur_s
+
+    try:
+        words = map_tts_boundaries_to_captions(script, spoken, lang=lang)
+    except RuntimeError:
+        words = _align_spoken_words_fuzzy(script, spoken, dur_s=dur_s, lang=lang)
+    cues = group_word_boundaries_to_cues(words)
+    return words, cues, dur_s
+
+
+def detect_challenge_beat_times(
+    words: list[dict[str, Any]],
+    duration_s: float,
+    *,
+    lang: str = "es",
+) -> dict[str, float]:
+    """Extract key visual & SFX beat timestamps (entry, exit/stop, post, balance, rules, cta) from aligned words."""
+    d = max(1.0, float(duration_s))
+    beats = {
+        "entry": round(d * 0.16, 3),
+        "exit": round(d * 0.34, 3),
+        "post": round(d * 0.45, 3),
+        "balance": round(d * 0.58, 3),
+        "rules": round(d * 0.68, 3),
+        "cta": round(d * 0.82, 3),
+    }
+    if not words:
+        return beats
+
+    def _find_first(pattern: str, after_s: float = 0.0) -> float | None:
+        rx = re.compile(pattern, re.IGNORECASE)
+        for w in words:
+            st = float(w.get("start", 0.0))
+            if st >= after_s and rx.search(str(w.get("text", ""))):
+                return round(st, 3)
+        return None
+
+    if lang == "es":
+        t_in = _find_first(r"(?:9:40|compra|venta|entr[oó])", 2.0)
+        t_out = _find_first(r"(?:9:48|stop|meta|cerr[oó])", (t_in or 4.0) + 1.5)
+        t_post = _find_first(r"(?:gr[aá]fico|despu[eé]s|regla)", (t_out or 10.0) + 1.0)
+        t_bal = _find_first(r"(?:saldo|qued[oó])", (t_post or 15.0) + 1.0)
+        t_rules = _find_first(r"(?:riesgo|l[ií]mite|operaciones)", (t_bal or 20.0) + 1.0)
+        t_cta = _find_first(r"(?:empieza|enlace|perfil)", (t_rules or 25.0) + 1.0)
+    else:
+        t_in = _find_first(r"(?:9:40|buy|sell|triggered)", 2.0)
+        t_out = _find_first(r"(?:9:48|stop|target|closed)", (t_in or 4.0) + 1.5)
+        t_post = _find_first(r"(?:chart|after|saved)", (t_out or 10.0) + 1.0)
+        t_bal = _find_first(r"(?:balance|sits)", (t_post or 15.0) + 1.0)
+        t_rules = _find_first(r"(?:risk|limit|trades)", (t_bal or 20.0) + 1.0)
+        t_cta = _find_first(r"(?:start|link|profile)", (t_rules or 25.0) + 1.0)
+
+    if t_in is not None:
+        beats["entry"] = t_in
+    if t_out is not None and t_out > beats["entry"]:
+        beats["exit"] = t_out
+    if t_post is not None and t_post > beats["exit"]:
+        beats["post"] = t_post
+    if t_bal is not None and t_bal > beats["post"]:
+        beats["balance"] = t_bal
+    if t_rules is not None and t_rules > beats["balance"]:
+        beats["rules"] = t_rules
+    if t_cta is not None and t_cta > beats["rules"]:
+        beats["cta"] = t_cta
+    return beats
+
+
+def _synthesize_higgsfield_api_audio(
+    text: str,
+    *,
+    voice_id: str,
+    out_mp3: Path,
+    timeout_s: int = 90,
+) -> Path:
+    """Optional HTTP call to Higgsfield audio endpoint when HIGGSFIELD_API_KEY & HIGGSFIELD_AUDIO_ENDPOINT are set."""
+    api_key = os.environ.get("HIGGSFIELD_API_KEY", "").strip()
+    endpoint = os.environ.get("HIGGSFIELD_AUDIO_ENDPOINT", "").strip()
+    if not api_key or not endpoint:
+        raise RuntimeError("Higgsfield API credentials/endpoint not configured")
+    payload = json.dumps({
+        "model": HIGGSFIELD_AUDIO_MODEL,
+        "use_case": "voiceover",
+        "prompt": text,
+        "voice_id": voice_id,
+        "voice_type": "preset",
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        endpoint,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, audio/mpeg",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        ctype = str(resp.headers.get("Content-Type", "")).lower()
+        body = resp.read()
+    out_mp3.parent.mkdir(parents=True, exist_ok=True)
+    if "audio/" in ctype:
+        out_mp3.write_bytes(body)
+        return out_mp3
+    data = json.loads(body.decode("utf-8"))
+    audio_url = (
+        data.get("audio_url")
+        or (data.get("results") or {}).get("rawUrl")
+        or data.get("url")
+    )
+    if not audio_url:
+        raise RuntimeError("Higgsfield response missing audio URL")
+    with urllib.request.urlopen(str(audio_url), timeout=timeout_s) as aresp:
+        out_mp3.write_bytes(aresp.read())
+    return out_mp3
+
+
+def synthesize_challenge_voice(
+    script: str,
+    *,
+    lang: str = "es",
+    out_mp3: Path,
+    voice_mp3: Path | None = None,
+    rate: str | None = None,
+    prefer_higgsfield: bool = True,
+    precomputed_words: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Synthesize conversational male narration via Higgsfield (pre-rendered or API) with safe edge-tts fallback."""
+    voice_id = HIGGSFIELD_VOICE_ID_ES if lang == "es" else HIGGSFIELD_VOICE_ID_EN
+    tts_text = build_challenge_tts_text(script, lang=lang)
+
+    # 1. Pre-rendered Higgsfield audio (e.g. generated via Higgsfield MCP generate_audio)
+    if voice_mp3 is not None and Path(voice_mp3).is_file():
+        out_mp3.parent.mkdir(parents=True, exist_ok=True)
+        if Path(voice_mp3).resolve() != out_mp3.resolve():
+            shutil.copy2(voice_mp3, out_mp3)
+        words, cues, dur_s = align_audio_to_script_cues(
+            out_mp3, script, lang=lang, precomputed_words=precomputed_words
+        )
+        return {
+            "mp3": str(out_mp3),
+            "tts_text": tts_text,
+            "voice": f"higgsfield:{HIGGSFIELD_VOICE_NAME}",
+            "voice_provider": "higgsfield",
+            "voice_id": voice_id,
+            "model": HIGGSFIELD_AUDIO_MODEL,
+            "rate": "natural",
+            "duration_s": dur_s,
+            "words": words,
+            "cues": cues,
+            "captions_joined": " ".join(c["text"] for c in cues),
+            "beat_times": detect_challenge_beat_times(words, dur_s, lang=lang),
+        }
+
+    # 2. Direct Higgsfield HTTP API if configured in environment
+    if prefer_higgsfield and os.environ.get("HIGGSFIELD_API_KEY") and os.environ.get("HIGGSFIELD_AUDIO_ENDPOINT"):
+        try:
+            _synthesize_higgsfield_api_audio(tts_text, voice_id=voice_id, out_mp3=out_mp3)
+            words, cues, dur_s = align_audio_to_script_cues(out_mp3, script, lang=lang)
+            return {
+                "mp3": str(out_mp3),
+                "tts_text": tts_text,
+                "voice": f"higgsfield:{HIGGSFIELD_VOICE_NAME}",
+                "voice_provider": "higgsfield",
+                "voice_id": voice_id,
+                "model": HIGGSFIELD_AUDIO_MODEL,
+                "rate": "natural",
+                "duration_s": dur_s,
+                "words": words,
+                "cues": cues,
+                "captions_joined": " ".join(c["text"] for c in cues),
+                "beat_times": detect_challenge_beat_times(words, dur_s, lang=lang),
+            }
+        except Exception as exc:
+            _LOG.warning("Higgsfield voice synthesis failed (%s); falling back safely to edge-tts", exc)
+
+    # 3. Safe fallback to edge-tts
+    res = synthesize_challenge_tts(script, lang=lang, out_mp3=out_mp3, rate=rate)
+    res["voice_provider"] = "edge_tts"
+    res["voice_id"] = res["voice"]
+    res["beat_times"] = detect_challenge_beat_times(res["words"], float(res["duration_s"]), lang=lang)
+    return res
+
+
 # Audio Bed Generator (subtle energetic broadcast pulse, zero external files)
 # ---------------------------------------------------------------------------
 def _generate_broadcast_bed_wav(out_wav: Path, duration_s: float, sample_rate: int = 48000) -> Path:
-    """Generate a clean, subtle dark-fintech rhythmic pulse bed for standalone episodes."""
+    """Generate a warm, modern dark-fintech ambient synth music bed (zero copyright, pure numpy)."""
     import numpy as np
 
     n = int(math.ceil(duration_s * sample_rate))
     t = np.arange(n, dtype=np.float32) / float(sample_rate)
-    # Warm low pad (A1=55Hz + E2=82.4Hz + A2=110Hz) with gentle 110 BPM sidechain pulse
-    bpm = 110.0
+
+    # Subtle 4-chord progression (Am -> F -> C -> G, 4s per chord) for human creator storytelling
+    chords = [
+        (110.00, 164.81, 220.00, 261.63),  # Am
+        (87.31,  130.81, 174.61, 220.00),  # F
+        (130.81, 196.00, 261.63, 329.63),  # C
+        (98.00,  146.83, 196.00, 246.94),  # G
+    ]
+    bar_s = 4.0
+    pad_l = np.zeros(n, dtype=np.float32)
+    pad_r = np.zeros(n, dtype=np.float32)
+    chord_idx = (t // bar_s).astype(np.int32) % len(chords)
+    chord_phase = (t % bar_s) / bar_s
+    # Smooth crossfade envelope on chord boundaries
+    bar_env = np.minimum(1.0, chord_phase / 0.08) * np.minimum(1.0, (1.0 - chord_phase) / 0.08)
+    bar_env = 0.65 + 0.35 * bar_env
+
+    for ci, freqs in enumerate(chords):
+        mask = (chord_idx == ci).astype(np.float32)
+        if not np.any(mask):
+            continue
+        f0, f1, f2, f3 = freqs
+        c_l = (
+            0.40 * np.sin(2.0 * np.pi * f0 * t)
+            + 0.25 * np.sin(2.0 * np.pi * f1 * t)
+            + 0.18 * np.sin(2.0 * np.pi * f2 * t + 0.2)
+            + 0.10 * np.sin(2.0 * np.pi * f3 * t)
+        )
+        c_r = (
+            0.40 * np.sin(2.0 * np.pi * (f0 * 1.001) * t)
+            + 0.25 * np.sin(2.0 * np.pi * f1 * t + 0.3)
+            + 0.18 * np.sin(2.0 * np.pi * (f2 * 0.999) * t)
+            + 0.10 * np.sin(2.0 * np.pi * f3 * t + 0.5)
+        )
+        pad_l += c_l * mask
+        pad_r += c_r * mask
+
+    # Gentle 96 BPM warm pulse + soft sub-tick
+    bpm = 96.0
     beat_phase = (t * (bpm / 60.0)) % 1.0
-    pulse_env = 0.45 + 0.55 * np.exp(-beat_phase * 4.5)
-    pad = (
-        0.38 * np.sin(2.0 * np.pi * 55.0 * t)
-        + 0.24 * np.sin(2.0 * np.pi * 82.41 * t)
-        + 0.16 * np.sin(2.0 * np.pi * 110.0 * t)
-        + 0.08 * np.sin(2.0 * np.pi * 164.81 * t)
-    ) * pulse_env
-
-    # Subtle high-tech tick on every half-beat
+    pulse_env = 0.55 + 0.45 * np.exp(-beat_phase * 3.8)
     tick_phase = (t * (bpm / 30.0)) % 1.0
-    tick = 0.04 * np.exp(-tick_phase * 45.0) * np.sin(2.0 * np.pi * 880.0 * t)
+    tick = 0.025 * np.exp(-tick_phase * 55.0) * np.sin(2.0 * np.pi * 660.0 * t)
 
-    sig = (pad + tick) * 0.075  # ~ -24 dB under voice
-    # Smooth fade-in (0.4s) and fade-out (0.8s)
-    fi = min(n, int(0.4 * sample_rate))
-    fo = min(n, int(0.8 * sample_rate))
+    sig_l = (pad_l * bar_env * pulse_env + tick) * 0.22
+    sig_r = (pad_r * bar_env * pulse_env + tick) * 0.22
+
+    # Smooth fade-in (0.5s) and fade-out (1.0s)
+    fi = min(n, int(0.5 * sample_rate))
+    fo = min(n, int(1.0 * sample_rate))
     if fi > 0:
-        sig[:fi] *= np.linspace(0.0, 1.0, fi, dtype=np.float32)
+        ramp_in = np.linspace(0.0, 1.0, fi, dtype=np.float32)
+        sig_l[:fi] *= ramp_in
+        sig_r[:fi] *= ramp_in
     if fo > 0:
-        sig[-fo:] *= np.linspace(1.0, 0.0, fo, dtype=np.float32)
+        ramp_out = np.linspace(1.0, 0.0, fo, dtype=np.float32)
+        sig_l[-fo:] *= ramp_out
+        sig_r[-fo:] *= ramp_out
 
-    pcm = np.clip(sig * 32767.0, -32767, 32767).astype(np.int16)
+    pcm_l = np.clip(sig_l * 32767.0, -32767, 32767).astype(np.int16)
+    pcm_r = np.clip(sig_r * 32767.0, -32767, 32767).astype(np.int16)
+    stereo = np.column_stack([pcm_l, pcm_r]).ravel()
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(stereo.tobytes())
+    return out_wav
+
+
+def _generate_beat_sfx_wav(
+    out_wav: Path,
+    duration_s: float,
+    beat_times: dict[str, float] | None = None,
+    sample_rate: int = 48000,
+) -> Path:
+    """Synthesize light whoosh & clean tick SFX on key narrative beats (entry, stop/exit, balance)."""
+    import numpy as np
+
+    n = int(math.ceil(duration_s * sample_rate))
+    buf = np.zeros(n, dtype=np.float32)
+    beats = beat_times or {}
+    rng = np.random.default_rng(42)
+
+    def _add_at(t0: float, clip: np.ndarray) -> None:
+        i0 = int(round(max(0.0, t0) * sample_rate))
+        if i0 >= n:
+            return
+        end = min(n, i0 + len(clip))
+        buf[i0:end] += clip[: end - i0]
+
+    # 1. Entry beat: crisp upward chime/tick
+    if "entry" in beats:
+        m = int(0.18 * sample_rate)
+        tt = np.arange(m, dtype=np.float32) / float(sample_rate)
+        env = np.exp(-tt * 28.0) * np.minimum(1.0, tt / 0.004)
+        chime = (0.65 * np.sin(2.0 * np.pi * 1046.5 * tt) + 0.35 * np.sin(2.0 * np.pi * 1568.0 * tt)) * env * 0.14
+        _add_at(float(beats["entry"]), chime)
+
+    # 2. Stop/Exit beat: soft filtered whoosh + low subtle thud
+    if "exit" in beats:
+        m = int(0.32 * sample_rate)
+        tt = np.arange(m, dtype=np.float32) / float(sample_rate)
+        noise = rng.standard_normal(m).astype(np.float32)
+        # Simple 5-tap moving-average smoothing for soft airy whoosh
+        kernel = np.ones(15, dtype=np.float32) / 15.0
+        smooth = np.convolve(noise, kernel, mode="same")
+        w_env = np.sin(np.pi * (tt / 0.32)) ** 1.6
+        whoosh = smooth * w_env * 0.13
+        # Subtle downward pitch thud
+        freq = 210.0 - 95.0 * (tt / 0.32)
+        thud = np.sin(2.0 * np.pi * np.cumsum(freq) / float(sample_rate)) * np.exp(-tt * 16.0) * 0.14
+        _add_at(max(0.0, float(beats["exit"]) - 0.06), whoosh + thud)
+
+    # 3. Balance beat: light crisp confirmation tick
+    if "balance" in beats:
+        m = int(0.15 * sample_rate)
+        tt = np.arange(m, dtype=np.float32) / float(sample_rate)
+        env = np.exp(-tt * 34.0) * np.minimum(1.0, tt / 0.003)
+        tick = (0.7 * np.sin(2.0 * np.pi * 880.0 * tt) + 0.3 * np.sin(2.0 * np.pi * 1318.5 * tt)) * env * 0.13
+        _add_at(float(beats["balance"]), tick)
+
+    pcm = np.clip(buf * 32767.0, -32767, 32767).astype(np.int16)
     stereo = np.column_stack([pcm, pcm]).ravel()
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(out_wav), "wb") as wf:
@@ -1704,6 +2219,7 @@ def _render_challenge_frame(
     exit_time_et: str,
     post_stop_continued: bool,
     has_pip_corner: bool = False,
+    beat_times: dict[str, float] | None = None,
 ) -> Image.Image:
     """Render one crisp 1080x1920 broadcast frame at timestamp t_s."""
     img = base_bg.copy()
@@ -1719,12 +2235,14 @@ def _render_challenge_frame(
     max_t = int(scoreboard.get("max_trades_per_day", MAX_TRADES_PER_DAY))
     is_loss = day_usd < 0
 
-    # Key timeline beats (proportional to total_dur_s so pacing scales cleanly)
-    t_entry = total_dur_s * 0.16
-    t_exit = total_dur_s * 0.34
-    t_post = total_dur_s * 0.56
-    t_rules = total_dur_s * 0.68
-    t_cta = total_dur_s * 0.84
+    # Key timeline beats (synced to spoken audio when beat_times provided; proportional fallback otherwise)
+    bt = beat_times or {}
+    t_entry = float(bt.get("entry", total_dur_s * 0.16))
+    t_exit = float(bt.get("exit", total_dur_s * 0.34))
+    t_post = float(bt.get("post", total_dur_s * 0.56))
+    t_balance = float(bt.get("balance", t_exit))
+    t_rules = float(bt.get("rules", total_dur_s * 0.68))
+    t_cta = float(bt.get("cta", total_dur_s * 0.84))
 
     # 1. Top Header Pills (visible from 0.0 s — ZERO title-box flash)
     f_pill = _get_font("bold", 23)
@@ -1777,11 +2295,11 @@ def _render_challenge_frame(
     draw.text((42, 98), hook_txt, font=f_hook, fill=hook_col)
 
     # 3. Animated 4-Card Scoreboard Strip (y = 172..328)
-    # Balance animates smoothly from prev_bal -> final_bal over 1.2s when exit hits
-    if t_s < t_exit:
+    # Balance animates smoothly from prev_bal -> final_bal over 1.2s on balance beat
+    if t_s < t_balance:
         disp_bal = prev_bal
-    elif t_s < t_exit + 1.2:
-        u = (t_s - t_exit) / 1.2
+    elif t_s < t_balance + 1.2:
+        u = (t_s - t_balance) / 1.2
         disp_bal = prev_bal + (final_bal - prev_bal) * (1.0 - (1.0 - u) ** 3)
     else:
         disp_bal = final_bal
@@ -2181,39 +2699,54 @@ def render_standalone_challenge_episode(
     assert_no_private_data(script, context=f"challenge_script_{lang}")
 
     tts_mp3 = work / f"tts_day{day_n}_{lang}.mp3"
-    tts = synthesize_challenge_tts(script, lang=lang, out_mp3=tts_mp3)
+    pre_voice_raw = spec.get(f"voice_mp3_{lang}") or spec.get("voice_mp3")
+    pre_voice = Path(pre_voice_raw) if pre_voice_raw else None
+    pre_words = spec.get(f"voice_words_{lang}")
+    tts = synthesize_challenge_voice(
+        script,
+        lang=lang,
+        out_mp3=tts_mp3,
+        voice_mp3=pre_voice,
+        precomputed_words=pre_words,
+    )
     raw_dur = float(tts["duration_s"])
 
-    # Auto-adjust rate slightly if outside 41..53 s target band
-    if raw_dur > 53.5:
-        tts = synthesize_challenge_tts(
-            script, lang=lang, out_mp3=tts_mp3, rate="+18%" if lang == "es" else "+15%"
-        )
-        raw_dur = float(tts["duration_s"])
-    elif raw_dur < 40.5:
-        tts = synthesize_challenge_tts(
-            script, lang=lang, out_mp3=tts_mp3, rate="+0%"
-        )
-        raw_dur = float(tts["duration_s"])
+    # Auto-adjust edge-tts rate slightly if outside 41..53 s target band
+    if tts.get("voice_provider") == "edge_tts":
+        if raw_dur > 53.5:
+            tts = synthesize_challenge_voice(
+                script, lang=lang, out_mp3=tts_mp3, rate="+18%" if lang == "es" else "+15%", prefer_higgsfield=False
+            )
+            raw_dur = float(tts["duration_s"])
+        elif raw_dur < 40.5:
+            tts = synthesize_challenge_voice(
+                script, lang=lang, out_mp3=tts_mp3, rate="+0%", prefer_higgsfield=False
+            )
+            raw_dur = float(tts["duration_s"])
 
-    total_dur_s = min(54.5, max(40.5, raw_dur + 0.35))
+    total_dur_s = min(54.5, max(40.5, raw_dur + 0.45))
     total_frames = int(round(total_dur_s * FPS))
+    beat_times = tts.get("beat_times") or detect_challenge_beat_times(tts["words"], total_dur_s, lang=lang)
 
-    # Mix TTS voice + subtle broadcast pulse bed
+    # Sound design: voice + sidechain-ducked music bed (~20 dB below voice) + beat SFX -> -14 LUFS
     bed_wav = _generate_broadcast_bed_wav(work / f"bed_day{day_n}_{lang}.wav", total_dur_s)
+    sfx_wav = _generate_beat_sfx_wav(work / f"sfx_day{day_n}_{lang}.wav", total_dur_s, beat_times)
     mixed_aac = work / f"audio_day{day_n}_{lang}.m4a"
     subprocess.run(
         [
             "ffmpeg", "-y",
             "-i", str(tts_mp3),
             "-i", str(bed_wav),
+            "-i", str(sfx_wav),
             "-filter_complex",
             (
                 "[0:a]aresample=48000,aformat=channel_layouts=stereo,"
-                "loudnorm=I=-14:TP=-1.5:LRA=9[v];"
-                "[1:a]aresample=48000,aformat=channel_layouts=stereo[b];"
-                "[v][b]amix=inputs=2:duration=first:dropout_transition=1.5,"
-                "alimiter=limit=0.95[out]"
+                "loudnorm=I=-15:TP=-1.5:LRA=9,asplit=2[v_main][v_sc];"
+                "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=-18dB[b_lvl];"
+                "[b_lvl][v_sc]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=260:makeup=1[b_duck];"
+                "[2:a]aresample=48000,aformat=channel_layouts=stereo,volume=-4dB[s_lvl];"
+                "[v_main][b_duck][s_lvl]amix=inputs=3:duration=first:dropout_transition=1.5:normalize=0,"
+                "loudnorm=I=-14:TP=-1.5:LRA=9,alimiter=limit=0.95[out]"
             ),
             "-map", "[out]",
             "-t", f"{total_dur_s:.3f}",
@@ -2265,6 +2798,7 @@ def render_standalone_challenge_episode(
                 exit_time_et=exit_time_et,
                 post_stop_continued=bool(nar["post_stop_continued"]),
                 has_pip_corner=has_pip,
+                beat_times=beat_times,
             )
             if pip_frames:
                 pip = _reaction_pip_frame(pip_frames, f_idx)
@@ -2302,6 +2836,9 @@ def render_standalone_challenge_episode(
         "lang": lang,
         "narration_script": script,
         "tts_voice": tts["voice"],
+        "voice_provider": tts.get("voice_provider", "edge_tts"),
+        "voice_id": tts.get("voice_id", tts["voice"]),
+        "beat_times": beat_times,
         "tts_text": tts.get("tts_text", script),
         "captions": tts["cues"],
         "reaction_pip_animated": has_pip,
