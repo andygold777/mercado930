@@ -601,6 +601,7 @@ def upload_scheduled_youtube_short(
     publish_at_utc: str,
     category_id: str = "27",
     lang: str = "es",
+    private_unscheduled: bool = False,
 ) -> dict[str, Any]:
     """Upload an MP4 to YouTube as private with publishAt (ISO-8601 UTC)."""
     token = se.refresh_youtube_token(lang=lang)
@@ -619,6 +620,10 @@ def upload_scheduled_youtube_short(
             "selfDeclaredMadeForKids": False,
         },
     }
+    if private_unscheduled:
+        meta["status"].pop("publishAt", None)
+    elif not publish_at_utc:
+        raise ValueError("publishAt is required unless private_unscheduled=True")
     init_url = se.YT_UPLOAD_URL + "?uploadType=resumable&part=snippet,status"
     body = json.dumps(meta).encode("utf-8")
     req = urllib.request.Request(
@@ -660,6 +665,108 @@ def upload_scheduled_youtube_short(
     }
 
 
+def _legacy_title_entries(published_days_dir: Path | None = None) -> list[dict[str, Any]]:
+    pdir = Path(published_days_dir) if published_days_dir is not None else DEFAULT_PUBLISHED_DAYS_DIR
+    path = pdir / "es.json"
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return []
+    cutoff = ast_now().date() - dt.timedelta(days=TITLE_NO_REPEAT_DAYS)
+    out: list[dict[str, Any]] = []
+    for day, info in data.items():
+        try:
+            if dt.date.fromisoformat(str(day)[:10]) >= cutoff and isinstance(info, dict):
+                out.append(info)
+        except ValueError:
+            continue
+    return out
+
+
+def _check_replaced_video_inactive(youtube_video_id: str) -> None:
+    """Allow replacement only if the old video was deleted or is private and unscheduled."""
+    import youtube_admin as ya
+
+    token = se.refresh_youtube_token(lang="es")
+    found = ya.inspect_videos(token, [youtube_video_id])
+    if not found:
+        return
+    info = found[0]
+    if info.get("privacyStatus") != "private" or info.get("publishAt"):
+        raise RuntimeError(
+            f"Cannot replace {youtube_video_id}: old video is "
+            f"{info.get('privacyStatus')} publishAt={info.get('publishAt')}"
+        )
+
+
+def _replace_multiclip_upload(
+    *,
+    old_youtube_id: str,
+    video_id: str,
+    start_s: float,
+    end_s: float,
+    youtube_video_id: str,
+    title: str,
+    publish_at_utc: str | None,
+    publish_at_ast: str | None,
+    series_badge: str,
+    template_id: str,
+    state_path: Path | None,
+    clip_history_path: Path | None,
+) -> None:
+    state = load_multiclip_state(state_path)
+    old_key = ""
+    old_entry: dict[str, Any] = {}
+    for k, v in (state.get("used_clip_keys") or {}).items():
+        if isinstance(v, dict) and str(v.get("youtube_video_id") or "") == old_youtube_id:
+            old_key, old_entry = k, dict(v)
+            break
+    if not old_key:
+        raise RuntimeError(f"Replacement ledger entry disappeared: {old_youtube_id}")
+
+    key = make_clip_key(video_id, start_s, end_s)
+    entry = {
+        "clip_key": key,
+        "video_id": video_id,
+        "start_s": round(float(start_s), 2),
+        "end_s": round(float(end_s), 2),
+        "youtube_video_id": youtube_video_id,
+        "title": title,
+        "publish_at_utc": publish_at_utc,
+        "publish_at_ast": publish_at_ast,
+        "series_badge": series_badge,
+        "template_id": template_id,
+        "uploaded_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "replaces_youtube_video_id": old_youtube_id,
+    }
+    state["used_clip_keys"].pop(old_key)
+    state["used_clip_keys"][key] = entry
+    for day, entries in (state.get("days") or {}).items():
+        if isinstance(entries, list):
+            state["days"][day] = [
+                entry if isinstance(e, dict) and str(e.get("youtube_video_id") or "") == old_youtube_id else e
+                for e in entries
+            ]
+    old_entry["replaced_at"] = entry["uploaded_at"]
+    old_entry["replaced_by_youtube_video_id"] = youtube_video_id
+    state.setdefault("replaced", []).append(old_entry)
+    save_multiclip_state(state, state_path)
+
+    try:
+        hp = Path(clip_history_path or DEFAULT_CLIP_HISTORY_PATH)
+        history = zlc.load_clip_history(hp)
+        old_clip_id = f"multiclip_{old_key}"
+        history = [e for e in history if e.get("clip_id") != old_clip_id]
+        zlc.save_clip_history(history, hp)
+        zlc.record_used_moment(
+            video_id=video_id, start_s=float(start_s), end_s=float(end_s),
+            clip_id=f"multiclip_{key}", lang="es", path=hp,
+        )
+    except Exception as exc:
+        log(f"Warning: could not update zuri_clip_history.json: {exc}")
+
+
 def upload_batch_from_payload(
     payload_path: Path,
     clips_dir: Path,
@@ -693,19 +800,76 @@ def upload_batch_from_payload(
         if not mp4_path.is_file():
             raise FileNotFoundError(f"Missing clip file for {key}: {mp4_path}")
 
+        replace_id = str(item.get("replaces_youtube_video_id") or "").strip()
+        private_only = bool(item.get("private_unscheduled", False))
+        if private_only and (item.get("publish_at_utc") or item.get("publish_at_ast")):
+            raise RuntimeError(f"{key}: private_unscheduled upload must not contain publish times")
+        if not private_only and not item.get("publish_at_utc"):
+            raise RuntimeError(f"{key}: missing publishAt for scheduled upload")
+
         already, reason = is_clip_already_published(vid, start_s, end_s, state_path=state_path)
+        if replace_id:
+            current = load_multiclip_state(state_path)
+            matches = [
+                (k, v) for k, v in (current.get("used_clip_keys") or {}).items()
+                if isinstance(v, dict) and str(v.get("youtube_video_id") or "") == replace_id
+            ]
+            if not matches:
+                prior = [
+                    v for v in (current.get("replaced") or [])
+                    if str(v.get("youtube_video_id") or "") == replace_id
+                ]
+                if prior:
+                    reason = f"replacement_already_uploaded:{replace_id}"
+                    log(f"SKIP {key}: {reason}")
+                    results.append({"clip_key": key, "status": "skipped", "reason": reason})
+                    continue
+                raise RuntimeError(f"Cannot replace unknown ledger video: {replace_id}")
+            old_key, old = matches[0]
+            if str(old.get("video_id")) != vid or abs(float(old["start_s"]) - start_s) > MOMENT_OVERLAP_TOLERANCE_S:
+                raise RuntimeError(f"Replacement {key} does not match the original moment {old_key}")
+            remaining_entries = [
+                v for k, v in (current.get("used_clip_keys") or {}).items()
+                if k != old_key and isinstance(v, dict)
+            ]
+            already, reason = False, ""
+            for v in remaining_entries:
+                vk = str(v.get("clip_key") or "")
+                if vk == key:
+                    already, reason = True, f"exact_clip_key_exists:{key}"
+                elif str(v.get("video_id")) == vid:
+                    est, een = float(v["start_s"]), float(v["end_s"])
+                    if min(end_s, een) - max(start_s, est) > MOMENT_OVERLAP_TOLERANCE_S:
+                        already, reason = True, f"overlapping_moment_exists:{vk}"
+            if not dry_run and uploader is None:
+                _check_replaced_video_inactive(replace_id)
+
         if already:
             log(f"SKIP {key}: {reason}")
             results.append({"clip_key": key, "status": "skipped", "reason": reason})
             continue
 
-        if rem <= 0:
+        if rem <= 0 and not replace_id:
             log(f"SKIP {key}: daily cap reached ({MAX_ES_MULTICLIP_PER_DAY}/day)")
             results.append({"clip_key": key, "status": "skipped", "reason": "daily_cap_reached"})
             continue
 
         tnorm = normalize_title(title)
-        if tnorm in recent_titles:
+        allowed_replacement_title = (
+            bool(replace_id)
+            and tnorm == normalize_title(old.get("title") or "")
+            and sum(
+                1
+                for entries in (load_multiclip_state(state_path).get("days") or {}).values()
+                for e in entries
+                if isinstance(e, dict) and normalize_title(e.get("title") or "") == tnorm
+            ) == 1
+            and not any(
+                normalize_title(info.get("title") or "") == tnorm
+                for info in _legacy_title_entries(published_days_dir)
+            )
+        )
+        if tnorm in recent_titles and not allowed_replacement_title:
             raise RuntimeError(f"Title repeated within {TITLE_NO_REPEAT_DAYS} days: {title!r}")
 
         if dry_run:
@@ -717,36 +881,56 @@ def upload_batch_from_payload(
                 "publish_at_utc": item["publish_at_utc"],
                 "publish_at_ast": item["publish_at_ast"],
             })
-            rem -= 1
+            if not replace_id:
+                rem -= 1
             recent_titles.add(tnorm)
             continue
 
-        log(f"Uploading {key} ({mp4_name}) scheduled for {item['publish_at_ast']}...")
+        log(f"Uploading {key} ({mp4_name}) scheduled for {item.get('publish_at_ast') or 'private unscheduled'}...")
+        extra = {"private_unscheduled": True} if private_only else {}
         up = upload_fn(
             mp4_path,
             title=title,
             description=str(item["description"]),
             tags=list(item.get("tags") or []),
-            publish_at_utc=str(item["publish_at_utc"]),
+            publish_at_utc="" if private_only else str(item["publish_at_utc"]),
             category_id=str(item.get("category_id") or "27"),
             lang="es",
+            **extra,
         )
         yt_id = up["youtube_video_id"]
-        record_multiclip_upload(
-            video_id=vid,
-            start_s=start_s,
-            end_s=end_s,
-            youtube_video_id=yt_id,
-            title=title,
-            publish_at_utc=str(item["publish_at_utc"]),
-            publish_at_ast=str(item["publish_at_ast"]),
-            series_badge=str(item.get("series_badge") or ""),
-            template_id=str(item.get("template_id") or ""),
-            now=now,
-            state_path=state_path,
-            clip_history_path=clip_history_path,
-        )
-        rem -= 1
+        if replace_id:
+            _replace_multiclip_upload(
+                old_youtube_id=replace_id,
+                video_id=vid,
+                start_s=start_s,
+                end_s=end_s,
+                youtube_video_id=yt_id,
+                title=title,
+                publish_at_utc=None if private_only else str(item["publish_at_utc"]),
+                publish_at_ast=None if private_only else str(item["publish_at_ast"]),
+                series_badge=str(item.get("series_badge") or ""),
+                template_id=str(item.get("template_id") or ""),
+                state_path=state_path,
+                clip_history_path=clip_history_path,
+            )
+        else:
+            record_multiclip_upload(
+                video_id=vid,
+                start_s=start_s,
+                end_s=end_s,
+                youtube_video_id=yt_id,
+                title=title,
+                publish_at_utc=str(item["publish_at_utc"]),
+                publish_at_ast=str(item["publish_at_ast"]),
+                series_badge=str(item.get("series_badge") or ""),
+                template_id=str(item.get("template_id") or ""),
+                now=now,
+                state_path=state_path,
+                clip_history_path=clip_history_path,
+            )
+        if not replace_id:
+            rem -= 1
         recent_titles.add(tnorm)
         log(f"Uploaded {key} -> https://youtube.com/shorts/{yt_id} (publishAt {item['publish_at_ast']})")
         results.append({

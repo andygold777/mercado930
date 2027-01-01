@@ -77,3 +77,15 @@ Instead of relying on regex/machine translation to guess hooks, lessons, and cap
 4. **Raw PiP Motion Check**: Runs frame differencing directly on the **raw PiP source video before overlays** — rejects static stills.
 5. **Dead-Air Silence Check**: Runs `ffmpeg silencedetect (noise=-32dB, d=0.80s)` on the **final rendered audio** — fails if any speech-body gap exceeds `0.8s`.
 6. **Natural Ending Hold**: Holds `1.5s` after the last spoken word with subtle room tone so the clip never cuts off abruptly.
+
+## Optional Editorial Cuts and Single-Clip Re-rendering
+
+- `editorial_cuts`: optional list of `{"start_s": ..., "end_s": ...}` intervals, relative to the clip's `start_s`. These intervals are physically removed before rendering; remaining editorial captions are remapped automatically. Remove or rewrite captions that cover an excluded interval so no caption describes missing audio.
+- `audio_end_fade_s`: optional duration of the voice fade-out at the end of the body (default `0.28` seconds). Use a shorter fade when ending with a short tail after the last word.
+- `--only-rank N`: render only one clip from an edit plan while preserving its original series badge. Use a separate output directory.
+
+## Replacing a Held Upload
+
+The staged `batch_payload.json` item may include `"replaces_youtube_video_id": "<old YouTube ID>"`. The uploader first confirms on YouTube that the old video is deleted or private and unscheduled. After the new upload succeeds, it replaces only that ledger entry and keeps an audit record under `replaced`, preserving the daily count.
+
+For a review upload with no schedule, set `"private_unscheduled": true` and set both `publish_at_utc` and `publish_at_ast` to `null`.
