@@ -1,0 +1,1108 @@
+#!/usr/bin/env python3
+"""Mercado 930 Multi-Clip Publishing Pipeline (YouTube Shorts, ES).
+
+Single-command CLI for the daily agent + GitHub Actions uploader:
+  1. list-sessions : list recent Coach Zuri lives not yet clipped & dump transcripts
+  2. run           : edit_plan.json -> render -> technical verify -> schedule -> upload
+                     (uploads directly if YT_* secrets are in env, otherwise stages via
+                     a temporary GitHub prerelease and triggers multiclip-publish.yml)
+  3. upload-batch  : upload a staged batch_payload.json + mp4s directly to YouTube
+                     (used inside .github/workflows/multiclip-publish.yml)
+
+Guardrails:
+  - Max 3 ES multiclip uploads per AST day (America/Puerto_Rico, UTC-4).
+  - Idempotent per clip key (video_id:start-end) + +/-5s overlap check: never re-upload
+    the same Coach Zuri moment ever.
+  - 14-day no-repeat titles (checked against multiclip_published.json and published_days/es.json).
+  - Strict technical verification: 40-55s duration, 0 black flashes, 0 dead-air silences >0.8s,
+    animated raw PiP motion, zero English leaks, zero profit promises.
+  - Copy compliance: Spanish-only, single weekday-rotating CTA (Mon/Wed calculator, Tue/Thu
+    Telegram, Fri Vector Games + Crucial Markets), tracked links via sslip.io/go/<slug>,
+    "en el perfil" (never "en bio"), affiliate disclosure, single "Solo educativo.".
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import conversion_upgrade as cu
+import multiclip_engine as me
+import shorts_engine as se
+import zuri_live_clipper as zlc
+
+AST_TZ = dt.timezone(dt.timedelta(hours=-4))
+MAX_ES_MULTICLIP_PER_DAY = 3
+TITLE_NO_REPEAT_DAYS = 14
+MIN_CLIP_DURATION_S = 40.0
+MAX_CLIP_DURATION_S = 55.0
+MOMENT_OVERLAP_TOLERANCE_S = 5.0
+DEFAULT_SCHEDULE_TIMES_AST: tuple[str, ...] = ("12:30", "15:30", "18:30")
+DEFAULT_STATE_PATH = HERE / "state" / "multiclip_published.json"
+DEFAULT_CLIP_HISTORY_PATH = HERE / "state" / "zuri_clip_history.json"
+DEFAULT_PUBLISHED_DAYS_DIR = HERE / "state" / "published_days"
+DEFAULT_GITHUB_REPO = "andygold777/mercado930"
+MULTICLIP_WORKFLOW_FILE = "multiclip-publish.yml"
+
+TRACKER_BASE = "https://207-246-95-46.sslip.io/go"
+AFFILIATE_DISCLOSURE_ES = "Algunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti."
+EDUCATIONAL_DISCLAIMER_ES = "Solo educativo."
+
+_PROFIT_PROMISE_RE = re.compile(
+    r"\b(?:guaranteed\s+profits?|ganancias\s+garantizadas|dinero\s+f[aá]cil|"
+    r"hazte\s+rico|te\s+har[aá]s\s+rico|100%\s+seguro|sin\s+riesgo|"
+    r"duplica\s+tu\s+cuenta|triplica\s+tu\s+cuenta|ingresos\s+garantizados|"
+    r"en\s+bio)\b",
+    re.IGNORECASE,
+)
+
+_RPG_BANNED_RE = re.compile(r"\b(?:guild|quest|raid|gremio)\b", re.IGNORECASE)
+
+
+def log(msg: str) -> None:
+    print(f"[multiclip_publish] {msg}", flush=True)
+
+
+def ast_now(now: dt.datetime | None = None) -> dt.datetime:
+    base = now or dt.datetime.now(dt.timezone.utc)
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=dt.timezone.utc)
+    return base.astimezone(AST_TZ)
+
+
+def ast_date_str(now: dt.datetime | None = None) -> str:
+    return ast_now(now).date().isoformat()
+
+
+def make_clip_key(video_id: str, start_s: float, end_s: float) -> str:
+    vid = str(video_id or "").strip()
+    if not vid:
+        raise ValueError("video_id is required for clip_key")
+    st = int(round(float(start_s)))
+    en = int(round(float(end_s)))
+    return f"{vid}:{st}-{en}"
+
+
+def normalize_title(title: str) -> str:
+    return re.sub(r"\s+", " ", str(title or "").strip()).lower()
+
+
+# ---------------------------------------------------------------------------
+# State persistence & guardrails
+# ---------------------------------------------------------------------------
+def load_multiclip_state(state_path: Path | None = None) -> dict[str, Any]:
+    path = Path(state_path) if state_path is not None else DEFAULT_STATE_PATH
+    if not path.exists():
+        return {"version": 1, "updated_at": "", "days": {}, "used_clip_keys": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("state must be dict")
+        data.setdefault("version", 1)
+        data.setdefault("updated_at", "")
+        if not isinstance(data.get("days"), dict):
+            data["days"] = {}
+        if not isinstance(data.get("used_clip_keys"), dict):
+            data["used_clip_keys"] = {}
+        return data
+    except Exception:
+        return {"version": 1, "updated_at": "", "days": {}, "used_clip_keys": {}}
+
+
+def save_multiclip_state(state: dict[str, Any], state_path: Path | None = None) -> Path:
+    path = Path(state_path) if state_path is not None else DEFAULT_STATE_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    state["version"] = 1
+    state["updated_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    days = state.get("days") or {}
+    if isinstance(days, dict) and len(days) > 90:
+        keep_keys = sorted(days.keys())[-90:]
+        state["days"] = {k: days[k] for k in keep_keys}
+    path.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def uploads_count_for_day(day_str: str, *, state_path: Path | None = None) -> int:
+    state = load_multiclip_state(state_path)
+    entries = state.get("days", {}).get(day_str, [])
+    return len(entries) if isinstance(entries, list) else 0
+
+
+def remaining_daily_slots(
+    now: dt.datetime | None = None,
+    *,
+    max_per_day: int = MAX_ES_MULTICLIP_PER_DAY,
+    state_path: Path | None = None,
+) -> int:
+    day = ast_date_str(now)
+    used = uploads_count_for_day(day, state_path=state_path)
+    return max(0, int(max_per_day) - used)
+
+
+def is_clip_already_published(
+    video_id: str,
+    start_s: float,
+    end_s: float,
+    *,
+    state_path: Path | None = None,
+    tolerance_s: float = MOMENT_OVERLAP_TOLERANCE_S,
+) -> tuple[bool, str]:
+    """Return (already_published, reason). Blocks exact key OR overlapping moment on same video_id."""
+    state = load_multiclip_state(state_path)
+    used = state.get("used_clip_keys") or {}
+    key = make_clip_key(video_id, start_s, end_s)
+    if key in used:
+        return True, f"exact_clip_key_exists:{key}"
+
+    vid = str(video_id or "").strip()
+    st = float(start_s)
+    en = float(end_s)
+    for existing_key, meta in used.items():
+        if not isinstance(meta, dict):
+            continue
+        if str(meta.get("video_id") or "").strip() != vid:
+            continue
+        try:
+            est = float(meta.get("start_s", -1e9))
+            een = float(meta.get("end_s", -1e9))
+        except (TypeError, ValueError):
+            continue
+        overlap = min(en, een) - max(st, est)
+        if overlap > max(0.0, tolerance_s):
+            return True, f"overlapping_moment_exists:{existing_key}(overlap={overlap:.1f}s)"
+        if abs(st - est) <= tolerance_s and abs(en - een) <= tolerance_s:
+            return True, f"near_identical_moment:{existing_key}"
+    return False, ""
+
+
+def recent_titles_set(
+    now: dt.datetime | None = None,
+    *,
+    days: int = TITLE_NO_REPEAT_DAYS,
+    state_path: Path | None = None,
+    published_days_dir: Path | None = None,
+) -> set[str]:
+    """Collect normalized lowercase titles published in the last N AST days across multiclip + legacy."""
+    today = ast_now(now).date()
+    cutoff = today - dt.timedelta(days=max(1, int(days)))
+    seen: set[str] = set()
+
+    state = load_multiclip_state(state_path)
+    for day_str, entries in (state.get("days") or {}).items():
+        try:
+            d = dt.date.fromisoformat(str(day_str)[:10])
+        except ValueError:
+            continue
+        if d >= cutoff and isinstance(entries, list):
+            for item in entries:
+                if isinstance(item, dict):
+                    t = normalize_title(item.get("title") or "")
+                    if t:
+                        seen.add(t)
+
+    pdir = Path(published_days_dir) if published_days_dir is not None else DEFAULT_PUBLISHED_DAYS_DIR
+    legacy_path = pdir / "es.json"
+    if legacy_path.exists():
+        try:
+            legacy = json.loads(legacy_path.read_text(encoding="utf-8"))
+            if isinstance(legacy, dict):
+                for day_str, info in legacy.items():
+                    try:
+                        d = dt.date.fromisoformat(str(day_str)[:10])
+                    except ValueError:
+                        continue
+                    if d >= cutoff and isinstance(info, dict):
+                        t = normalize_title(info.get("title") or "")
+                        if t:
+                            seen.add(t)
+        except Exception:
+            pass
+    return seen
+
+
+def record_multiclip_upload(
+    *,
+    video_id: str,
+    start_s: float,
+    end_s: float,
+    youtube_video_id: str,
+    title: str,
+    publish_at_utc: str,
+    publish_at_ast: str,
+    series_badge: str = "",
+    template_id: str = "",
+    now: dt.datetime | None = None,
+    state_path: Path | None = None,
+    clip_history_path: Path | None = None,
+) -> dict[str, Any]:
+    state = load_multiclip_state(state_path)
+    day_str = ast_date_str(now)
+    key = make_clip_key(video_id, start_s, end_s)
+    entry = {
+        "clip_key": key,
+        "video_id": str(video_id),
+        "start_s": round(float(start_s), 2),
+        "end_s": round(float(end_s), 2),
+        "youtube_video_id": str(youtube_video_id),
+        "title": str(title).strip(),
+        "publish_at_utc": str(publish_at_utc),
+        "publish_at_ast": str(publish_at_ast),
+        "series_badge": str(series_badge),
+        "template_id": str(template_id),
+        "uploaded_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
+    state.setdefault("days", {}).setdefault(day_str, []).append(entry)
+    state.setdefault("used_clip_keys", {})[key] = entry
+    save_multiclip_state(state, state_path)
+
+    try:
+        zlc.record_used_moment(
+            video_id=str(video_id),
+            start_s=float(start_s),
+            end_s=float(end_s),
+            clip_id=f"multiclip_{key}",
+            lang="es",
+            path=clip_history_path or DEFAULT_CLIP_HISTORY_PATH,
+        )
+    except Exception as exc:
+        log(f"Warning: could not update zuri_clip_history.json: {exc}")
+    return entry
+
+
+# ---------------------------------------------------------------------------
+# Schedule computation (AST -> YouTube UTC publishAt)
+# ---------------------------------------------------------------------------
+def compute_publish_schedule(
+    count: int,
+    *,
+    now: dt.datetime | None = None,
+    schedule_times_ast: list[str] | tuple[str, ...] | None = None,
+    start_offset_min: int | None = None,
+    spacing_hours: float = 2.0,
+    min_lead_minutes: int = 15,
+) -> list[dict[str, str]]:
+    """Compute future YouTube publishAt slots (ISO-8601 UTC + AST display)."""
+    if count <= 0:
+        return []
+    cur_ast = ast_now(now).replace(second=0, microsecond=0)
+    min_first = cur_ast + dt.timedelta(minutes=max(5, int(min_lead_minutes)))
+    slots_ast: list[dt.datetime] = []
+
+    if start_offset_min is not None:
+        first = cur_ast + dt.timedelta(minutes=max(min_lead_minutes, int(start_offset_min)))
+        for idx in range(count):
+            slots_ast.append(first + dt.timedelta(seconds=int(round(idx * float(spacing_hours) * 3600))))
+    else:
+        raw_times = list(schedule_times_ast or DEFAULT_SCHEDULE_TIMES_AST)
+        today_d = cur_ast.date()
+        parsed: list[dt.datetime] = []
+        for tstr in raw_times:
+            hh, mm = [int(x) for x in str(tstr).strip().split(":", 1)]
+            parsed.append(dt.datetime(today_d.year, today_d.month, today_d.day, hh, mm, tzinfo=AST_TZ))
+        for idx in range(count):
+            if idx < len(parsed):
+                cand = parsed[idx]
+            else:
+                cand = (slots_ast[-1] if slots_ast else min_first) + dt.timedelta(
+                    seconds=int(round(float(spacing_hours) * 3600))
+                )
+            if idx == 0 and cand < min_first:
+                cand = min_first
+            elif slots_ast:
+                min_next = slots_ast[-1] + dt.timedelta(seconds=int(round(float(spacing_hours) * 3600)))
+                if cand < min_next:
+                    cand = min_next
+            slots_ast.append(cand)
+
+    out: list[dict[str, str]] = []
+    for s in slots_ast:
+        s_utc = s.astimezone(dt.timezone.utc)
+        out.append({
+            "publish_at_utc": s_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "publish_at_ast": s.isoformat(),
+        })
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Metadata & copy compliance (ES YouTube Shorts)
+# ---------------------------------------------------------------------------
+def _tracked_url(slug: str, *, utm_content: str, utm_campaign: str = "multiclip_daily") -> str:
+    params = urllib.parse.urlencode({
+        "src": "organic_short",
+        "utm_source": "youtube_shorts",
+        "utm_medium": "organic_short",
+        "utm_campaign": utm_campaign,
+        "utm_content": utm_content,
+    })
+    return f"{TRACKER_BASE}/{slug}?{params}"
+
+
+def _weekday_cta_block_es(day: dt.date, *, utm_content: str) -> tuple[str, str]:
+    """Single weekday-rotating CTA (Mon/Wed calculator, Tue/Thu Telegram, Fri VG + Crucial)."""
+    cta = cu.select_cta_for_date("es", day)
+    cid = cta["id"]
+    if cid == "calculator":
+        link = _tracked_url("calc_es", utm_content=utm_content)
+        text = (
+            "Calcula tu riesgo exacto al 1% antes de entrar (gratis en el perfil):\n"
+            f"{link}"
+        )
+    elif cid == "telegram":
+        link = _tracked_url("tg", utm_content=utm_content)
+        text = (
+            "Únete al canal de Telegram @mercado930 para el resumen diario (enlace en el perfil):\n"
+            f"{link}"
+        )
+    else:
+        vg_link = _tracked_url("vg", utm_content=utm_content)
+        cm_link = _tracked_url("cm", utm_content=utm_content)
+        text = (
+            "Accede a las herramientas de Vector Games y abre tu cuenta en Crucial Markets (enlaces en el perfil):\n"
+            f"Vector Games: {vg_link}\n"
+            f"Crucial Markets: {cm_link}"
+        )
+    return cid, text
+
+
+def _build_default_title_es(clip_spec: dict[str, Any], *, part_idx: int, total_parts: int) -> str:
+    explicit = str(clip_spec.get("title_es") or "").strip()
+    if explicit:
+        title = explicit
+    else:
+        hook = str(clip_spec.get("hook_es") or "").strip()
+        lesson = str(clip_spec.get("lesson_es") or "").strip()
+        if hook.isupper():
+            words = hook.split()
+            rebuilt = []
+            keep_upper = {"SPX", "NAS100", "US30", "ATM", "VG", "NY", "1%", "10%", "9:30"}
+            for i, w in enumerate(words):
+                clean = re.sub(r"[^A-Z0-9%:]", "", w)
+                if clean in keep_upper:
+                    rebuilt.append(w)
+                elif i == 0:
+                    rebuilt.append(w.capitalize())
+                else:
+                    rebuilt.append(w.lower())
+            hook = " ".join(rebuilt)
+        base = hook or lesson or "Lección en vivo de Coach Zuri"
+        suffix = f" (Parte {part_idx}/{total_parts})" if total_parts > 1 else ""
+        title = f"{base}{suffix}"
+    if "#Shorts" not in title and len(title) <= 91:
+        title = f"{title} #Shorts"
+    return title[:100].strip()
+
+
+def validate_spanish_copy(text: str, *, context: str = "copy") -> list[str]:
+    errors: list[str] = []
+    if _PROFIT_PROMISE_RE.search(text):
+        errors.append(f"{context}:forbidden_phrase_or_en_bio")
+    if _RPG_BANNED_RE.search(text):
+        errors.append(f"{context}:rpg_word_forbidden")
+    stripped = re.sub(r"https?://\S+", " ", text)
+    stripped = re.sub(r"#\w+", " ", stripped)
+    stripped = re.sub(r"@\w+", " ", stripped)
+    for brand in ("Coach Zuri", "Vector Games", "Crucial Markets", "Mercado 930", "YouTube", "Telegram"):
+        stripped = re.sub(re.escape(brand), " ", stripped, flags=re.IGNORECASE)
+    leaks = me._find_editorial_residual_english(stripped)
+    if leaks:
+        errors.append(f"{context}:english_leak:{leaks[:6]}")
+    return errors
+
+
+def build_multiclip_youtube_metadata(
+    clip_spec: dict[str, Any],
+    *,
+    part_idx: int,
+    total_parts: int,
+    publish_date: dt.date | None = None,
+) -> dict[str, Any]:
+    """Build compliant ES YouTube title, description, tags, and categoryId for a multiclip Short."""
+    day = publish_date or ast_now().date()
+    vid = str(clip_spec.get("video_id") or "").strip()
+    start_s = float(clip_spec.get("start_s", 0.0))
+    end_s = float(clip_spec.get("end_s", 0.0))
+    clip_key = make_clip_key(vid, start_s, end_s)
+    utm_content = f"mc_{vid}_{int(round(start_s))}_p{part_idx}"
+
+    title = _build_default_title_es(clip_spec, part_idx=part_idx, total_parts=total_parts)
+    lesson = str(clip_spec.get("lesson_es") or "").strip()
+    apply_tmrw = str(clip_spec.get("apply_tomorrow_es") or "").strip()
+    next_teaser = str(clip_spec.get("next_teaser_es") or "").strip()
+    cta_id, cta_block = _weekday_cta_block_es(day, utm_content=utm_content)
+
+    lines: list[str] = []
+    if lesson:
+        lines.append(f"Lección clave: {lesson}.")
+    if apply_tmrw:
+        lines.append(f"Cómo aplicarlo en tu próxima sesión: {apply_tmrw}.")
+    if next_teaser:
+        lines.append(next_teaser)
+    lines.append("")
+    lines.append(cta_block)
+    lines.append("")
+    lines.append(f"Sesión completa en vivo de Coach Zuri (@vectorgames_):\nhttps://www.youtube.com/watch?v={vid}")
+    lines.append("")
+    lines.append("Recursos y herramientas en el perfil:\nhttps://andygold777.github.io/mercado930/")
+    lines.append("")
+    lines.append(AFFILIATE_DISCLOSURE_ES)
+    lines.append(EDUCATIONAL_DISCLAIMER_ES)
+    lines.append("#Shorts #Mercado930 #VectorGames #AperturaNY #SPX #NAS100 #US30 #TradingEnVivo")
+    description = "\n".join(lines).strip()
+
+    if description.count(EDUCATIONAL_DISCLAIMER_ES) != 1:
+        raise ValueError("Description must contain exactly one Solo educativo. disclaimer")
+    copy_errors = validate_spanish_copy(title, context="title") + validate_spanish_copy(
+        description, context="description"
+    )
+    if copy_errors:
+        raise ValueError(f"Copy compliance failed for {clip_key}: {copy_errors}")
+
+    custom_tags = clip_spec.get("tags_es") or []
+    base_tags = [
+        "Mercado 930",
+        "Vector Games",
+        "Coach Zuri",
+        "SPX",
+        "NAS100",
+        "US30",
+        "trading en vivo",
+        "apertura NY",
+        "gestión de riesgo",
+        "Shorts",
+    ]
+    tags: list[str] = []
+    for t in list(custom_tags) + base_tags:
+        ts = str(t).strip()
+        if ts and ts not in tags:
+            tags.append(ts)
+
+    return {
+        "clip_key": clip_key,
+        "title": title,
+        "description": description,
+        "tags": tags[:15],
+        "category_id": "27",
+        "cta_id": cta_id,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Technical verification gate
+# ---------------------------------------------------------------------------
+def verify_batch_ready(
+    plan: dict[str, Any],
+    manifest: dict[str, Any],
+    *,
+    now: dt.datetime | None = None,
+    state_path: Path | None = None,
+    published_days_dir: Path | None = None,
+    max_per_day: int = MAX_ES_MULTICLIP_PER_DAY,
+    check_files_exist: bool = True,
+) -> list[str]:
+    """Verify every clip in a rendered batch meets all technical & guardrail requirements."""
+    errors: list[str] = []
+    plan_errors = me.validate_edit_plan(plan)
+    if plan_errors:
+        errors.extend([f"plan:{e}" for e in plan_errors])
+
+    clips_plan = plan.get("clips") or []
+    rendered_clips = manifest.get("clips") or []
+    if not rendered_clips:
+        return errors + ["manifest:no_rendered_clips"]
+
+    rem = remaining_daily_slots(now, max_per_day=max_per_day, state_path=state_path)
+    if len(rendered_clips) > rem:
+        errors.append(f"daily_cap_exceeded:batch={len(rendered_clips)},remaining={rem},max={max_per_day}")
+
+    recent_titles = recent_titles_set(now, state_path=state_path, published_days_dir=published_days_dir)
+    batch_titles: set[str] = set()
+    batch_keys: set[str] = set()
+    total_parts = len(rendered_clips)
+
+    for idx, rc in enumerate(rendered_clips):
+        prefix = f"clip[{idx}]"
+        c_spec = clips_plan[idx] if idx < len(clips_plan) else {}
+        vid = str(rc.get("video_id") or c_spec.get("video_id") or "").strip()
+        start_s = float(rc.get("start_s", c_spec.get("start_s", 0.0)))
+        end_s = float(rc.get("end_s", c_spec.get("end_s", 0.0)))
+        key = make_clip_key(vid, start_s, end_s)
+
+        if key in batch_keys:
+            errors.append(f"{prefix}:duplicate_clip_key_in_batch:{key}")
+        batch_keys.add(key)
+
+        already, reason = is_clip_already_published(vid, start_s, end_s, state_path=state_path)
+        if already:
+            errors.append(f"{prefix}:{reason}")
+
+        try:
+            meta = build_multiclip_youtube_metadata(
+                {**c_spec, "video_id": vid, "start_s": start_s, "end_s": end_s},
+                part_idx=idx + 1,
+                total_parts=total_parts,
+                publish_date=ast_now(now).date(),
+            )
+            tnorm = normalize_title(meta["title"])
+            if tnorm in recent_titles:
+                errors.append(f"{prefix}:title_repeated_within_{TITLE_NO_REPEAT_DAYS}d:{meta['title']}")
+            if tnorm in batch_titles:
+                errors.append(f"{prefix}:duplicate_title_in_batch:{meta['title']}")
+            batch_titles.add(tnorm)
+        except Exception as exc:
+            errors.append(f"{prefix}:metadata_error:{exc}")
+
+        ver = rc.get("verification") or {}
+        mp4_str = str(rc.get("mp4") or ver.get("file") or "")
+        if check_files_exist and (not mp4_str or not Path(mp4_str).is_file()):
+            errors.append(f"{prefix}:mp4_missing:{mp4_str}")
+
+        dur = float(ver.get("duration_s") or 0.0)
+        if dur < MIN_CLIP_DURATION_S or dur > MAX_CLIP_DURATION_S:
+            errors.append(
+                f"{prefix}:duration_out_of_range({dur:.2f}s,expected={MIN_CLIP_DURATION_S}-{MAX_CLIP_DURATION_S}s)"
+            )
+        if int(ver.get("black_flashes") or 0) > 0:
+            errors.append(f"{prefix}:black_flashes:{ver.get('black_flashes')}")
+        if ver.get("dead_air_silences"):
+            errors.append(f"{prefix}:dead_air_silences:{ver.get('dead_air_silences')}")
+        raw_pip = ver.get("raw_pip_motion")
+        if isinstance(raw_pip, dict) and not raw_pip.get("passed"):
+            errors.append(f"{prefix}:static_raw_pip")
+        if not ver.get("passed"):
+            errors.append(f"{prefix}:verification_failed:{ver.get('issues')}")
+
+    return errors
+
+
+# ---------------------------------------------------------------------------
+# YouTube Data API v3 scheduled upload
+# ---------------------------------------------------------------------------
+def upload_scheduled_youtube_short(
+    mp4_path: Path,
+    *,
+    title: str,
+    description: str,
+    tags: list[str],
+    publish_at_utc: str,
+    category_id: str = "27",
+    lang: str = "es",
+) -> dict[str, Any]:
+    """Upload an MP4 to YouTube as private with publishAt (ISO-8601 UTC)."""
+    token = se.refresh_youtube_token(lang=lang)
+    meta = {
+        "snippet": {
+            "title": title[:100],
+            "description": description,
+            "tags": tags[:15],
+            "categoryId": str(category_id or "27"),
+            "defaultLanguage": "es" if lang == "es" else "en",
+            "defaultAudioLanguage": "es" if lang == "es" else "en",
+        },
+        "status": {
+            "privacyStatus": "private",
+            "publishAt": publish_at_utc,
+            "selfDeclaredMadeForKids": False,
+        },
+    }
+    init_url = se.YT_UPLOAD_URL + "?uploadType=resumable&part=snippet,status"
+    body = json.dumps(meta).encode("utf-8")
+    req = urllib.request.Request(
+        init_url,
+        data=body,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": "video/mp4",
+            "X-Upload-Content-Length": str(mp4_path.stat().st_size),
+        },
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        upload_url = resp.headers.get("Location")
+    if not upload_url:
+        raise RuntimeError("YouTube resumable init returned no Location header")
+
+    raw = mp4_path.read_bytes()
+    put = urllib.request.Request(
+        upload_url,
+        data=raw,
+        method="PUT",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "video/mp4",
+        },
+    )
+    with urllib.request.urlopen(put, timeout=300) as resp:
+        result = json.loads(resp.read().decode("utf-8"))
+    yt_id = str(result.get("id") or "").strip()
+    if not yt_id:
+        raise RuntimeError(f"YouTube upload returned no video id: {result}")
+    return {
+        "youtube_video_id": yt_id,
+        "url": f"https://youtube.com/shorts/{yt_id}",
+        "title": title,
+        "publish_at_utc": publish_at_utc,
+    }
+
+
+def upload_batch_from_payload(
+    payload_path: Path,
+    clips_dir: Path,
+    *,
+    dry_run: bool = False,
+    state_path: Path | None = None,
+    published_days_dir: Path | None = None,
+    clip_history_path: Path | None = None,
+    uploader=None,
+) -> list[dict[str, Any]]:
+    """Upload all clips described in batch_payload.json with full idempotency & guards."""
+    payload = json.loads(payload_path.read_text(encoding="utf-8"))
+    items = payload.get("items") or []
+    if not items:
+        raise RuntimeError("batch_payload.json contains no items")
+
+    now = ast_now()
+    rem = remaining_daily_slots(now, state_path=state_path)
+    recent_titles = recent_titles_set(now, state_path=state_path, published_days_dir=published_days_dir)
+    upload_fn = uploader or upload_scheduled_youtube_short
+    results: list[dict[str, Any]] = []
+
+    for item in items:
+        vid = str(item["video_id"])
+        start_s = float(item["start_s"])
+        end_s = float(item["end_s"])
+        key = make_clip_key(vid, start_s, end_s)
+        title = str(item["title"]).strip()
+        mp4_name = str(item["mp4_filename"])
+        mp4_path = clips_dir / mp4_name
+        if not mp4_path.is_file():
+            raise FileNotFoundError(f"Missing clip file for {key}: {mp4_path}")
+
+        already, reason = is_clip_already_published(vid, start_s, end_s, state_path=state_path)
+        if already:
+            log(f"SKIP {key}: {reason}")
+            results.append({"clip_key": key, "status": "skipped", "reason": reason})
+            continue
+
+        if rem <= 0:
+            log(f"SKIP {key}: daily cap reached ({MAX_ES_MULTICLIP_PER_DAY}/day)")
+            results.append({"clip_key": key, "status": "skipped", "reason": "daily_cap_reached"})
+            continue
+
+        tnorm = normalize_title(title)
+        if tnorm in recent_titles:
+            raise RuntimeError(f"Title repeated within {TITLE_NO_REPEAT_DAYS} days: {title!r}")
+
+        if dry_run:
+            log(f"DRY-RUN would upload {key} ({mp4_name}) title={title!r} publishAt={item['publish_at_utc']}")
+            results.append({
+                "clip_key": key,
+                "status": "dry_run",
+                "title": title,
+                "publish_at_utc": item["publish_at_utc"],
+                "publish_at_ast": item["publish_at_ast"],
+            })
+            rem -= 1
+            recent_titles.add(tnorm)
+            continue
+
+        log(f"Uploading {key} ({mp4_name}) scheduled for {item['publish_at_ast']}...")
+        up = upload_fn(
+            mp4_path,
+            title=title,
+            description=str(item["description"]),
+            tags=list(item.get("tags") or []),
+            publish_at_utc=str(item["publish_at_utc"]),
+            category_id=str(item.get("category_id") or "27"),
+            lang="es",
+        )
+        yt_id = up["youtube_video_id"]
+        record_multiclip_upload(
+            video_id=vid,
+            start_s=start_s,
+            end_s=end_s,
+            youtube_video_id=yt_id,
+            title=title,
+            publish_at_utc=str(item["publish_at_utc"]),
+            publish_at_ast=str(item["publish_at_ast"]),
+            series_badge=str(item.get("series_badge") or ""),
+            template_id=str(item.get("template_id") or ""),
+            now=now,
+            state_path=state_path,
+            clip_history_path=clip_history_path,
+        )
+        rem -= 1
+        recent_titles.add(tnorm)
+        log(f"Uploaded {key} -> https://youtube.com/shorts/{yt_id} (publishAt {item['publish_at_ast']})")
+        results.append({
+            "clip_key": key,
+            "status": "uploaded",
+            "youtube_video_id": yt_id,
+            "url": f"https://youtube.com/shorts/{yt_id}",
+            "title": title,
+            "publish_at_utc": item["publish_at_utc"],
+            "publish_at_ast": item["publish_at_ast"],
+        })
+
+    return results
+
+
+# ---------------------------------------------------------------------------
+# GitHub Release + Workflow Dispatch Bridge (for box agent without YT secrets)
+# ---------------------------------------------------------------------------
+def stage_and_dispatch_via_github(
+    payload_path: Path,
+    mp4_paths: list[Path],
+    *,
+    repo: str = DEFAULT_GITHUB_REPO,
+    dry_run: bool = False,
+    wait: bool = True,
+) -> dict[str, Any]:
+    """Upload clips + payload to a temporary GitHub prerelease and trigger multiclip-publish.yml."""
+    tag = f"multiclip-batch-{dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+    cmd = [
+        "gh", "release", "create", tag,
+        "--repo", repo,
+        "--prerelease",
+        "--title", f"Multiclip batch {tag}",
+        "--notes", "Automated Mercado 930 multiclip batch staged for YouTube scheduled upload.",
+        str(payload_path),
+        *[str(p) for p in mp4_paths],
+    ]
+    log(f"Creating GitHub prerelease {tag} with {len(mp4_paths)} clip(s)...")
+    subprocess.run(cmd, check=True)
+
+    wf_cmd = [
+        "gh", "workflow", "run", MULTICLIP_WORKFLOW_FILE,
+        "--repo", repo,
+        "-f", f"release_tag={tag}",
+        "-f", f"dry_run={'true' if dry_run else 'false'}",
+    ]
+    log(f"Dispatching {MULTICLIP_WORKFLOW_FILE} for {tag}...")
+    subprocess.run(wf_cmd, check=True)
+
+    out: dict[str, Any] = {"release_tag": tag, "workflow": MULTICLIP_WORKFLOW_FILE, "dispatched": True}
+    if not wait:
+        return out
+
+    time.sleep(5)
+    run_id = None
+    for _ in range(12):
+        proc = subprocess.run(
+            [
+                "gh", "run", "list",
+                "--repo", repo,
+                "--workflow", MULTICLIP_WORKFLOW_FILE,
+                "--limit", "5",
+                "--json", "databaseId,status,createdAt,event,displayTitle",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        runs = json.loads(proc.stdout or "[]")
+        if runs:
+            run_id = str(runs[0]["databaseId"])
+            break
+        time.sleep(3)
+
+    if run_id:
+        out["run_id"] = run_id
+        log(f"Watching workflow run {run_id}...")
+        subprocess.run(["gh", "run", "watch", run_id, "--repo", repo, "--exit-status"], check=True)
+        out["completed"] = True
+        subprocess.run(["git", "-C", str(REPO_ROOT), "pull", "--ff-only", "origin", "main"], check=False)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Session discovery & transcript dump helper for the daily agent
+# ---------------------------------------------------------------------------
+def list_unclipped_sessions(
+    *,
+    limit: int = 10,
+    dump_dir: Path | None = None,
+    state_path: Path | None = None,
+    clip_history_path: Path | None = None,
+    streams_fn=None,
+) -> list[dict[str, Any]]:
+    """List recent Coach Zuri lives with their clipped-moment counts and optionally dump transcripts."""
+    streams = (streams_fn or zlc.discover_fresh_zuri_streams)(limit=limit)
+    state = load_multiclip_state(state_path)
+    used_mc = state.get("used_clip_keys") or {}
+    legacy_hist = zlc.load_clip_history(clip_history_path or DEFAULT_CLIP_HISTORY_PATH)
+
+    out: list[dict[str, Any]] = []
+    if dump_dir is not None:
+        dump_dir.mkdir(parents=True, exist_ok=True)
+
+    for s in streams:
+        vid = str(s.get("video_id") or s.get("id") or "").strip()
+        if not vid:
+            continue
+        mc_windows = [
+            f"{m.get('start_s')}-{m.get('end_s')}"
+            for m in used_mc.values()
+            if isinstance(m, dict) and str(m.get("video_id") or "") == vid
+        ]
+        legacy_windows = [
+            f"{e.get('start_s')}-{e.get('end_s')}"
+            for e in legacy_hist
+            if isinstance(e, dict) and str(e.get("video_id") or "") == vid and str(e.get("lang") or "es") == "es"
+        ]
+        entry: dict[str, Any] = {
+            "video_id": vid,
+            "title": str(s.get("title") or ""),
+            "published": str(s.get("published") or ""),
+            "url": f"https://www.youtube.com/watch?v={vid}",
+            "multiclip_used_count": len(mc_windows),
+            "multiclip_used_windows": mc_windows,
+            "legacy_es_used_count": len(legacy_windows),
+            "unclipped_fresh": len(mc_windows) == 0,
+        }
+        if dump_dir is not None:
+            vtt = me.fetch_session_vtt(vid, dump_dir)
+            if vtt and vtt.is_file():
+                words = me.parse_youtube_vtt_words(vtt)
+                sents = me.segment_into_sentences(words)
+                txt_path = dump_dir / f"{vid}_sentences.txt"
+                lines = [f"[{x['start']:.2f}-{x['end']:.2f}] {x['text']}" for x in sents]
+                txt_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                entry["vtt_path"] = str(vtt)
+                entry["sentences_path"] = str(txt_path)
+                entry["sentence_count"] = len(sents)
+        out.append(entry)
+
+    out.sort(key=lambda x: (0 if x["unclipped_fresh"] else 1))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# End-to-end single command (`run`)
+# ---------------------------------------------------------------------------
+def build_batch_payload(
+    plan: dict[str, Any],
+    manifest: dict[str, Any],
+    *,
+    now: dt.datetime | None = None,
+    schedule_times_ast: list[str] | tuple[str, ...] | None = None,
+    start_offset_min: int | None = None,
+    spacing_hours: float = 2.0,
+) -> dict[str, Any]:
+    clips_plan = plan.get("clips") or []
+    rendered_clips = manifest.get("clips") or []
+    total_parts = len(rendered_clips)
+    schedule = compute_publish_schedule(
+        total_parts,
+        now=now,
+        schedule_times_ast=schedule_times_ast,
+        start_offset_min=start_offset_min,
+        spacing_hours=spacing_hours,
+    )
+    pub_date = ast_now(now).date()
+    items: list[dict[str, Any]] = []
+    for idx, rc in enumerate(rendered_clips):
+        c_spec = clips_plan[idx] if idx < len(clips_plan) else {}
+        vid = str(rc.get("video_id") or c_spec.get("video_id") or "").strip()
+        start_s = float(rc.get("start_s", c_spec.get("start_s", 0.0)))
+        end_s = float(rc.get("end_s", c_spec.get("end_s", 0.0)))
+        mp4_path = Path(str(rc["mp4"]))
+        meta = build_multiclip_youtube_metadata(
+            {**c_spec, "video_id": vid, "start_s": start_s, "end_s": end_s},
+            part_idx=idx + 1,
+            total_parts=total_parts,
+            publish_date=pub_date,
+        )
+        items.append({
+            "rank": idx + 1,
+            "clip_key": meta["clip_key"],
+            "video_id": vid,
+            "start_s": start_s,
+            "end_s": end_s,
+            "series_badge": str(rc.get("series_badge") or f"PARTE {idx + 1} DE {total_parts}"),
+            "template_id": str(rc.get("template_id") or c_spec.get("template_id") or ""),
+            "mp4_filename": mp4_path.name,
+            "mp4_local_path": str(mp4_path),
+            "title": meta["title"],
+            "description": meta["description"],
+            "tags": meta["tags"],
+            "category_id": meta["category_id"],
+            "cta_id": meta["cta_id"],
+            "publish_at_utc": schedule[idx]["publish_at_utc"],
+            "publish_at_ast": schedule[idx]["publish_at_ast"],
+        })
+    return {
+        "schema_version": "1.0",
+        "batch_id": str(plan.get("batch_id") or manifest.get("batch_id") or ast_date_str(now)),
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "items": items,
+    }
+
+
+def run_pipeline(
+    edit_plan_path: Path,
+    out_dir: Path,
+    *,
+    skip_render: bool = False,
+    schedule_times_ast: list[str] | None = None,
+    start_offset_min: int | None = None,
+    spacing_hours: float = 2.0,
+    dry_run: bool = False,
+    force_github_bridge: bool = False,
+    state_path: Path | None = None,
+    published_days_dir: Path | None = None,
+) -> dict[str, Any]:
+    plan = json.loads(edit_plan_path.read_text(encoding="utf-8"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = out_dir / "batch_manifest.json"
+
+    if skip_render and manifest_path.is_file():
+        log(f"Using existing rendered batch manifest: {manifest_path}")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    else:
+        log(f"Rendering batch from edit plan: {edit_plan_path}")
+        manifest = me.render_from_edit_plan(edit_plan_path, out_dir=out_dir)
+
+    errors = verify_batch_ready(
+        plan,
+        manifest,
+        state_path=state_path,
+        published_days_dir=published_days_dir,
+    )
+    if errors:
+        raise RuntimeError(f"Batch failed verification/guardrails: {errors}")
+
+    payload = build_batch_payload(
+        plan,
+        manifest,
+        schedule_times_ast=schedule_times_ast,
+        start_offset_min=start_offset_min,
+        spacing_hours=spacing_hours,
+    )
+    payload_path = out_dir / "batch_payload.json"
+    payload_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    log(f"Wrote verified batch payload: {payload_path}")
+
+    if se.yt_secrets_present("es") and not force_github_bridge:
+        log("YT_* secrets detected in environment -> uploading directly.")
+        upload_results = upload_batch_from_payload(
+            payload_path,
+            out_dir,
+            dry_run=dry_run,
+            state_path=state_path,
+            published_days_dir=published_days_dir,
+        )
+        return {"mode": "direct", "payload_path": str(payload_path), "results": upload_results}
+
+    mp4_paths = [Path(item["mp4_local_path"]) for item in payload["items"]]
+    if dry_run:
+        log("DRY-RUN (no YT_* secrets locally): skipping GitHub release & workflow dispatch.")
+        return {
+            "mode": "dry_run_local",
+            "payload_path": str(payload_path),
+            "items": [
+                {
+                    "clip_key": it["clip_key"],
+                    "title": it["title"],
+                    "publish_at_ast": it["publish_at_ast"],
+                    "publish_at_utc": it["publish_at_utc"],
+                    "mp4": it["mp4_filename"],
+                }
+                for it in payload["items"]
+            ],
+        }
+
+    bridge_res = stage_and_dispatch_via_github(payload_path, mp4_paths, dry_run=dry_run, wait=True)
+    return {"mode": "github_actions", "payload_path": str(payload_path), "bridge": bridge_res}
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="Mercado 930 Multi-Clip Publishing CLI")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    p_list = sub.add_parser("list-sessions", help="List recent Coach Zuri lives not yet clipped & dump transcripts")
+    p_list.add_argument("--limit", type=int, default=10)
+    p_list.add_argument("--dump-dir", type=str, default="", help="Optional dir to dump VTT + sentence transcripts")
+
+    p_run = sub.add_parser("run", help="Render, verify, schedule, and publish an edit plan batch")
+    p_run.add_argument("--edit-plan", required=True, help="Path to edit_plan.json")
+    p_run.add_argument("--out-dir", required=True, help="Output directory for renders & payload")
+    p_run.add_argument("--skip-render", action="store_true", help="Reuse already-rendered & verified clips in --out-dir")
+    p_run.add_argument("--schedule-times", default="", help="Comma-separated AST HH:MM times (default 12:30,15:30,18:30)")
+    p_run.add_argument("--start-offset-min", type=int, default=None, help="Start first slot N minutes from now")
+    p_run.add_argument("--spacing-hours", type=float, default=2.0, help="Hours between scheduled clips (default 2.0)")
+    p_run.add_argument("--dry-run", action="store_true", help="Verify & build payload without uploading")
+    p_run.add_argument("--force-github-bridge", action="store_true", help="Always upload via GitHub Actions workflow")
+
+    p_up = sub.add_parser("upload-batch", help="Upload a staged batch_payload.json directly to YouTube (used in Actions)")
+    p_up.add_argument("--payload", required=True, help="Path to batch_payload.json")
+    p_up.add_argument("--clips-dir", required=True, help="Directory containing the .mp4 files")
+    p_up.add_argument("--dry-run", action="store_true")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.cmd == "list-sessions":
+        dump_dir = Path(args.dump_dir) if args.dump_dir else None
+        sessions = list_unclipped_sessions(limit=args.limit, dump_dir=dump_dir)
+        print(json.dumps(sessions, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.cmd == "run":
+        sched_times = [t.strip() for t in args.schedule_times.split(",") if t.strip()] if args.schedule_times else None
+        res = run_pipeline(
+            Path(args.edit_plan),
+            Path(args.out_dir),
+            skip_render=bool(args.skip_render),
+            schedule_times_ast=sched_times,
+            start_offset_min=args.start_offset_min,
+            spacing_hours=float(args.spacing_hours),
+            dry_run=bool(args.dry_run),
+            force_github_bridge=bool(args.force_github_bridge),
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.cmd == "upload-batch":
+        res = upload_batch_from_payload(
+            Path(args.payload),
+            Path(args.clips_dir),
+            dry_run=bool(args.dry_run),
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_file:
+            lines = ["## Mercado 930 Multi-Clip Upload Summary", ""]
+            for r in res:
+                lines.append(
+                    f"- **{r.get('clip_key')}** — `{r.get('status')}` — "
+                    f"{r.get('url', '')} — scheduled `{r.get('publish_at_ast', '')}` — {r.get('title', '')}"
+                )
+            with open(summary_file, "a", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -139,14 +139,9 @@ class ScheduleTests(unittest.TestCase):
         workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "shorts-autopost.yml"
         text = workflow.read_text(encoding="utf-8")
         self.assertIn("name: Mercado 930 Shorts engine v10 Studio (Daily)", text)
-        # Post-live polling: weekdays 9:41 AM-2:41 PM AST on off-peak minutes + weekend fallback.
-        self.assertIn('cron: "41 13 * * 1-5"', text)
-        self.assertIn('cron: "11,41 14,15,16,17,18 * * 1-5"', text)
-        self.assertIn('cron: "11,41 16,17,18 * * 0,6"', text)
-        self.assertNotIn('cron: "0 16 * * *"', text)
-        self.assertNotIn('cron: "30 14,15,16,17 * * 1-5"', text)
-        self.assertNotIn('cron: "0 15,16,17 * * 1-5"', text)
-        self.assertEqual(text.count("cron:"), 3)
+        # Old single-Short ES cron schedule retired in favor of multiclip-publish.yml.
+        self.assertIn("workflow_dispatch:", text)
+        self.assertEqual(text.count("cron:"), 0)
         self.assertNotIn("1,3,5", text)
         self.assertIn("cache: pip", text)
         self.assertIn("cache-dependency-path: automation/requirements.txt", text)

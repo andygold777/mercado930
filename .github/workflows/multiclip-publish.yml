@@ -1,0 +1,83 @@
+name: Mercado 930 Multi-Clip YouTube Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Temporary GitHub prerelease tag containing batch_payload.json and .mp4 clips"
+        required: true
+        type: string
+      dry_run:
+        description: "Validate & simulate upload without calling YouTube"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: multiclip-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install minimal dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install pillow
+
+      - name: Download staged batch assets
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          mkdir -p /tmp/multiclip_batch
+          gh release download "$RELEASE_TAG" --dir /tmp/multiclip_batch --clobber
+          ls -lh /tmp/multiclip_batch
+
+      - name: Upload scheduled Shorts batch to YouTube Mercado 930
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(--payload /tmp/multiclip_batch/batch_payload.json --clips-dir /tmp/multiclip_batch)
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          python3 automation/multiclip_publish.py upload-batch "${args[@]}"
+
+      - name: Commit updated multiclip publish ledger
+        if: inputs.dry_run != true
+        run: |
+          git config user.name "mercado930-bot"
+          git config user.email "mercado930-bot@users.noreply.github.com"
+          git add automation/state/multiclip_published.json automation/state/zuri_clip_history.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(state): record multiclip YouTube uploads (${{ inputs.release_tag }})"
+            git pull --rebase origin main
+            git push origin main
+          fi
+
+      - name: Clean up temporary staging prerelease
+        if: always()
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release delete "$RELEASE_TAG" --yes --cleanup-tag || true
