@@ -60,6 +60,7 @@ ET = ZoneInfo("America/New_York")
 W, H = 1200, 675
 OUT_DIR = REPO / "output" / "x"
 TRACKER_BASE = "https://207-246-95-46.sslip.io"
+EMPIEZA = f"{TRACKER_BASE}/go/empieza?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost"
 CALC_ES = f"{TRACKER_BASE}/go/calc_es?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost"
 CRUCIAL = f"{TRACKER_BASE}/go/cm?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost"
 WHOP = f"{TRACKER_BASE}/go/vg?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost"
@@ -144,7 +145,7 @@ COPY = {
                 "El mapa de apertura ya está listo.\n"
                 "US30, NAS100, oro y EUR/USD.\n\n"
                 "Léelo antes de entrar:\n"
-                f"{SITE_ES}"
+                f"{EMPIEZA}"
             ),
         },
         {
@@ -154,7 +155,7 @@ COPY = {
                 "NIVEL 9:30 · APERTURA NY\n\n"
                 "Primero el mapa. Después el click.\n"
                 "Niveles y noticias USD en @mercado930.\n\n"
-                f"{SITE_ES}\n"
+                f"{EMPIEZA}\n"
                 "Disciplina primero."
             ),
         },
@@ -165,7 +166,7 @@ COPY = {
                 "NIVEL 9:30 cargando.\n\n"
                 "La apertura de NY empieza en la campana.\n"
                 "Espera confirmación. Cuida el 1%.\n\n"
-                f"Mapa: {SITE_ES}"
+                f"Mapa: {EMPIEZA}"
             ),
         },
         {
@@ -175,7 +176,7 @@ COPY = {
                 "PRE-MARKET · NIVEL 9:30\n\n"
                 "Marca niveles. Deja el FOMO fuera.\n"
                 "US30 / NAS100 / oro / EURUSD.\n\n"
-                f"{SITE_ES}\n"
+                f"{EMPIEZA}\n"
                 f"{TELEGRAM} · Vector Games"
             ),
         },
@@ -186,7 +187,7 @@ COPY = {
                 "NIVEL 9:30 · MAPA DEL DÍA\n\n"
                 "Sin mapa, no hay entrada limpia.\n"
                 "Ábrelo antes de la campana.\n\n"
-                f"{SITE_ES}"
+                f"{EMPIEZA}"
             ),
         },
     ],
@@ -323,7 +324,7 @@ COPY = {
                 "La calculadora de lotaje va antes del click.\n"
                 "Úsala en cada apertura de NY.\n\n"
                 f"{CALC_ES}\n"
-                f"{SITE_ES}"
+                f"{EMPIEZA}"
             ),
         },
     ],
@@ -334,7 +335,7 @@ COPY = {
             "tweet": (
                 "RECAP DEL FINDE\n\n"
                 "La semana cerró. Revisa mapa, Escudo 1% y el playbook.\n\n"
-                f"{SITE_ES}\n"
+                f"{EMPIEZA}\n"
                 f"YouTube: {YOUTUBE}"
             ),
         },
@@ -345,7 +346,7 @@ COPY = {
                 "CHECK DEL FINDE\n\n"
                 "¿Respetaste el Escudo 1%?\n"
                 "¿Leíste el mapa antes de las 9:30?\n\n"
-                f"{SITE_ES}\n"
+                f"{EMPIEZA}\n"
                 f"{TELEGRAM} · Vector Games"
             ),
         },
@@ -367,7 +368,7 @@ COPY = {
                 "SCOREBOARD SEMANAL\n\n"
                 "Mapa NY · Escudo 1% · Modo 5× · Piloto automático.\n"
                 "Educativo. El riesgo sigue ahí.\n\n"
-                f"{SITE_ES}\n"
+                f"{EMPIEZA}\n"
                 f"{CRUCIAL}"
             ),
         },

@@ -4415,9 +4415,12 @@ def pinned_comment(
 ) -> str:
     video = public_video_view(lang, video)
     url = (video.get("url") or YOUTUBE).strip()
+    start_en = tracked_short_url("start", src="pinned_comment", utm_content=_utm_content(lang, mode, utm_content))
+    empieza_es = tracked_short_url("empieza", src="pinned_comment", utm_content=_utm_content(lang, mode, utm_content))
     if lang == "en":
         text = (
             "Do you trade SPX solo or wait for confirmation with US30 / NAS100? Drop your rule below 👇\n\n"
+            f"Start in 3 steps with Coach Zuri (in the profile):\n{start_en}\n\n"
             f"Free 1% Risk Calculator:\n{CALC_EN}\n\n"
             f"Vector Games Tools (Whop):\n{WHOP}\n\n"
             f"Crucial Markets Broker:\n{CRUCIAL}\n\n"
@@ -4426,6 +4429,7 @@ def pinned_comment(
     else:
         text = (
             "¿Entras en SPX solo o esperas confirmación con US30 / NAS100? Cuéntame abajo 👇\n\n"
+            f"Empieza en 3 pasos con Coach Zuri (en el perfil):\n{empieza_es}\n\n"
         f"Calculadora gratuita de riesgo 1%:\n{CALC_ES}\n\n"
         f"Herramientas Vector Games (Whop):\n{WHOP}\n\n"
         f"Broker Crucial Markets:\n{CRUCIAL}\n\n"
@@ -5027,9 +5031,16 @@ def first_comment_text(lang: str, utm_content: str = "") -> str:
     else:
         tracked_vg = WHOP
         tracked_cm = CRUCIAL
+    try:
+        tracked_start = tracked_short_url("start", src="first_comment", utm_content=(_utm_slug_safe(utm_content) or utm_content))
+        tracked_empieza = tracked_short_url("empieza", src="first_comment", utm_content=(_utm_slug_safe(utm_content) or utm_content))
+    except Exception:
+        tracked_start = "https://andygold777.github.io/mercado930/start/"
+        tracked_empieza = "https://andygold777.github.io/mercado930/empieza/"
     if lang == "en":
         text = (
             "Do you wait for the 9:30 NY candle close before you size the next trade?\n\n"
+            f"Start in 3 steps with Coach Zuri (link in the profile):\n{tracked_start}\n\n"
             f"Free 1% Risk Calculator:\n{calc_en}\n\n"
             f"Vector Games:\n{tracked_vg}\n"
             f"Crucial Markets:\n{tracked_cm}\n\n"
@@ -5041,6 +5052,7 @@ def first_comment_text(lang: str, utm_content: str = "") -> str:
         return text
     text = (
         "¿Esperas el cierre de la vela de las 9:30 NY antes de calcular el tamaño?\n\n"
+        f"Empieza en 3 pasos con Coach Zuri (enlace en el perfil):\n{tracked_empieza}\n\n"
         f"Calculadora gratis de riesgo al 1%:\n{calc_es}\n\n"
         f"Vector Games:\n{tracked_vg}\n"
         f"Crucial Markets:\n{tracked_cm}\n\n"

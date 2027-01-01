@@ -87,7 +87,7 @@ class CopyRotationTests(unittest.TestCase):
     def test_real_links_rotate_by_pillar(self):
         now = dt.datetime(2026, 12, 23, 18, 30, tzinfo=ET)
         links = {
-            "boss": "https://andygold777.github.io/mercado930/es/",
+            "boss": "https://207-246-95-46.sslip.io/go/empieza?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost",
             "powerup": "https://207-246-95-46.sslip.io/go/cm?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost",
             "afk": "https://207-246-95-46.sslip.io/go/cm?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost",
             "shield": "https://207-246-95-46.sslip.io/go/vg?src=x&utm_source=x&utm_medium=social&utm_campaign=x_autopost",

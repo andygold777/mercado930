@@ -103,3 +103,16 @@ To maximize 0–3s retention (benchmark: TikTok avg watch jumped from 2.37s to 4
   - Skips any end slate or hold that breaks the loop; keeps the CTA overlay short over the **last ~3 seconds** only.
 - **EN render path (`render_en: true` with `hook_en`, `lesson_en`, `apply_tomorrow_en`, `captions_en`)**:
   - Validates strict English-only (zero Spanish leaks, zero profit promises), English affiliate disclosure (`"Some links are affiliate links, and I may earn a commission at no extra cost to you."`), and `"Educational only."` for TikTok EN via Buffer. Zero Higgsfield credits.
+
+## Optional Daily Conversion Angle (1 of 3 Clips)
+
+To help convert viewers into tracked Crucial Markets and Vector Games / SiFi signups without turning the channel into an ad, **at most 1 of the 3 daily clips** may use a conversion angle — **only when Coach Zuri genuinely discusses the topic inside that exact clip**.
+
+- **Eligibility (strict):** Only select this angle when Zuri's actual words in the clip touch on using a broker account, practicing on demo vs. funded/live capital, or following his live community / tools. Never force a broker or community CTA onto an unrelated chart lesson.
+- **Optional Edit Plan fields:**
+  - `"conversion_angle": true`
+  - `"conversion_topic": "broker_account" | "demo_practice" | "live_community"`
+- **CTA & Compliance rules:**
+  - End with a short, honest pointer to the single 3-step landing page (`/empieza/` for ES, `/start/` for EN) using `"el link está en el perfil"` (never `"en bio"`).
+  - Zero profit guarantees, zero invented win rates, zero hype or urgency pressure.
+  - Keep exactly one `"Solo educativo."` (ES) or `"Educational only."` (EN) disclaimer and the standard affiliate disclosure in the description.
