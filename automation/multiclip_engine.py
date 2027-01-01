@@ -495,7 +495,7 @@ _RESIDUAL_EN_WORDS: frozenset[str] = frozenset({
 })
 
 _WHITELISTED_ES_UPPER: frozenset[str] = frozenset({
-    "SPX", "SPX500", "NAS100", "US30", "ATM", "VG", "NY", "RECAP", "TP", "TP1", "TP2", "TP3",
+    "SPX", "SPX500", "NAS100", "US30", "ATM", "VG", "NY", "RECAP", "TP", "TP1", "TP2", "TP3", "CPI", "NFP", "FOMC", "PCE", "GDP",
 })
 
 # Extra check specifically on the opening 5 seconds (reject sales/promo/chat-question openings)
@@ -2966,7 +2966,8 @@ def _find_editorial_residual_english(text_es: str) -> list[str]:
     return leaks
 
 
-VALID_HOOK_TYPES: tuple[str, ...] = ("question", "mistake", "countdown", "contradiction")
+ROTATION_HOOK_TYPES: tuple[str, ...] = ("question", "mistake", "countdown", "contradiction")
+VALID_HOOK_TYPES: tuple[str, ...] = ("question", "mistake", "countdown", "contradiction", "macro_news", "reaction")
 
 _WEAK_OPENING_RE = re.compile(
     r"^\s*(?:hola|buenos\s+d[ií]as|buenas\s+tardes|bienvenidos|en\s+este\s+video|"
@@ -3006,15 +3007,15 @@ def suggest_next_hook_types(ledger: dict[str, Any] | None, count: int = 3) -> li
                 for e in entries:
                     if isinstance(e, dict):
                         ht = str(e.get("hook_type") or "").strip().lower()
-                        if ht in VALID_HOOK_TYPES:
+                        if ht in ROTATION_HOOK_TYPES:
                             recent.append(ht)
     start_idx = 0
     if recent:
         last_ht = recent[-1]
-        start_idx = (VALID_HOOK_TYPES.index(last_ht) + 1) % len(VALID_HOOK_TYPES)
+        start_idx = (ROTATION_HOOK_TYPES.index(last_ht) + 1) % len(ROTATION_HOOK_TYPES)
     out: list[str] = []
-    for i in range(max(1, min(count, len(VALID_HOOK_TYPES)))):
-        out.append(VALID_HOOK_TYPES[(start_idx + i) % len(VALID_HOOK_TYPES)])
+    for i in range(max(1, min(count, len(ROTATION_HOOK_TYPES)))):
+        out.append(ROTATION_HOOK_TYPES[(start_idx + i) % len(ROTATION_HOOK_TYPES)])
     return out
 
 
@@ -3468,7 +3469,8 @@ def render_from_edit_plan(
         mode = str(spec["render_mode"])
         tpl_id = str(spec.get("template_id") or VISUAL_TEMPLATES[idx % len(VISUAL_TEMPLATES)]["id"])
         template = templates_by_id.get(tpl_id, VISUAL_TEMPLATES[idx % len(VISUAL_TEMPLATES)])
-        series_badge = f"PARTE {rank}/{total}"
+        macro_meta = spec.get("macro_news") if isinstance(spec.get("macro_news"), dict) else None
+        series_badge = str(spec.get("series_badge") or spec.get("series_badge_es") or (macro_meta.get("series_badge_es") if macro_meta else "") or f"PARTE {rank} DE {total}").strip()
         top_panel = str(spec["top_panel"])
         bottom_panel = str(spec["bottom_panel"])
         work = work_root / f"clip_{rank:02d}"
