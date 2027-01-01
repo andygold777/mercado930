@@ -1958,11 +1958,26 @@ def trim_dead_air_jump_cuts(
     min_silence_s: float = 0.60,
     pad_s: float = 0.15,
     max_out_dur_s: float = 51.0,
+    editorial_cuts: list[dict[str, float]] | None = None,
 ) -> tuple[Path, list[tuple[float, float, float, float]], float]:
     """Physically jump-cut dead-air silences > min_silence_s and return (out_mp4, timeline_map, dur_s)."""
     intervals = detect_speech_intervals(
         src_mp4, noise_db=noise_db, min_silence_s=min_silence_s, pad_s=pad_s
     )
+    for cut in editorial_cuts or []:
+        ca, cb = float(cut["start_s"]), float(cut["end_s"])
+        kept: list[tuple[float, float]] = []
+        for a, b in intervals:
+            if cb <= a or ca >= b:
+                kept.append((a, b))
+                continue
+            if ca > a:
+                kept.append((a, round(ca, 3)))
+            if cb < b:
+                kept.append((round(cb, 3), b))
+        intervals = [(a, b) for a, b in kept if b - a >= 0.05]
+        if not intervals:
+            raise ValueError("Editorial cuts removed the entire clip")
     chosen: list[tuple[float, float]] = []
     acc = 0.0
     for a, b in intervals:
@@ -2074,6 +2089,51 @@ def build_pingpong_reaction_pip(src_mp4: Path, out_mp4: Path) -> Path:
     return out_mp4
 
 
+def prepare_active_start_reaction_pip(pingpong: Path, out_mp4: Path) -> Path:
+    """Rotate a seamless reaction loop so the cut from the intro lands on visible motion."""
+    import numpy as np
+
+    raw = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", str(pingpong), "-an",
+        "-vf", "scale=64:80,format=gray", "-f", "rawvideo", "-",
+    ])
+    frames = np.frombuffer(raw, dtype=np.uint8)
+    if frames.size == 0 or frames.size % (64 * 80):
+        return pingpong
+    frames = frames.reshape(-1, 80, 64).astype(np.float32)
+    n = len(frames)
+    # Only search the forward half, where the source loop has its natural forward motion.
+    half = max(1, n // 2)
+    window = FPS
+
+    def score(i: int) -> float:
+        if i + window >= n:
+            return 0.0
+        early = float(np.abs(frames[i + FPS // 5] - frames[i]).mean())
+        mid = float(np.abs(frames[i + FPS // 2] - frames[i]).mean())
+        late = float(np.abs(frames[i + window] - frames[i + FPS // 2]).mean())
+        return 2.0 * early + mid + 0.5 * late
+
+    candidates = list(range(0, max(1, half - window), 5))
+    best = max(candidates, key=score, default=0)
+    if best == 0 or score(best) <= score(0) * 1.25:
+        return pingpong
+
+    fc = (
+        f"[0:v]setpts=PTS-STARTPTS,fps={FPS},split=2[a][b];"
+        f"[a]trim=start_frame={best},setpts=PTS-STARTPTS[tail];"
+        f"[b]trim=end_frame={best},setpts=PTS-STARTPTS[head];"
+        f"[tail][head]concat=n=2:v=1:a=0,format=yuv420p[v]"
+    )
+    zlc._run([
+        "ffmpeg", "-y", "-i", str(pingpong), "-filter_complex", fc,
+        "-map", "[v]", "-an", "-r", str(FPS),
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+        str(out_mp4),
+    ], timeout=180)
+    return out_mp4
+
+
 def _panel_base_and_zoom_chains(panel_key: str) -> tuple[str, str]:
     """Return static-dimension base and 1.06x punch-in zoom chains (zero dynamic crop glitches/black flashes)."""
     base_crop = zlc._panel_crop_expr(panel_key)
@@ -2110,6 +2170,7 @@ def render_zuri_energetic_body(
     show_hook_flash: bool = True,
     show_teaser: bool = True,
     end_hold_s: float = 0.0,
+    audio_end_fade_s: float = 0.28,
 ) -> Path:
     speech_dur = max(1.0, float(dur_s))
     hold_s = max(0.0, float(end_hold_s))
@@ -2129,7 +2190,7 @@ def render_zuri_energetic_body(
     bot_y = zlc.REACT_BOTTOM_PANEL_Y
     div_y = zlc.REACT_DIVIDER_Y
     prog_hex = template["progress_hex"]
-    fade_d = 0.28
+    fade_d = max(0.01, float(audio_end_fade_s))
     fade_st = max(0.0, speech_dur - fade_d)
 
     cmd = [
@@ -2275,17 +2336,41 @@ def _render_avatar_segment_with_overlay(
     return out_mp4, dur
 
 
+def _locked_video_duration(path: Path) -> float:
+    """Use the video stream's frame count, not a possibly longer container/audio duration."""
+    proc = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=duration,nb_frames,avg_frame_rate",
+            "-of", "json", str(path),
+        ],
+        capture_output=True, text=True, timeout=30,
+    )
+    try:
+        stream = (json.loads(proc.stdout or "{}").get("streams") or [{}])[0]
+        dur = float(stream.get("duration") or 0.0)
+        if dur <= 0:
+            num, den = str(stream.get("avg_frame_rate") or "0/1").split("/")
+            dur = float(stream.get("nb_frames") or 0) / (float(num) / float(den))
+    except (ValueError, TypeError, ZeroDivisionError, json.JSONDecodeError):
+        dur = 0.0
+    if dur <= 0:
+        dur = float(zlc.probe_streams(path).get("duration") or 0.0)
+    return max(1, int(round(dur * FPS))) / FPS
+
+
 def _concat_segments_clean(parts: list[Path], out_mp4: Path) -> Path:
     """Concatenate segments with per-part video/audio duration locking to prevent AAC priming A/V drift."""
     inputs: list[str] = []
     prep_chains: list[str] = []
     v_refs: list[str] = []
     for idx, p in enumerate(parts):
-        info = zlc.probe_streams(p)
-        part_dur = max(0.1, float(info.get("duration") or 0.0))
+        part_dur = _locked_video_duration(p)
+        part_frames = max(1, int(round(part_dur * FPS)))
         inputs.extend(["-i", str(p)])
         prep_chains.append(
-            f"[{idx}:v]trim=0:{part_dur:.6f},setpts=PTS-STARTPTS,fps={FPS},format=yuv420p[v{idx}];"
+            f"[{idx}:v]setpts=PTS-STARTPTS,fps={FPS},trim=end_frame={part_frames},"
+            f"setpts=PTS-STARTPTS,format=yuv420p[v{idx}];"
             f"[{idx}:a]atrim=0:{part_dur:.6f},asetpts=PTS-STARTPTS,"
             f"aresample=48000:async=1:first_pts=0,apad=whole_dur={part_dur:.6f},"
             f"atrim=0:{part_dur:.6f},asetpts=PTS-STARTPTS,"
@@ -2683,6 +2768,12 @@ def render_session_batch(
         )
 
         end_hold_s = 0.0 if is_host else 1.5
+        if is_host:
+            body_pip_src = prepare_active_start_reaction_pip(
+                pip_src, clip_work / "pip_active_start.mp4"
+            )
+        else:
+            body_pip_src = pip_src
         body_mp4 = render_zuri_energetic_body(
             video_src=seg_trimmed,
             dur_s=body_dur,
@@ -2692,7 +2783,7 @@ def render_session_batch(
             hook_png=hook_png,
             teaser_png=teaser_png,
             ass_path=ass_path,
-            reaction_pip_video=pip_src,
+            reaction_pip_video=body_pip_src,
             template=tpl,
             work=clip_work,
             out_mp4=clip_work / "zuri_body.mp4",
@@ -2932,6 +3023,19 @@ def validate_edit_plan(plan: dict[str, Any]) -> list[str]:
             if leaks:
                 errors.append(f"{prefix}:english_leak_in_{field}:{leaks[:4]}")
 
+        cuts = c.get("editorial_cuts", [])
+        if not isinstance(cuts, list):
+            errors.append(f"{prefix}:invalid_editorial_cuts")
+        else:
+            for j, cut in enumerate(cuts):
+                try:
+                    ca, cb = float(cut["start_s"]), float(cut["end_s"])
+                    length = float(c["end_s"]) - float(c["start_s"])
+                    if not (0.0 <= ca < cb <= length):
+                        raise ValueError("out of range")
+                except (TypeError, ValueError, KeyError):
+                    errors.append(f"{prefix}:editorial_cut[{j}]:invalid")
+
         caps = c.get("captions_es")
         if isinstance(caps, list):
             for j, cap in enumerate(caps):
@@ -3168,6 +3272,7 @@ def _resolve_plan_reaction_pip(clip_spec: dict[str, Any]) -> Path:
 def render_from_edit_plan(
     plan_path: Path,
     out_dir: Path,
+    only_rank: int | None = None,
 ) -> dict[str, Any]:
     """Render a multi-clip batch strictly from a validated editorial Edit Plan JSON."""
     plan_path = Path(plan_path)
@@ -3192,11 +3297,17 @@ def render_from_edit_plan(
 
     clips_spec = plan["clips"]
     total = len(clips_spec)
+    if only_rank is not None and only_rank not in [
+        int(c.get("rank") or (i + 1)) for i, c in enumerate(clips_spec)
+    ]:
+        raise ValueError(f"No clip with rank {only_rank} in edit plan")
     templates_by_id = {t["id"]: t for t in VISUAL_TEMPLATES}
     rendered_clips: list[dict[str, Any]] = []
 
     for idx, spec in enumerate(clips_spec):
         rank = int(spec.get("rank") or (idx + 1))
+        if only_rank is not None and rank != only_rank:
+            continue
         video_id = str(spec["video_id"])
         start_s = float(spec["start_s"])
         end_s = float(spec["end_s"])
@@ -3242,6 +3353,11 @@ def render_from_edit_plan(
         pingpong_pip = build_pingpong_reaction_pip(raw_pip_src, work / f"pip_pingpong_{raw_pip_src.stem}.mp4")
 
         max_body = 40.0 if mode == "host_zuri_clip" else 53.5
+        if mode == "host_zuri_clip":
+            pingpong_pip = prepare_active_start_reaction_pip(
+                pingpong_pip, work / f"pip_active_{raw_pip_src.stem}.mp4"
+            )
+
         jumpcut_mp4, timeline_map, body_dur_s = trim_dead_air_jump_cuts(
             seg_exact,
             work / "zuri_jumpcut.mp4",
@@ -3249,6 +3365,7 @@ def render_from_edit_plan(
             min_silence_s=0.55,
             pad_s=0.14,
             max_out_dur_s=max_body,
+            editorial_cuts=spec.get("editorial_cuts"),
         )
         mapped_caps = remap_captions_for_jump_cuts(spec["captions_es"], timeline_map)
         cues = build_cues_from_editorial_captions(mapped_caps)
@@ -3306,6 +3423,7 @@ def render_from_edit_plan(
             show_hook_flash=(mode != "host_zuri_clip"),
             show_teaser=(mode != "host_zuri_clip"),
             end_hold_s=(0.0 if mode == "host_zuri_clip" else 1.5),
+            audio_end_fade_s=float(spec.get("audio_end_fade_s", 0.28)),
         )
 
         out_name = f"mercado930_{video_id}_parte{rank}_de_{total}_{template['id']}.mp4"
@@ -3390,6 +3508,7 @@ def main() -> int:
     parser.add_argument("--propose-candidates", default="", help="Output JSON path for top ~10 candidate proposals")
     parser.add_argument("--max-clips", type=int, default=5, help="Maximum clips to render or propose")
     parser.add_argument("--min-clips", type=int, default=3, help="Minimum clips to target")
+    parser.add_argument("--only-rank", type=int, default=None, help="Render only this rank, preserving series numbering")
     parser.add_argument("--vtt", default="", help="Optional local VTT transcript path")
     parser.add_argument("--offline", action="store_true", help="Disable network translation (offline fallback)")
     args = parser.parse_args()
@@ -3413,7 +3532,7 @@ def main() -> int:
     if args.edit_plan:
         if not args.out_dir:
             raise SystemExit("--out-dir is required with --edit-plan")
-        res = render_from_edit_plan(Path(args.edit_plan), Path(args.out_dir))
+        res = render_from_edit_plan(Path(args.edit_plan), Path(args.out_dir), only_rank=args.only_rank)
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0
 
