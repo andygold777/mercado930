@@ -216,3 +216,141 @@ def test_build_multiclip_ass_and_overlays(tmp_path: Path):
     )
     assert frame_png.is_file() and frame_png.stat().st_size > 1000
     assert teaser_png.is_file() and teaser_png.stat().st_size > 1000
+
+
+def test_vtt_rolling_dedup_and_trimmed_speech_metrics():
+    words = [
+        {"start": 0.0, "end": 0.3, "word": "Let"},
+        {"start": 0.3, "end": 0.6, "word": "me"},
+        {"start": 0.6, "end": 0.9, "word": "show"},
+        {"start": 1.0, "end": 1.3, "word": "Let"},
+        {"start": 1.3, "end": 1.6, "word": "me"},
+        {"start": 1.6, "end": 1.9, "word": "show"},
+        {"start": 2.0, "end": 2.4, "word": "SPX"},
+        # 3.0s dead-air gap
+        {"start": 5.4, "end": 5.8, "word": "confirm"},
+        {"start": 5.8, "end": 6.2, "word": "direction"},
+    ]
+    deduped = mc._deduplicate_rolling_vtt_words(words)
+    assert [w["word"] for w in deduped] == ["Let", "me", "show", "SPX", "confirm", "direction"]
+    trimmed_s, active_ratio, trimmed_wps, long_gaps = mc.compute_trimmed_speech_metrics(deduped)
+    assert long_gaps >= 1
+    assert trimmed_s < 4.0
+    assert trimmed_wps > 1.5
+
+
+def test_dead_air_jump_cut_and_word_remapping(tmp_path: Path):
+    # Create a 6s clip: 2s tone (440Hz), 2s silence, 2s tone (440Hz)
+    src_mp4 = tmp_path / "with_silence.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-f", "lavfi", "-i", "color=c=0x102030:s=320x240:r=30:d=6",
+            "-f", "lavfi", "-i",
+            "sine=frequency=440:duration=2[a1];anullsrc=r=48000:cl=stereo:d=2[a2];sine=frequency=440:duration=2[a3];[a1][a2][a3]concat=n=3:v=0:a=1",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+            str(src_mp4),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    out_mp4, tmap, new_dur = mc.trim_dead_air_jump_cuts(
+        src_mp4, tmp_path / "jumpcut.mp4", noise_db=-32.0, min_silence_s=0.60, pad_s=0.15, max_out_dur_s=10.0
+    )
+    assert out_mp4.is_file()
+    assert len(tmap) == 2
+    assert 3.8 <= new_dur <= 4.7
+
+    remapped = mc.remap_words_for_jump_cuts(
+        [
+            {"start": 10.5, "end": 11.0, "word": "SPX"},
+            {"start": 14.5, "end": 15.0, "word": "confirm"},
+        ],
+        clip_start=10.0,
+        timeline_map=tmap,
+    )
+    assert len(remapped) == 2
+    assert remapped[0]["start"] < 1.0
+    assert remapped[1]["start"] < 3.5  # shifted earlier after 2s silence removed
+
+
+def test_trading_glossary_chat_usernames_and_english_leak_guard():
+    # ATM must never become cajero automatico; chat usernames stripped; stop loss preserved
+    scrubbed = mc.scrub_spanish_copy("Usa el cajero automático en SPX con stop loss limpio.")
+    assert "ATM" in scrubbed
+    assert "cajero" not in scrubbed.lower()
+    assert "stop loss" in scrubbed.lower()
+
+    prot = mc._protect_trading_glossary("What's up Road Dog, watch ATM and NASDAQ stop loss on VG")
+    assert "Road Dog" not in prot
+    restored = mc._restore_trading_glossary(prot)
+    assert "ATM" in restored
+    assert "NAS100" in restored
+    assert "VG" in restored
+    assert "stop loss" in restored
+
+    leaks = mc.find_residual_english_words("Let mira el volumen en ATM y SPX")
+    assert "Let" in leaks
+    assert "ATM" not in leaks
+    assert "SPX" not in leaks
+
+
+def test_strict_semantic_intro_and_same_blazer_outro_lock():
+    # Dead-volume demo clip must NOT get "Esperar tambien es operar bien" discipline intro
+    demo_clip = {
+        "lesson_info": {"rule_id": "low_volume_stay_demo", "intro_category": "discipline"},
+        "text_en": "The volume is horrible right now. Stay on demo and practice.",
+    }
+    assert mc.select_semantically_matched_intro_for_clip(demo_clip) is None
+
+    # Lot size clip gets risk_control_b04 intro and matches b04 outro (EXACT same blazer)
+    lot_clip = {
+        "lesson_info": {"rule_id": "lot_size_fear_control", "intro_category": "risk_control"},
+        "text_en": "That is because your lot size is too big and you are risking too much on your account.",
+    }
+    intro = mc.select_semantically_matched_intro_for_clip(lot_clip)
+    assert intro is not None
+    assert intro["file"] == "intro_hook_risk_control_b04_es.mp4"
+    outro = mc.select_matching_outro_for_blazer(intro["blazer"])
+    assert outro is not None
+    assert outro["blazer"] == intro["blazer"]
+    assert intro["file"] not in cu.EXCLUDED_AVATAR_CLIPS
+    assert outro["file"] not in cu.EXCLUDED_AVATAR_CLIPS
+
+
+def test_rejects_profit_and_return_promises():
+    for bad_phrase in [
+        "That account's going to grow 1% a day if you follow this setup.",
+        "You can double your account in one week on SPX.",
+        "This setup is guaranteed to work every morning on NAS100.",
+        "You will make $500 a day trading US30 at 9:30.",
+    ]:
+        toks = (
+            "Stop chasing candles on SPX and wait for confirmation. "
+            + bad_phrase
+            + " Watch NAS100 and US30 for a clean pullback entry and protect your account with discipline. "
+            + "Wait for the candle close and follow your trading plan every single session."
+        ).split()
+        words = []
+        t = 40.0
+        for tok in toks:
+            words.append({"start": round(t, 3), "end": round(t + 0.45, 3), "word": tok})
+            t += 0.55
+        sents = mc.segment_into_sentences(words)
+        sc = mc.score_candidate_window(sents, 0, len(sents) - 1)
+        assert sc["total"] == 0.0
+        assert sc["rejected_reason"] == "profit_or_return_promise_detected"
+
+
+def test_visual_chart_activity_gate_rejects_bright_white_webpage(tmp_path: Path):
+    white_png = tmp_path / "white_webpage.png"
+    Image.new("RGB", (1920, 1080), (248, 248, 248)).save(white_png)
+    white_mp4 = tmp_path / "white_webpage.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-loop", "1", "-framerate", "30", "-i", str(white_png), "-t", "6", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(white_mp4)],
+        check=True,
+        capture_output=True,
+    )
+    res = mc.check_chart_panels_visual_activity(white_mp4, "spx_1m", "nas_1m", tmp_path / "probe_white")
+    assert res["passed"] is False
+    assert "bright_webpage" in res["reason"]
