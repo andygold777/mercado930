@@ -1,0 +1,37 @@
+name: YouTube Analytics Read-Only Report
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: "Analytics start date (YYYY-MM-DD)"
+        type: string
+        default: "2026-12-01"
+      end_date:
+        description: "Analytics end date (YYYY-MM-DD)"
+        type: string
+        default: "2027-01-01"
+
+permissions:
+  contents: read
+
+jobs:
+  analytics:
+    runs-on: ubuntu-latest
+    env:
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      START_DATE: ${{ inputs.start_date }}
+      END_DATE: ${{ inputs.end_date }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run read-only YouTube analytics report
+        run: python3 automation/youtube_analytics_report.py
