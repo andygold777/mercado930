@@ -219,7 +219,9 @@ class ZuriLiveClippingTests(unittest.TestCase):
         info = zlc.probe_streams(pip)
         self.assertTrue(info["has_video"])
         self.assertFalse(info["has_audio"], "Reaction PiP asset MUST be muted (-an) to prevent audio bleed")
-        diffs = zlc.measure_video_motion(pip, [0.5, 2.5, 5.0, 7.5, 9.0])
+        dur = max(2.0, float(info.get("duration") or 5.0))
+        stamps = [round(dur * frac, 2) for frac in (0.10, 0.30, 0.50, 0.70, 0.90)]
+        diffs = zlc.measure_video_motion(pip, stamps)
         self.assertGreaterEqual(len(diffs), 3)
         self.assertGreater(min(diffs), 2.0, f"Reaction PiP looks frozen/static: diffs={diffs}")
 
