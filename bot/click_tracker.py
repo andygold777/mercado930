@@ -38,7 +38,7 @@ DEFAULT_PORT = 8787
 DEFAULT_DB = HERE / "cache" / "clicks.sqlite"
 DEFAULT_PUBLIC_TRACKER_URL = "https://207-246-95-46.sslip.io"
 DEFAULT_IP_SALT = "mercado930-click-salt-v1"
-BURST_WINDOW_SECONDS = 5.0
+BURST_WINDOW_SECONDS = 12.0
 
 WHOP_URL = "https://whop.com/biz_96CtR6dCCIlqad?a=andreshiguera"
 WHOP_LIVE_URL = "https://whop.com/vglive/?a=andreshiguera"
@@ -65,9 +65,22 @@ BOT_UA_RE = re.compile(
     r"(bot|crawler|spider|google|youtube|facebookexternalhit|twitterbot|slackbot|"
     r"whatsapp|telegrambot|preview|headless|lighthouse|ahrefs|semrush|bingpreview|"
     r"applebot|yandex|baiduspider|duckduckbot|bytespider|gptbot|claudebot|"
-    r"meta-externalagent|linkpreview|embedly|discordbot|mediapartners|adsbot)",
+    r"meta-externalagent|linkpreview|embedly|discordbot|mediapartners|adsbot|"
+    r"google-safety|google-read-aloud|google-inspectiontool|storebot-google|"
+    r"apis-google|feedfetcher-google|linkedinbot|pinterest|playwright|puppeteer|"
+    r"selenium|phantomjs|x-card|cfnetwork|mj12bot|petalbot|blexbot|dotbot|"
+    r"sogou|exabot|dataforseo)",
     re.IGNORECASE,
 )
+
+X_UNFURLER_UA_RE = re.compile(
+    r"Macintosh; Intel Mac OS X 10_15_7.*AppleWebKit/605\.1\.15.*Version/17\.",
+    re.IGNORECASE,
+)
+
+TEST_SRC_TAGS = frozenset({
+    "audit", "test", "smoke", "audit_check", "deploy_check", "https_verify", "healthcheck",
+})
 
 CLI_UA_RE = re.compile(
     r"(curl/|wget/|python-urllib|python-requests|python-httpx|aiohttp|"
@@ -183,9 +196,9 @@ def classify_click_single(
 ) -> tuple[bool, str]:
     """Classify a single click from UA and test/audit tags (excluding multi-row bursts)."""
     if (
-        (utm_source or "").strip().lower() in {"audit", "test", "smoke"}
-        or (utm_medium or "").strip().lower() in {"test", "audit", "smoke"}
-        or (src or "").strip().lower() in {"test", "audit", "smoke"}
+        (utm_source or "").strip().lower() in TEST_SRC_TAGS
+        or (utm_medium or "").strip().lower() in TEST_SRC_TAGS
+        or (src or "").strip().lower() in TEST_SRC_TAGS
     ):
         return True, "test_audit"
     ua = (user_agent or "").strip()
@@ -229,23 +242,31 @@ def annotate_bot_clicks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         annotated.append(item)
         parsed_times.append(_parse_click_ts(str(item.get("ts") or "")))
 
-    # Group by (ip_hash) when available, else (utm_content, src) for historical rows.
-    groups: dict[tuple[str, str], list[int]] = {}
+    # 1) Group by ip_hash (same IP hitting >=2 distinct slugs within BURST_WINDOW_SECONDS).
+    ip_groups: dict[str, list[int]] = {}
+    # 2) Group by (utm_content, src) EVEN when ip_hash is present, to catch distributed
+    #    publish-time crawlers (e.g. Google/YouTube safety crawlers hitting links from
+    #    multiple datacenter IPs within ~12s of publish).
+    ctx_groups: dict[str, list[int]] = {}
+    # 3) Track known bot timestamps per slug for X/Twitter unfurler correlation.
+    bot_times_by_slug: dict[str, list[datetime]] = {}
+
     for idx, item in enumerate(annotated):
-        if parsed_times[idx] is None:
+        ts_val = parsed_times[idx]
+        if ts_val is None:
             continue
+        if item["is_bot"] and item["bot_reason"] in {"ua_bot", "ua_cli", "flagged"}:
+            bot_times_by_slug.setdefault(str(item.get("slug") or ""), []).append(ts_val)
         iph = str(item.get("ip_hash") or "").strip()
         if iph:
-            key = ("ip", iph)
-        else:
-            content = str(item.get("utm_content") or "").strip()
-            src = str(item.get("src") or "").strip()
-            if not content and not src:
-                continue
-            key = ("ctx", f"{content}|{src}")
-        groups.setdefault(key, []).append(idx)
+            ip_groups.setdefault(iph, []).append(idx)
+        content = str(item.get("utm_content") or "").strip()
+        src_val = str(item.get("src") or "").strip()
+        if content or src_val:
+            ctx_groups.setdefault(f"{content}|{src_val}", []).append(idx)
 
-    for indices in groups.values():
+    # Same-IP multi-slug burst within BURST_WINDOW_SECONDS
+    for indices in ip_groups.values():
         if len(indices) < 2:
             continue
         indices.sort(key=lambda i: parsed_times[i] or datetime.min.replace(tzinfo=timezone.utc))
@@ -269,6 +290,58 @@ def annotate_bot_clicks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     if not annotated[idx]["is_bot"]:
                         annotated[idx]["is_bot"] = True
                         annotated[idx]["bot_reason"] = "burst_5s"
+
+    # Distributed publish-time burst: >=2 hits for the same (utm_content, src) within BURST_WINDOW_SECONDS
+    # (either >=2 distinct slugs or >=2 distinct IPs/crawlers firing simultaneously on publish).
+    for ctx_key, indices in ctx_groups.items():
+        if len(indices) < 2:
+            continue
+        indices.sort(key=lambda i: parsed_times[i] or datetime.min.replace(tzinfo=timezone.utc))
+        for pos, i in enumerate(indices):
+            t_i = parsed_times[i]
+            if t_i is None:
+                continue
+            window_indices = [i]
+            slugs = {str(annotated[i].get("slug") or "")}
+            ips = {str(annotated[i].get("ip_hash") or "")}
+            for j in indices[pos + 1 :]:
+                t_j = parsed_times[j]
+                if t_j is None:
+                    continue
+                if (t_j - t_i).total_seconds() <= BURST_WINDOW_SECONDS:
+                    window_indices.append(j)
+                    slugs.add(str(annotated[j].get("slug") or ""))
+                    ips.add(str(annotated[j].get("ip_hash") or ""))
+                else:
+                    break
+            distinct_nonempty_ips = {ip for ip in ips if ip}
+            if len(slugs) >= 2 or len(distinct_nonempty_ips) >= 2 or (len(window_indices) >= 2 and not distinct_nonempty_ips):
+                for idx in window_indices:
+                    if not annotated[idx]["is_bot"]:
+                        annotated[idx]["is_bot"] = True
+                        annotated[idx]["bot_reason"] = "burst_5s"
+
+    # X/Twitter link-card unfurler detection (Safari 17 macOS unfurler on src=x, or hit within 15s of ua_bot on same slug)
+    for idx, item in enumerate(annotated):
+        if item["is_bot"]:
+            continue
+        ts_val = parsed_times[idx]
+        if ts_val is None:
+            continue
+        src_low = str(item.get("src") or "").strip().lower()
+        utm_low = str(item.get("utm_source") or "").strip().lower()
+        ua = str(item.get("user_agent") or "")
+        slug_val = str(item.get("slug") or "")
+        if (src_low == "x" or utm_low == "x") and X_UNFURLER_UA_RE.search(ua):
+            item["is_bot"] = True
+            item["bot_reason"] = "link_unfurler"
+            continue
+        for bot_ts in bot_times_by_slug.get(slug_val, ()):
+            if abs((ts_val - bot_ts).total_seconds()) <= 15.0:
+                item["is_bot"] = True
+                item["bot_reason"] = "crawler_adjacent"
+                break
+
     return annotated
 
 
@@ -369,27 +442,36 @@ def record_click(
 
     conn = _connect(path)
     try:
+        if not is_bot and (norm_src.lower() == "x" or norm_utm_source.lower() == "x") and X_UNFURLER_UA_RE.search(norm_ua):
+            is_bot = True
+            bot_reason = "link_unfurler"
+
         if not is_bot:
             cutoff_iso = (now_utc - timedelta(seconds=BURST_WINDOW_SECONDS)).isoformat()
+            peer_ids: set[int] = set()
+            burst_tag = "burst_5s"
             if norm_ip_hash:
-                peers = conn.execute(
-                    "SELECT id, slug FROM clicks WHERE ts >= ? AND ip_hash = ? AND slug != ?",
+                ip_peers = conn.execute(
+                    "SELECT id FROM clicks WHERE ts >= ? AND ip_hash = ? AND slug != ?",
                     (cutoff_iso, norm_ip_hash, norm_slug),
                 ).fetchall()
-            elif norm_utm_content or norm_src:
-                peers = conn.execute(
-                    "SELECT id, slug FROM clicks WHERE ts >= ? AND utm_content = ? AND src = ? AND slug != ?",
-                    (cutoff_iso, norm_utm_content, norm_src, norm_slug),
+                for r in ip_peers:
+                    peer_ids.add(int(r["id"]))
+            if norm_utm_content or norm_src:
+                ctx_peers = conn.execute(
+                    "SELECT id FROM clicks WHERE ts >= ? AND utm_content = ? AND src = ? AND (slug != ? OR (ip_hash != '' AND ip_hash != ?))",
+                    (cutoff_iso, norm_utm_content, norm_src, norm_slug, norm_ip_hash),
                 ).fetchall()
-            else:
-                peers = []
-            if peers:
+                if ctx_peers:
+                    burst_tag = "burst_5s"
+                    for r in ctx_peers:
+                        peer_ids.add(int(r["id"]))
+            if peer_ids:
                 is_bot = True
-                bot_reason = "burst_5s"
-                peer_ids = [int(r["id"]) for r in peers]
+                bot_reason = burst_tag
                 conn.executemany(
-                    "UPDATE clicks SET is_bot = 1, bot_reason = CASE WHEN bot_reason = '' THEN 'burst_5s' ELSE bot_reason END WHERE id = ?",
-                    [(pid,) for pid in peer_ids],
+                    "UPDATE clicks SET is_bot = 1, bot_reason = CASE WHEN bot_reason = '' THEN ? ELSE bot_reason END WHERE id = ?",
+                    [(burst_tag, pid) for pid in peer_ids],
                 )
 
         cur = conn.execute(
@@ -693,8 +775,56 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Mercado 930 click-attribution tracker")
     parser.add_argument("--host", default=None)
     parser.add_argument("--port", type=int, default=None)
+    parser.add_argument("--backfill", action="store_true", help="Re-run bot classification across existing DB rows")
     parser.add_argument("--db", default=None)
     return parser.parse_args(argv)
+
+
+
+
+def backfill_bot_flags(db_path: str | Path | None = None) -> dict[str, int]:
+    """Re-classify all existing rows in clicks.db without deleting any raw row."""
+    path = resolve_db_path(db_path)
+    conn = _connect(path)
+    try:
+        raw_rows = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT id, ts, slug, src, hook_id, video_id,
+                       utm_source, utm_medium, utm_campaign, utm_content,
+                       user_agent, ip_hash, is_bot, bot_reason
+                FROM clicks
+                ORDER BY id ASC
+                """
+            ).fetchall()
+        ]
+        before_bots = sum(1 for r in raw_rows if int(r.get("is_bot") or 0) != 0)
+        # Re-evaluate from scratch (preserving only explicit ua/test/burst/unfurler rules)
+        reset_rows = [dict(r, is_bot=0, bot_reason="") for r in raw_rows]
+        annotated = annotate_bot_clicks(reset_rows)
+        updates: list[tuple[int, str, int]] = []
+        for orig, ann in zip(raw_rows, annotated):
+            new_flag = 1 if ann["is_bot"] else 0
+            new_reason = str(ann["bot_reason"] or "")
+            if int(orig.get("is_bot") or 0) != new_flag or str(orig.get("bot_reason") or "") != new_reason:
+                updates.append((new_flag, new_reason, int(orig["id"])))
+        if updates:
+            conn.executemany(
+                "UPDATE clicks SET is_bot = ?, bot_reason = ? WHERE id = ?",
+                updates,
+            )
+            conn.commit()
+        after_bots = sum(1 for a in annotated if a["is_bot"])
+        return {
+            "total": len(raw_rows),
+            "before_bots": before_bots,
+            "after_bots": after_bots,
+            "after_human": len(raw_rows) - after_bots,
+            "updated": len(updates),
+        }
+    finally:
+        conn.close()
 
 
 def main(argv: list[str] | None = None) -> int:
