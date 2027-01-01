@@ -116,3 +116,9 @@ To help convert viewers into tracked Crucial Markets and Vector Games / SiFi sig
   - End with a short, honest pointer to the single 3-step landing page (`/empieza/` for ES, `/start/` for EN) using `"el link está en el perfil"` (never `"en bio"`).
   - Zero profit guarantees, zero invented win rates, zero hype or urgency pressure.
   - Keep exactly one `"Solo educativo."` (ES) or `"Educational only."` (EN) disclaimer and the standard affiliate disclosure in the description.
+
+## Challenge Episode Broker Scoreboard
+
+- Fetch challenge data with `challenge_series.fetch_vg_sniper_stats()`, then build the plan's scoreboard with `build_challenge_scoreboard()`. The balance comes from the sanitized broker health response; daily and total results are differences between real broker balances.
+- Rendering a `challenge_episode` refetches broker data and rejects a saved scoreboard that no longer matches it.
+- `preserve_end_tail_s`: optional duration, up to `0.75` seconds, of source video and natural audio to retain after the final speech interval. Extend `end_s` enough to include that tail.

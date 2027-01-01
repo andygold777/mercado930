@@ -2003,6 +2003,7 @@ def trim_dead_air_jump_cuts(
     pad_s: float = 0.15,
     max_out_dur_s: float = 51.0,
     editorial_cuts: list[dict[str, float]] | None = None,
+    preserve_end_tail_s: float = 0.0,
 ) -> tuple[Path, list[tuple[float, float, float, float]], float]:
     """Physically jump-cut dead-air silences > min_silence_s and return (out_mp4, timeline_map, dur_s)."""
     intervals = detect_speech_intervals(
@@ -2022,6 +2023,12 @@ def trim_dead_air_jump_cuts(
         intervals = [(a, b) for a, b in kept if b - a >= 0.05]
         if not intervals:
             raise ValueError("Editorial cuts removed the entire clip")
+    if preserve_end_tail_s > 0 and intervals:
+        a, b = intervals[-1]
+        total = float(zlc.probe_streams(src_mp4).get("duration") or b)
+        tail = min(0.75, float(preserve_end_tail_s))
+        intervals[-1] = (a, round(min(total, b + max(0.0, tail - pad_s)), 3))
+
     chosen: list[tuple[float, float]] = []
     acc = 0.0
     for a, b in intervals:
@@ -3598,11 +3605,13 @@ def render_from_edit_plan(
             pad_s=0.14,
             max_out_dur_s=max_body,
             editorial_cuts=spec.get("editorial_cuts"),
+            **({"preserve_end_tail_s": float(spec["preserve_end_tail_s"])} if spec.get("preserve_end_tail_s") else {}),
         )
 
         if mode == "challenge_episode":
             import challenge_series as cs
-            sb = dict(spec["challenge_scoreboard"])
+            sb = cs.refresh_challenge_scoreboard_from_broker(spec["challenge_scoreboard"])
+            cs.assert_challenge_hooks_match(spec, spec["challenge_scoreboard"], sb)
             es_res = cs.render_challenge_episode(
                 spec=spec,
                 scoreboard=sb,

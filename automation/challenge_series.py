@@ -6,8 +6,11 @@ Follows Andres Higuera's real, public, honest VG Sniper DEMO trading account
 and US30 at the 9:30 NY Open with Coach Zuri's rules: 1% risk per trade, +1% daily
 target, max 2 trades/day, 2% daily loss limit).
 
-Read-only scoreboard source:
-  ssh trade4me-vps 'node /opt/vg-sniper/stats.mjs --footage'
+Read-only scoreboard sources:
+  node /opt/vg-sniper/stats.mjs --footage: trade details.
+  127.0.0.1:8788/health on trade4me-vps: real broker balance. Only balance,
+    equity, openPositions and weeklyPnl are read. Previous-day balances come
+    from the broker balanceAfter recorded in the trade journal.
 
 Guardrails:
   - Strictly read-only against Trade4Me; NEVER touches trade4me-copier.service.
@@ -20,8 +23,10 @@ Guardrails:
 """
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import json
+import math
 import re
 import subprocess
 import sys
@@ -195,13 +200,112 @@ def parse_footage_stats(raw_text: str) -> dict[str, Any]:
     }
 
 
+BROKER_HEALTH_FIELDS = ("balance", "equity", "openPositions", "weeklyPnl")
+
+# Sanitize on the VPS so account identifiers in /health never cross SSH.
+_BROKER_REMOTE_JS = r"""
+(async () => {
+  const fs = require('fs');
+  try {
+    const r = await fetch('http://127.0.0.1:8788/health');
+    if (!r.ok) throw new Error('health');
+    const j = await r.json();
+    const health = {};
+    for (const k of ['balance','equity','openPositions','weeklyPnl']) health[k] = j[k];
+    if (Array.isArray(health.openPositions)) health.openPositions = health.openPositions.length;
+    const history = fs.readFileSync('/opt/vg-sniper/trades_journal.jsonl','utf8')
+      .split('\n').filter(l => l.trim()).map(l => {
+        const t = JSON.parse(l);
+        return {
+          date: t.dateEt || String(t.tsUtc || '').slice(0,10),
+          balanceAfter: t.balanceAfter ?? null
+        };
+      });
+    process.stdout.write(JSON.stringify({health, history}));
+  } catch (e) {
+    process.stderr.write('Sanitized VG Sniper broker fetch failed\n');
+    process.exit(1);
+  }
+})();
+"""
+DEFAULT_BROKER_CMD = (
+    'echo "' + base64.b64encode(_BROKER_REMOTE_JS.encode()).decode() + '" | base64 -d | node -'
+)
+
+
+def _money_value(value: Any, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"Invalid or missing VG Sniper broker field: {field}")
+    return float(value)
+
+
+def parse_broker_data(raw: Any) -> dict[str, Any]:
+    """Return only whitelisted broker values; never expose the input in errors."""
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, TypeError):
+        raise ValueError("Invalid VG Sniper broker response") from None
+    if not isinstance(data, dict) or not isinstance(data.get("health"), dict):
+        raise ValueError("Invalid VG Sniper broker response")
+    h = data["health"]
+    health: dict[str, Any] = {}
+    for k in BROKER_HEALTH_FIELDS:
+        v = h.get(k)
+        if k == "openPositions" and isinstance(v, list):
+            v = len(v)
+        health[k] = _money_value(v, k)
+    if health["balance"] < 0:
+        raise ValueError("Invalid VG Sniper broker field: balance")
+    if health["openPositions"] < 0 or not float(health["openPositions"]).is_integer():
+        raise ValueError("Invalid VG Sniper broker field: openPositions")
+    health["openPositions"] = int(health["openPositions"])
+
+    history_raw = data.get("history")
+    if not isinstance(history_raw, list):
+        raise ValueError("Missing VG Sniper broker balance history")
+    history: list[dict[str, Any]] = []
+    for item in history_raw:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid VG Sniper broker balance history")
+        try:
+            day = dt.date.fromisoformat(str(item.get("date"))).isoformat()
+        except ValueError:
+            raise ValueError("Invalid date in VG Sniper broker balance history") from None
+        history.append({
+            "date": day,
+            "balanceAfter": _money_value(item.get("balanceAfter"), "balanceAfter"),
+        })
+    history.sort(key=lambda x: x["date"])
+    return {"health": health, "history": history}
+
+
+def fetch_vg_sniper_broker(
+    *,
+    ssh_host: str = DEFAULT_SSH_HOST,
+    timeout: int = 20,
+) -> dict[str, Any]:
+    """Read-only fetch of the real broker balance, sanitized on the remote host."""
+    try:
+        proc = subprocess.run(
+            ["ssh", "-o", "ConnectTimeout=15", "-o", "BatchMode=yes", ssh_host, DEFAULT_BROKER_CMD],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        raise RuntimeError("Read-only VG Sniper broker fetch failed") from None
+    if proc.returncode != 0:
+        raise RuntimeError(f"Read-only VG Sniper broker fetch failed (rc={proc.returncode})")
+    return parse_broker_data(proc.stdout)
+
+
 def fetch_vg_sniper_stats(
     *,
     ssh_host: str = DEFAULT_SSH_HOST,
     stats_cmd: str = DEFAULT_STATS_CMD,
     timeout: int = 20,
 ) -> dict[str, Any]:
-    """Read-only SSH fetch of anonymized VG Sniper demo scoreboard."""
+    """Read-only SSH fetch of anonymized trades and the real broker balance."""
     proc = subprocess.run(
         ["ssh", "-o", "ConnectTimeout=15", "-o", "BatchMode=yes", ssh_host, stats_cmd],
         capture_output=True,
@@ -212,7 +316,31 @@ def fetch_vg_sniper_stats(
         raise RuntimeError(
             f"Read-only VG Sniper stats fetch failed (rc={proc.returncode}): {proc.stderr.strip()}"
         )
-    return parse_footage_stats(proc.stdout)
+    stats = parse_footage_stats(proc.stdout)
+    stats["broker"] = fetch_vg_sniper_broker(ssh_host=ssh_host, timeout=timeout)
+    return stats
+
+
+def assert_challenge_hooks_match(
+    spec: dict[str, Any],
+    planned: dict[str, Any],
+    actual: dict[str, Any],
+) -> None:
+    """Reject stale editorial hooks when the broker scoreboard differs from the saved plan."""
+    keys = ("day_number", "balance_usd", "day_pnl_usd", "day_pnl_pct", "running_pnl_pct")
+    changed = []
+    for k in keys:
+        try:
+            same = abs(float(planned[k]) - float(actual[k])) < 0.005
+        except (KeyError, TypeError, ValueError):
+            same = False
+        if not same:
+            changed.append(k)
+    if changed:
+        raise ValueError(
+            "Challenge scoreboard does not match broker data; rebuild the scoreboard "
+            "and check the hooks. Mismatched fields: " + ", ".join(changed)
+        )
 
 
 def compute_trading_day_number(
@@ -260,11 +388,34 @@ def build_challenge_scoreboard(
 
     day_pnl_usd = round(sum(float(t["usd"]) for t in day_trades), 2)
     day_pnl_pts = round(sum(float(t["pts"]) for t in day_trades), 2)
-    day_pnl_pct = round((day_pnl_usd / prior_balance_usd) * 100.0, 2) if prior_balance_usd > 0 else 0.0
+    broker = parse_broker_data(stats["broker"]) if "broker" in stats else None
+    if broker is not None:
+        history = broker["history"]
+        prior_hist = [h for h in history if h["date"] < ep_iso]
+        through_hist = [h for h in history if h["date"] <= ep_iso]
+        later_hist = [h for h in history if h["date"] > ep_iso]
+        if prior_trades and not prior_hist:
+            raise ValueError("Missing broker balance before the episode date")
+        if trades_through_day and not through_hist:
+            raise ValueError("Missing broker balance history through the episode date")
+        prior_balance_usd = round(
+            prior_hist[-1]["balanceAfter"] if prior_hist else start_balance_usd, 2
+        )
+        if later_hist:
+            # Historical episode: the current health balance includes later trades.
+            balance_usd = round(
+                through_hist[-1]["balanceAfter"] if through_hist else start_balance_usd, 2
+            )
+        else:
+            balance_usd = round(broker["health"]["balance"], 2)
+        day_pnl_usd = round(balance_usd - prior_balance_usd, 2)
+        running_pnl_usd = round(balance_usd - start_balance_usd, 2)
+    else:
+        running_pnl_usd = round(sum(float(t["usd"]) for t in trades_through_day), 2)
+        balance_usd = round(start_balance_usd + running_pnl_usd, 2)
 
-    running_pnl_usd = round(sum(float(t["usd"]) for t in trades_through_day), 2)
+    day_pnl_pct = round((day_pnl_usd / prior_balance_usd) * 100.0, 2) if prior_balance_usd > 0 else 0.0
     running_pnl_pct = round((running_pnl_usd / start_balance_usd) * 100.0, 2) if start_balance_usd > 0 else 0.0
-    balance_usd = round(start_balance_usd + running_pnl_usd, 2)
 
     trades_taken = len(day_trades)
     symbols = []
@@ -352,8 +503,42 @@ def build_challenge_scoreboard(
         "loop_teaser_en": loop_teaser_en,
         "day_trades": day_trades,
     }
+    if broker is not None:
+        scoreboard["balance_source"] = "broker"
+        scoreboard["previous_balance_usd"] = prior_balance_usd
+        if not later_hist:
+            scoreboard["broker_equity_usd"] = broker["health"]["equity"]
+            scoreboard["broker_open_positions"] = broker["health"]["openPositions"]
+            scoreboard["broker_weekly_pnl_usd"] = broker["health"]["weeklyPnl"]
+        if outcome_kind == "stop_respected" and day_pnl_pct < -RISK_PER_TRADE_PCT:
+            # Broker costs pushed the realized daily loss slightly beyond 1%.
+            scoreboard["rule_status_es"] = "DENTRO DEL LÍMITE DIARIO DE 2%"
+            scoreboard["rule_status_en"] = "WITHIN 2% DAILY LOSS LIMIT"
+            scoreboard["cold_open_es"] = (
+                f"Día {day_num}: {_fmt_signed_usd(day_pnl_usd)} en {sym_str}. "
+                "Dentro del límite diario de 2%."
+            )
+            scoreboard["cold_open_en"] = (
+                f"Day {day_num}: {_fmt_signed_usd(day_pnl_usd)} on {sym_str}. "
+                "Within the 2% daily loss limit."
+            )
     assert_no_private_data(json.dumps(scoreboard), context="challenge_scoreboard")
     return scoreboard
+
+
+def refresh_challenge_scoreboard_from_broker(
+    scoreboard: dict,
+    *,
+    ssh_host: str = DEFAULT_SSH_HOST,
+) -> dict:
+    # Rebuild the scoreboard from current read-only broker data before rendering.
+    stats = fetch_vg_sniper_stats(ssh_host=ssh_host)
+    return build_challenge_scoreboard(
+        stats,
+        episode_date=dt.date.fromisoformat(str(scoreboard["episode_date"])),
+        start_date=dt.date.fromisoformat(str(scoreboard.get("start_date") or CHALLENGE_START_DATE.isoformat())),
+        start_balance_usd=float(scoreboard.get("start_balance_usd", CHALLENGE_START_BALANCE_USD)),
+    )
 
 
 def render_scoreboard_card_png(
