@@ -1,0 +1,104 @@
+[
+  {
+    "slug": "cuando-no-operar-rango-estrecho-us30-930-ny",
+    "title": "Cuándo NO operar a las 9:30 NY: la lección del rango estrecho en US30",
+    "meta_description": "Resumen fiel de la sesión en vivo donde Coach Zuri decidió no tocar su cuenta al ver un rango demasiado pequeño en US30, SPX y NAS100.",
+    "published_date": "2027-01-01",
+    "video_id": "vYl8RFfoIxo",
+    "timestamp_s": 2483,
+    "lesson_summary": "Saber qué operaciones tomar importa, pero saber qué días NO entrar protege tu capital. Cuando el rango diario está comprimido y sin alertas ATM claras, quedarse fuera también es operar con disciplina.",
+    "what_zuri_said": [
+      "Antes de la campana de las 9:30 NY, Coach Zuri repasó los tres índices que monitorea en pantalla: US30 arriba, SPX en el centro y NAS100 abajo. Al revisar el desplazamiento del día, mostró que el mercado apenas había recorrido unos 1,000 pips frente a un promedio habitual cercano a 6,000 en US30 (cuando a esa hora suele rondar entre 3,000 y 4,000).",
+      "Aunque la sala había esperado todo el día para operar, Zuri fue directo: dijo que no se sentía cómodo llamando una entrada en un rango tan pequeño y que no iba a tocar su cuenta porque no valía la pena el riesgo.",
+      "Cerró la idea con una frase clave para cualquier operador: es muy importante saber qué entradas tomar, pero igual de importante saber cuáles dejar pasar. Además, señaló que la ausencia de alertas ATM confirmaba lo débil que estaba el movimiento."
+    ],
+    "chart_context": "En días de bajo volumen o fechas cercanas a festivos, SPX, NAS100 y US30 pueden quedarse atrapados en un rango comprimido. Forzar una compra o venta dentro de una caja estrecha suele generar salidas por ruido antes de que el precio elija dirección.",
+    "takeaways": [
+      "Compara el rango del día contra el movimiento habitual del índice antes de buscar entrada a las 9:30 NY.",
+      "Si no hay confirmación limpia entre US30, SPX y NAS100 ni alertas ATM, acepta el día sin operar.",
+      "Practica en cuenta demo cómo se comporta el mercado en jornadas lentas para reconocer cuándo cerrar la plataforma."
+    ],
+    "faq": [
+      {
+        "q": "¿Es obligatorio operar todos los días a las 9:30 NY?",
+        "a": "No. En la sesión en vivo Coach Zuri mostró que cuando el rango está demasiado comprimido y el riesgo no compensa, la decisión correcta es no tocar la cuenta."
+      },
+      {
+        "q": "¿Qué índices revisa Coach Zuri en la apertura de Nueva York?",
+        "a": "En su pantalla observa tres índices en paralelo: US30 en la parte superior, SPX en el centro y NAS100 en la parte inferior."
+      },
+      {
+        "q": "¿Cómo puedo practicar este filtro sin arriesgar capital real?",
+        "a": "Puedes abrir una cuenta demo, observar varias aperturas de las 9:30 NY y anotar qué días tuvieron rango sano y cuáles se quedaron sin movimiento."
+      }
+    ]
+  },
+  {
+    "slug": "esperar-retroceso-y-confirmacion-atm-spx-nas100",
+    "title": "Esperar el retroceso y la señal ATM antes de entrar en SPX y NAS100",
+    "meta_description": "Cómo Coach Zuri evita perseguir velas en vivo: observa el posible movimiento en NAS100 y SPX, vigila el temporizador y espera confirmación antes de ejecutar.",
+    "published_date": "2027-01-01",
+    "video_id": "oyxLPuhnB7M",
+    "timestamp_s": 2778,
+    "lesson_summary": "Ver un posible movimiento en NAS100 o SPX no significa hacer clic de inmediato. Esperar el retroceso, el temporizador de la vela y la confirmación ATM evita entrar tarde en una mecha.",
+    "what_zuri_said": [
+      "Durante la transmisión, Coach Zuri detectó una posible compra en NAS100 con enfoque ATM, pero frenó de inmediato a la sala: pidió vigilar el retroceso, no apresurarse y no abrir ninguna operación hasta su marca.",
+      "Segundos después observó una posible compra en SPX, verificó el temporizador de cierre de vela y volvió a insistir en esperar el retroceso antes de dar la cuenta regresiva para la ejecución.",
+      "Una vez dentro del movimiento, mantuvo un tono sereno y repitió la instrucción de permanecer en la operación con paciencia en lugar de reaccionar con nervios a cada oscilación pequeña."
+    ],
+    "chart_context": "En la apertura de Nueva York las velas de un minuto en NAS100 y SPX se expanden rápido. Entrar por impulso en medio de una vela sin esperar retroceso ni cierre aumenta la distancia del punto de invalidación y desordena el lotaje.",
+    "takeaways": [
+      "Identifica primero la posibilidad (posible compra o venta) y separa ese momento de la ejecución real.",
+      "Vigila el temporizador de la vela y espera el retroceso en lugar de perseguir el precio extendido.",
+      "Define tu límite de riesgo al 1% antes de hacer clic para poder sostener la operación con calma."
+    ],
+    "faq": [
+      {
+        "q": "¿Por qué Coach Zuri pide esperar el retroceso en NAS100 y SPX?",
+        "a": "Porque perseguir una vela ya extendida empeora el precio de entrada y obliga a asumir un riesgo innecesario. Esperar el retroceso y el temporizador da mejor estructura."
+      },
+      {
+        "q": "¿Qué significa esperar la señal ATM?",
+        "a": "En las sesiones de Vector Games, las alertas ATM funcionan como filtro visual de confirmación dentro del método, nunca como una promesa de resultado."
+      },
+      {
+        "q": "¿Sirve entrar sin haber calculado el lotaje antes?",
+        "a": "No es recomendable. Primero se define el riesgo máximo del 1% según la distancia al punto de salida y después se calcula el lote."
+      }
+    ]
+  },
+  {
+    "slug": "riesgo-1-porciento-y-demo-controlar-emociones",
+    "title": "Riesgo del 1% y práctica en demo: cómo evitar que una pérdida controle tus emociones",
+    "meta_description": "Lección directa de Coach Zuri sobre por qué arriesgar 1% o 0.5% y practicar en demo elimina el pánico tras una pérdida inevitable.",
+    "published_date": "2027-01-01",
+    "video_id": "T-aNYda-2-0",
+    "timestamp_s": 5581,
+    "lesson_summary": "Ningún operador gana todas las entradas. Mantener un lotaje constante de 1% o 0.5% —y calibrarlo primero en demo— es lo que evita que una pérdida normal te paralice o te haga operar por impulso.",
+    "what_zuri_said": [
+      "Cuando un participante en vivo se mostró nervioso por ir en pérdida en el día, Coach Zuri respondió con claridad: en los mercados unas operaciones se ganan y otras se pierden, y aceptar eso es parte del oficio.",
+      "Explicó una regla directa: cuanto más arriesgas por operación, más emocional te vuelves. En cambio, cuando mantienes el riesgo en 1% o medio punto porcentual (0.5%) con lotajes consistentes, una pérdida no te desestabiliza.",
+      "También subrayó que nadie puede conocer su riesgo promedio real si no practica primero en cuenta demo, y reconoció sin rodeos que incluso su sala falla algunas entradas: la clave es que cuando ocurra una pérdida, sea pequeña y manejable para seguir el plan con cabeza fría."
+    ],
+    "chart_context": "Cada vela de un minuto en SPX o NAS100 puede moverse varios puntos en segundos. Si el tamaño de lote está sobredimensionado, una sola vela en contra dispara el miedo y hace que el operador dude en las siguientes oportunidades limpias.",
+    "takeaways": [
+      "Fija un riesgo máximo de 1% (o 0.5% mientras aprendes) por operación y no cambies el porcentaje por emoción.",
+      "Usa la cuenta demo para medir cuánto arriesgas en promedio antes de operar dinero real.",
+      "Asume de antemano que habrá operaciones perdedoras: tu objetivo es que ninguna pérdida te saque de balance."
+    ],
+    "faq": [
+      {
+        "q": "¿Por qué Coach Zuri recomienda 1% o 0.5% de riesgo por operación?",
+        "a": "Porque a menor riesgo porcentual por entrada, menor carga emocional. Así puedes aceptar una pérdida normal sin entrar en pánico ni buscar revancha."
+      },
+      {
+        "q": "¿Coach Zuri dice que nunca pierden operaciones?",
+        "a": "Al contrario: en la sesión en vivo dijo explícitamente que a veces fallan, y que esperar ganar todas las operaciones destruye a muchos operadores."
+      },
+      {
+        "q": "¿Cómo calculo mi 1% exacto antes de entrar?",
+        "a": "Puedes usar la calculadora gratuita de Mercado 930 ingresando tu capital, tu riesgo del 1% y la distancia en puntos para obtener el lotaje."
+      }
+    ]
+  }
+]
