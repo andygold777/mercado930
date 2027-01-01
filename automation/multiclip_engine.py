@@ -491,7 +491,7 @@ _RESIDUAL_EN_WORDS: frozenset[str] = frozenset({
     "zone", "range", "trend", "setup", "signal", "rule", "risk", "order", "box",
     "boxes", "average", "drawdown", "pullback", "breakout", "retest",
     "cuz", "gonna", "wanna", "dont", "cant", "wont", "thats", "lets", "pretty",
-    "wild", "horrible", "terrible", "practice", "difference", "timer", "paint",
+    "wild", "horrible", "terrible", "practice", "difference", "timer", "paint", "coach",
 })
 
 _WHITELISTED_ES_UPPER: frozenset[str] = frozenset({
@@ -2248,15 +2248,17 @@ def _render_avatar_segment_with_overlay(
         "-loop", "1", "-t", f"{dur:.3f}", "-i", str(overlay_png),
         "-filter_complex",
         (
-            f"[0:v]fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"crop={W}:{H}[v0];"
+            f"[0:v]setpts=PTS-STARTPTS,fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={W}:{H},trim=0:{dur:.6f},setpts=PTS-STARTPTS[v0];"
             f"[v0][1:v]overlay=0:0,format=yuv420p[vout];"
-            f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=9,"
+            f"[0:a]asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0,"
+            f"loudnorm=I=-14:TP=-1.5:LRA=9,"
+            f"atrim=0:{dur:.6f},asetpts=PTS-STARTPTS,"
             f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[aout]"
         ),
         "-map", "[vout]",
         "-map", "[aout]",
-        "-t", f"{dur:.3f}",
+        "-t", f"{dur:.6f}",
         "-r", str(FPS),
         "-c:v", "libx264",
         "-preset", "medium",
@@ -2274,12 +2276,23 @@ def _render_avatar_segment_with_overlay(
 
 
 def _concat_segments_clean(parts: list[Path], out_mp4: Path) -> Path:
+    """Concatenate segments with per-part video/audio duration locking to prevent AAC priming A/V drift."""
     inputs: list[str] = []
+    prep_chains: list[str] = []
     v_refs: list[str] = []
     for idx, p in enumerate(parts):
+        info = zlc.probe_streams(p)
+        part_dur = max(0.1, float(info.get("duration") or 0.0))
         inputs.extend(["-i", str(p)])
-        v_refs.append(f"[{idx}:v][{idx}:a]")
-    fc = f"{''.join(v_refs)}concat=n={len(parts)}:v=1:a=1[vout][aout]"
+        prep_chains.append(
+            f"[{idx}:v]trim=0:{part_dur:.6f},setpts=PTS-STARTPTS,fps={FPS},format=yuv420p[v{idx}];"
+            f"[{idx}:a]atrim=0:{part_dur:.6f},asetpts=PTS-STARTPTS,"
+            f"aresample=48000:async=1:first_pts=0,apad=whole_dur={part_dur:.6f},"
+            f"atrim=0:{part_dur:.6f},asetpts=PTS-STARTPTS,"
+            f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a{idx}];"
+        )
+        v_refs.append(f"[v{idx}][a{idx}]")
+    fc = f"{''.join(prep_chains)}{''.join(v_refs)}concat=n={len(parts)}:v=1:a=1[vout][aout]"
     cmd = [
         "ffmpeg", "-y",
         *inputs,
@@ -2793,6 +2806,61 @@ _EDITORIAL_WHITELIST_EN: frozenset[str] = frozenset({
 })
 
 
+_DANGLING_ES_ENDINGS: frozenset[str] = frozenset({
+    "el", "la", "los", "las", "un", "una", "unos", "unas",
+    "de", "del", "a", "al", "en", "con", "por", "para", "sin", "sobre", "entre", "hacia", "desde", "hasta",
+    "y", "e", "o", "u", "ni", "pero", "sino", "que", "si", "como", "cuando", "donde",
+    "es", "son", "era", "fue", "sea", "ser", "está", "están",
+    "este", "esta", "estos", "estas", "ese", "esa", "esos", "esas", "aquel", "aquella",
+    "su", "sus", "mi", "mis", "tu", "tus", "no", "lo", "le", "les", "se", "me", "te", "nos", "muy", "más",
+})
+
+
+def _clean_es_word(token: str) -> str:
+    return re.sub(r"^[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+|[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+$", "", token or "").lower()
+
+
+def find_incomplete_caption_issues(lines: list[str], *, allow_single_word: bool = False) -> list[str]:
+    """Validate that every Spanish caption line/chunk is a complete phrase with no dangling endings."""
+    issues: list[str] = []
+    for idx, raw in enumerate(lines):
+        txt = str(raw or "").strip()
+        if not txt:
+            issues.append(f"line[{idx}]:empty")
+            continue
+        toks = [t for t in txt.split() if t]
+        if not allow_single_word and len(toks) == 1 and not re.search(r"[!?¡¿]$", toks[0]):
+            issues.append(f"line[{idx}]:orphan_single_word:{txt}")
+            continue
+        last_clean = _clean_es_word(toks[-1])
+        if last_clean in _DANGLING_ES_ENDINGS:
+            issues.append(f"line[{idx}]:dangling_ending({last_clean}):{txt}")
+    return issues
+
+
+def _outro_overlay_copy_for_file(outro_file: str, spec: dict[str, Any] | None = None) -> dict[str, str | None]:
+    """Match on-screen CTA overlay text to what Andres actually speaks in the chosen lip-synced outro clip."""
+    spec = spec or {}
+    name = str(outro_file or "").lower()
+    if "calculator" in name:
+        default_headline = "CALCULA TU LOTE ANTES DE ENTRAR"
+        default_pill = "ESCRIBE RIESGO AL BOT GRATIS • EN EL PERFIL"
+    elif "telegram" in name:
+        default_headline = "RESUMEN DIARIO EN TELEGRAM"
+        default_pill = "ESCRIBE CALCULADORA AL BOT • EN EL PERFIL"
+    elif "vg_crucial" in name:
+        default_headline = "VECTOR GAMES + CRUCIAL MARKETS"
+        default_pill = "ENLACE EN EL PERFIL"
+    else:
+        default_headline = "GUÍA + CALCULADORA"
+        default_pill = "GRATIS EN EL PERFIL"
+    return {
+        "cta_headline": str(spec.get("outro_cta_headline_es") or default_headline).strip(),
+        "cta_pill": str(spec.get("outro_cta_pill_es") or default_pill).strip(),
+        "apply_tomorrow": str(spec.get("outro_apply_es") or "").strip() or None,
+    }
+
+
 def _find_editorial_residual_english(text_es: str) -> list[str]:
     """Check Spanish editorial copy for leaked English words, allowing standard trading terms."""
     leaks: list[str] = []
@@ -2858,7 +2926,7 @@ def validate_edit_plan(plan: dict[str, Any]) -> list[str]:
             if val and _PROFIT_PROMISE_RE.search(val):
                 errors.append(f"{prefix}:profit_promise_in_{field}")
 
-        for field in ("hook_es", "lesson_es", "apply_tomorrow_es"):
+        for field in ("hook_es", "lesson_es", "apply_tomorrow_es", "next_teaser_es"):
             val = str(c.get(field) or "")
             leaks = _find_editorial_residual_english(val)
             if leaks:
@@ -2886,6 +2954,9 @@ def validate_edit_plan(plan: dict[str, Any]) -> list[str]:
                 leaks = _find_editorial_residual_english(txt)
                 if leaks:
                     errors.append(f"{prefix}:caption[{j}]:english_leak:{leaks[:4]}")
+                comp_issues = find_incomplete_caption_issues([txt], allow_single_word=False)
+                for ci in comp_issues:
+                    errors.append(f"{prefix}:caption[{j}]:incomplete_caption:{ci}")
 
     return errors
 
@@ -2935,12 +3006,67 @@ def remap_captions_for_jump_cuts(
     return remapped
 
 
+def _split_tokens_phrase_aware(tokens: list[str], max_words_per_cue: int = 9) -> list[list[str]]:
+    """Split a Spanish caption into balanced, complete phrase chunks with no 1-word orphans or dangling endings."""
+    n = len(tokens)
+    if n <= max_words_per_cue:
+        return [tokens]
+
+    min_chunks = max(2, math.ceil(n / max_words_per_cue))
+    max_chunks = min(n // 2, min_chunks + 2)
+    best_overall: list[list[str]] | None = None
+    best_overall_issues = 10**9
+
+    for n_chunks in range(min_chunks, max_chunks + 1):
+        chunks: list[list[str]] = []
+        start = 0
+        for ch_idx in range(n_chunks - 1):
+            rem_words = n - start
+            rem_chunks = n_chunks - ch_idx
+            target = start + round(rem_words / rem_chunks)
+            lo = max(start + 2, n - (rem_chunks - 1) * max_words_per_cue)
+            hi = min(start + max_words_per_cue, n - (rem_chunks - 1) * 2)
+            if lo > hi:
+                lo = min(start + 2, n - 2)
+                hi = max(lo, n - 2)
+
+            best_cut = min(max(target, lo), hi)
+            best_score = -1e9
+            for cut in range(lo, hi + 1):
+                left_last = tokens[cut - 1]
+                left_clean = _clean_es_word(left_last)
+                score = -abs(cut - target) * 1.5
+                if re.search(r"[,;:.!?—]$", left_last):
+                    score += 6.0
+                if left_clean in _DANGLING_ES_ENDINGS:
+                    score -= 25.0
+                if rem_chunks == 2 and (n - cut) < 3:
+                    score -= 8.0
+                if score > best_score:
+                    best_score = score
+                    best_cut = cut
+
+            chunks.append(tokens[start:best_cut])
+            start = best_cut
+        if start < n:
+            chunks.append(tokens[start:])
+
+        issues = len(find_incomplete_caption_issues([" ".join(ch) for ch in chunks]))
+        if issues == 0:
+            return chunks
+        if issues < best_overall_issues:
+            best_overall_issues = issues
+            best_overall = chunks
+
+    return best_overall or [tokens]
+
+
 def build_cues_from_editorial_captions(
     captions_es: list[dict[str, Any]],
     *,
-    max_words_per_cue: int = 8,
+    max_words_per_cue: int = 9,
 ) -> list[dict[str, Any]]:
-    """Convert editorial Spanish caption lines into word-timed kinetic ASS cues."""
+    """Convert editorial Spanish caption lines into phrase-complete word-timed kinetic ASS cues."""
     cues: list[dict[str, Any]] = []
     for cap in captions_es:
         t0 = float(cap["start_s"])
@@ -2949,10 +3075,7 @@ def build_cues_from_editorial_captions(
         if not tokens or t1 <= t0:
             continue
         total_span = max(0.15, t1 - t0)
-        chunks: list[list[str]] = [
-            tokens[i:i + max_words_per_cue]
-            for i in range(0, len(tokens), max_words_per_cue)
-        ]
+        chunks: list[list[str]] = _split_tokens_phrase_aware(tokens, max_words_per_cue=max_words_per_cue)
         total_words = len(tokens)
         cursor_t = t0
         for ch in chunks:
@@ -3118,7 +3241,7 @@ def render_from_edit_plan(
             raise RuntimeError(f"Clip {rank} raw PiP failed motion check: {raw_motion}")
         pingpong_pip = build_pingpong_reaction_pip(raw_pip_src, work / f"pip_pingpong_{raw_pip_src.stem}.mp4")
 
-        max_body = 40.0 if mode == "host_zuri_clip" else 52.0
+        max_body = 40.0 if mode == "host_zuri_clip" else 53.5
         jumpcut_mp4, timeline_map, body_dur_s = trim_dead_air_jump_cuts(
             seg_exact,
             work / "zuri_jumpcut.mp4",
@@ -3129,6 +3252,9 @@ def render_from_edit_plan(
         )
         mapped_caps = remap_captions_for_jump_cuts(spec["captions_es"], timeline_map)
         cues = build_cues_from_editorial_captions(mapped_caps)
+        cue_comp_issues = find_incomplete_caption_issues([str(c.get("text_es") or "") for c in cues])
+        if cue_comp_issues:
+            raise RuntimeError(f"Clip {rank} failed caption-completeness gate: {cue_comp_issues}")
 
         ass_path = build_multiclip_ass(
             cues,
@@ -3179,7 +3305,7 @@ def render_from_edit_plan(
             out_mp4=work / "zuri_body.mp4",
             show_hook_flash=(mode != "host_zuri_clip"),
             show_teaser=(mode != "host_zuri_clip"),
-            end_hold_s=1.5,
+            end_hold_s=(0.0 if mode == "host_zuri_clip" else 1.5),
         )
 
         out_name = f"mercado930_{video_id}_parte{rank}_de_{total}_{template['id']}.mp4"
@@ -3198,13 +3324,14 @@ def render_from_edit_plan(
                 series_badge=series_badge,
                 pain_hook=hook_es,
             )
+            outro_copy = _outro_overlay_copy_for_file(str(spec["outro_file"]), spec)
             zlc.render_host_cta_overlay_png(
                 lang="es",
                 out_png=outro_ov,
-                cta_headline="GUÍA + CALCULADORA",
-                cta_pill="GRATIS EN EL PERFIL",
+                cta_headline=outro_copy["cta_headline"],
+                cta_pill=outro_copy["cta_pill"],
                 disclaimer="Solo educativo.",
-                apply_tomorrow=apply_es,
+                apply_tomorrow=outro_copy["apply_tomorrow"],
             )
             intro_seg, intro_dur = _render_avatar_segment_with_overlay(intro_path, intro_ov, work / "part_intro.mp4")
             outro_seg, outro_dur = _render_avatar_segment_with_overlay(outro_path, outro_ov, work / "part_outro.mp4")

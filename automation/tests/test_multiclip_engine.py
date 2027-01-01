@@ -499,3 +499,71 @@ def test_verify_rendered_clip_fails_on_dead_air_over_0_8s(tmp_path: Path):
     res = mc.verify_rendered_clip(mp4, max_body_silence_s=0.80)
     assert not res["passed"]
     assert any("dead_air_detected" in iss for iss in res["issues"]), res["issues"]
+
+
+def test_caption_completeness_and_phrase_aware_chunking():
+    """Chunking never drops/orphans trailing words or ends a line in a dangling Spanish word."""
+    caps = [
+        {"start_s": 2.0, "end_s": 5.2, "text": "Se siente increíble, lo entiendo, pero no es sostenible."},
+        {"start_s": 18.0, "end_s": 23.0, "text": "En la cuenta de VG, esa es la que les voy a ayudar a construir este año."},
+    ]
+    cues = mc.build_cues_from_editorial_captions(caps)
+    texts = [c["text_es"] for c in cues]
+    # 9-word sentence stays intact as one complete cue (no orphan "sostenible.")
+    assert texts[0] == "Se siente increíble, lo entiendo, pero no es sostenible."
+    # Longer sentence splits cleanly without ending in "es", "la", "este", etc.
+    issues = mc.find_incomplete_caption_issues(texts)
+    assert issues == [], f"Unexpected incomplete caption issues: {issues} in {texts}"
+
+    # Direct validator catches dangling endings and orphan words
+    bad_issues = mc.find_incomplete_caption_issues([
+        "Se siente increíble, lo entiendo, pero no es",
+        "construir este",
+        "sostenible.",
+    ])
+    assert len(bad_issues) == 3, bad_issues
+
+
+def test_validate_edit_plan_rejects_coach_and_dangling_captions():
+    """validate_edit_plan rejects 'Coach' in captions/end teaser and dangling caption lines."""
+    plan = {
+        "schema_version": "1.0",
+        "batch_id": "test-coach-dangling",
+        "language": "es",
+        "clips": [
+            {
+                "rank": 1,
+                "video_id": "Or3PKqruydQ",
+                "start_s": 2461.2,
+                "end_s": 2501.2,
+                "render_mode": "zuri_pip_series",
+                "blazer_id": "blazer_02_navy_black_knit",
+                "top_panel": "spx_1m",
+                "bottom_panel": "nas_1m",
+                "hook_es": "¿OPERAS SPX SOLO? POR ESO TE ENGAÑA",
+                "lesson_es": "Empareja SPX con US30 o NAS100 para confirmar dirección",
+                "apply_tomorrow_es": "Revisa US30 y NAS100 antes de entrar en SPX a las 9:30",
+                "next_teaser_es": "Mañana: nueva sesión en vivo de Coach Zuri a las 9:30",
+                "captions_es": [
+                    {"start_s": 0.0, "end_s": 2.0, "text": "«Coach, ¿por qué tomaste SPX?»"},
+                    {"start_s": 2.5, "end_s": 5.0, "text": "Se siente bien pero no es"},
+                ],
+            }
+        ],
+    }
+    errs = mc.validate_edit_plan(plan)
+    assert any("english_leak_in_next_teaser_es" in e for e in errs), errs
+    assert any("caption[0]:english_leak" in e for e in errs), errs
+    assert any("caption[1]:incomplete_caption" in e for e in errs), errs
+
+
+def test_outro_overlay_copy_matches_spoken_audio():
+    """Outro on-screen CTA matches the spoken calculator/telegram/vg_crucial script."""
+    calc = mc._outro_overlay_copy_for_file("outro_cta_calculator_b02_es.mp4")
+    assert "LOTE" in (calc["cta_headline"] or "")
+    assert "RIESGO" in (calc["cta_pill"] or "")
+    assert calc["apply_tomorrow"] is None
+
+    tg = mc._outro_overlay_copy_for_file("outro_cta_telegram_b03_es.mp4")
+    assert "TELEGRAM" in (tg["cta_headline"] or "")
+    assert "CALCULADORA" in (tg["cta_pill"] or "")
