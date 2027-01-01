@@ -48,6 +48,8 @@ import zuri_live_clipper as zlc
 AST_TZ = dt.timezone(dt.timedelta(hours=-4))
 MAX_ES_MULTICLIP_PER_DAY = 3
 TITLE_NO_REPEAT_DAYS = 14
+RECYCLE_MIN_AGE_DAYS = 14
+RECYCLE_COOLDOWN_DAYS = 3
 MIN_CLIP_DURATION_S = 40.0
 MAX_CLIP_DURATION_S = 55.0
 MOMENT_OVERLAP_TOLERANCE_S = 5.0
@@ -232,6 +234,228 @@ def recent_titles_set(
         except Exception:
             pass
     return seen
+
+
+
+
+# ---------------------------------------------------------------------------
+# Play #7 — Winner Recycling (>=14d age, new hook/title, max 1 every 3 days)
+# ---------------------------------------------------------------------------
+def score_clip_performance(
+    entry: dict[str, Any],
+    metrics_by_video_id: dict[str, dict[str, Any]] | None = None,
+) -> tuple[str, float]:
+    """Score a published clip using TikTok avg watch time (Buffer) if available, else YouTube views."""
+    yt_vid = str(entry.get("youtube_video_id") or "").strip()
+    clip_key = str(entry.get("clip_key") or "").strip()
+    ext = {}
+    if isinstance(metrics_by_video_id, dict):
+        ext = metrics_by_video_id.get(yt_vid) or metrics_by_video_id.get(clip_key) or {}
+
+    tt_watch = ext.get("tiktok_avg_watch_s", entry.get("tiktok_avg_watch_s"))
+    try:
+        if tt_watch is not None and float(tt_watch) > 0.0:
+            return "tiktok_avg_watch_s", float(tt_watch)
+    except (TypeError, ValueError):
+        pass
+
+    yt_views = ext.get("youtube_views", ext.get("views", entry.get("youtube_views", entry.get("views", 0))))
+    try:
+        return "youtube_views", float(yt_views or 0.0)
+    except (TypeError, ValueError):
+        return "youtube_views", 0.0
+
+
+def _last_recycled_date(state: dict[str, Any]) -> dt.date | None:
+    latest: dt.date | None = None
+    for rec in state.get("recycled_history") or []:
+        if not isinstance(rec, dict):
+            continue
+        raw = str(rec.get("recycled_day") or rec.get("day") or "")[:10]
+        try:
+            d = dt.date.fromisoformat(raw)
+            if latest is None or d > latest:
+                latest = d
+        except ValueError:
+            continue
+    for day_str, entries in (state.get("days") or {}).items():
+        if not isinstance(entries, list):
+            continue
+        if any(isinstance(e, dict) and e.get("is_recycle") for e in entries):
+            try:
+                d = dt.date.fromisoformat(str(day_str)[:10])
+                if latest is None or d > latest:
+                    latest = d
+            except ValueError:
+                continue
+    return latest
+
+
+def find_recyclable_winners(
+    *,
+    state_path: Path | None = None,
+    now: dt.datetime | None = None,
+    metrics_by_video_id: dict[str, dict[str, Any]] | None = None,
+    min_age_days: int = RECYCLE_MIN_AGE_DAYS,
+    cooldown_days: int = RECYCLE_COOLDOWN_DAYS,
+) -> dict[str, Any]:
+    """Return eligible winner clips (>=14 days old, best in their batch) ready to recycle."""
+    state = load_multiclip_state(state_path)
+    today = ast_now(now).date()
+
+    last_rec = _last_recycled_date(state)
+    if last_rec is not None:
+        days_since = (today - last_rec).days
+        if days_since < cooldown_days:
+            return {
+                "eligible": False,
+                "reason": f"recycle_cooldown_active:last={last_rec.isoformat()},days_since={days_since},cooldown={cooldown_days}",
+                "candidates": [],
+            }
+
+    recent_recycled_keys: set[str] = set()
+    for rec in state.get("recycled_history") or []:
+        if not isinstance(rec, dict):
+            continue
+        raw = str(rec.get("recycled_day") or "")[:10]
+        try:
+            d = dt.date.fromisoformat(raw)
+            if (today - d).days < min_age_days:
+                recent_recycled_keys.add(str(rec.get("original_clip_key") or ""))
+        except ValueError:
+            continue
+
+    used_meta = state.get("used_clip_keys") or {}
+    candidates: list[dict[str, Any]] = []
+    for day_str, entries in sorted((state.get("days") or {}).items()):
+        if not isinstance(entries, list) or not entries:
+            continue
+        try:
+            d_obj = dt.date.fromisoformat(str(day_str)[:10])
+        except ValueError:
+            continue
+        age_days = (today - d_obj).days
+        if age_days < min_age_days:
+            continue
+
+        # Pick the best-performing non-recycled clip from this batch/day
+        scored: list[tuple[int, float, str, dict[str, Any]]] = []
+        for e in entries:
+            if not isinstance(e, dict) or e.get("is_recycle"):
+                continue
+            ckey = str(e.get("clip_key") or "").strip()
+            if not ckey or ckey in recent_recycled_keys:
+                continue
+            src, val = score_clip_performance(e, metrics_by_video_id)
+            # Prefer TikTok avg watch time tier (1) over YouTube views tier (0) when both present
+            tier = 1 if src == "tiktok_avg_watch_s" else 0
+            scored.append((tier, val, src, e))
+
+        if not scored:
+            continue
+        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        _, best_val, best_src, best_entry = scored[0]
+        ckey = str(best_entry.get("clip_key") or "")
+        meta = used_meta.get(ckey) if isinstance(used_meta.get(ckey), dict) else {}
+        orig_ht = str(best_entry.get("hook_type") or meta.get("hook_type") or "").strip().lower()
+        suggested_hooks = [h for h in me.ROTATION_HOOK_TYPES if h != orig_ht]
+
+        candidates.append(
+            {
+                "clip_key": ckey,
+                "video_id": str(best_entry.get("video_id") or meta.get("video_id") or ""),
+                "start_s": float(best_entry.get("start_s", meta.get("start_s", 0.0)) or 0.0),
+                "end_s": float(best_entry.get("end_s", meta.get("end_s", 0.0)) or 0.0),
+                "original_day": day_str,
+                "age_days": age_days,
+                "original_title": str(best_entry.get("title") or meta.get("title") or ""),
+                "original_hook_type": orig_ht,
+                "original_hook_es": str(best_entry.get("hook_es") or meta.get("hook_es") or ""),
+                "metric_source": best_src,
+                "metric_value": best_val,
+                "suggested_new_hook_types": suggested_hooks,
+            }
+        )
+
+    candidates.sort(
+        key=lambda c: (1 if c["metric_source"] == "tiktok_avg_watch_s" else 0, c["metric_value"], c["age_days"]),
+        reverse=True,
+    )
+    return {
+        "eligible": len(candidates) > 0,
+        "reason": "ok" if candidates else "no_batches_older_than_14d",
+        "candidates": candidates,
+    }
+
+
+def validate_recycle_clip(
+    clip_spec: dict[str, Any],
+    *,
+    new_title: str,
+    state_path: Path | None = None,
+    now: dt.datetime | None = None,
+    published_days_dir: Path | None = None,
+    min_age_days: int = RECYCLE_MIN_AGE_DAYS,
+    cooldown_days: int = RECYCLE_COOLDOWN_DAYS,
+) -> list[str]:
+    """Validate a recycled clip against age (>=14d), cooldown (3d), new hook_type, new cold-open, and new title."""
+    errors: list[str] = []
+    state = load_multiclip_state(state_path)
+    today = ast_now(now).date()
+
+    last_rec = _last_recycled_date(state)
+    if last_rec is not None and (today - last_rec).days < cooldown_days:
+        errors.append(
+            f"recycle_cooldown_active:last={last_rec.isoformat()},cooldown_days={cooldown_days}"
+        )
+
+    orig_key = str(clip_spec.get("recycle_of") or "").strip()
+    if not orig_key:
+        vid = str(clip_spec.get("video_id") or "").strip()
+        orig_key = make_clip_key(vid, float(clip_spec.get("start_s", 0.0)), float(clip_spec.get("end_s", 0.0)))
+
+    orig_meta = (state.get("used_clip_keys") or {}).get(orig_key)
+    if not isinstance(orig_meta, dict):
+        errors.append(f"recycle_source_not_found:{orig_key}")
+        return errors
+
+    # Determine original publish date
+    orig_day_raw = str(orig_meta.get("day") or orig_meta.get("uploaded_at") or "")[:10]
+    if not orig_day_raw:
+        for d_str, entries in (state.get("days") or {}).items():
+            if isinstance(entries, list) and any(isinstance(e, dict) and e.get("clip_key") == orig_key for e in entries):
+                orig_day_raw = str(d_str)[:10]
+                break
+    try:
+        orig_date = dt.date.fromisoformat(orig_day_raw)
+        age_days = (today - orig_date).days
+        if age_days < min_age_days:
+            errors.append(f"recycle_too_recent:age={age_days}d,min={min_age_days}d")
+    except ValueError:
+        errors.append(f"recycle_missing_original_date:{orig_key}")
+
+    orig_ht = str(orig_meta.get("hook_type") or "").strip().lower()
+    new_ht = str(clip_spec.get("hook_type") or "").strip().lower()
+    if not new_ht:
+        errors.append("recycle_requires_new_hook_type")
+    elif orig_ht and new_ht == orig_ht:
+        errors.append(f"recycle_hook_type_must_change:{new_ht}")
+
+    orig_hook = normalize_title(str(orig_meta.get("hook_es") or ""))
+    new_hook = normalize_title(str(clip_spec.get("hook_es") or ""))
+    if not new_hook:
+        errors.append("recycle_requires_new_hook_es")
+    elif orig_hook and new_hook == orig_hook:
+        errors.append("recycle_hook_es_unchanged")
+
+    orig_title = normalize_title(str(orig_meta.get("title") or ""))
+    norm_new_title = normalize_title(new_title)
+    if orig_title and norm_new_title == orig_title:
+        errors.append("recycle_title_must_change")
+    if norm_new_title in recent_titles_set(now, state_path=state_path, published_days_dir=published_days_dir):
+        errors.append(f"recycle_title_in_{TITLE_NO_REPEAT_DAYS}d_window:{new_title}")
+
+    return errors
 
 
 def record_multiclip_upload(
@@ -551,6 +775,7 @@ def verify_batch_ready(
     recent_titles = recent_titles_set(now, state_path=state_path, published_days_dir=published_days_dir)
     batch_titles: set[str] = set()
     batch_keys: set[str] = set()
+    recycled_in_batch = 0
     total_parts = len(rendered_clips)
 
     for idx, rc in enumerate(rendered_clips):
@@ -565,9 +790,15 @@ def verify_batch_ready(
             errors.append(f"{prefix}:duplicate_clip_key_in_batch:{key}")
         batch_keys.add(key)
 
-        already, reason = is_clip_already_published(vid, start_s, end_s, state_path=state_path)
-        if already:
-            errors.append(f"{prefix}:{reason}")
+        is_recycle = bool(c_spec.get("is_recycle") or c_spec.get("recycle_of"))
+        if is_recycle:
+            recycled_in_batch += 1
+            if recycled_in_batch > 1:
+                errors.append(f"{prefix}:max_1_recycled_clip_per_batch")
+        else:
+            already, reason = is_clip_already_published(vid, start_s, end_s, state_path=state_path)
+            if already:
+                errors.append(f"{prefix}:{reason}")
 
         try:
             meta = build_multiclip_youtube_metadata(
@@ -582,6 +813,15 @@ def verify_batch_ready(
             if tnorm in batch_titles:
                 errors.append(f"{prefix}:duplicate_title_in_batch:{meta['title']}")
             batch_titles.add(tnorm)
+            if is_recycle:
+                for re_err in validate_recycle_clip(
+                    {**c_spec, "video_id": vid, "start_s": start_s, "end_s": end_s},
+                    new_title=meta["title"],
+                    state_path=state_path,
+                    now=now,
+                    published_days_dir=published_days_dir,
+                ):
+                    errors.append(f"{prefix}:{re_err}")
         except Exception as exc:
             errors.append(f"{prefix}:metadata_error:{exc}")
 
@@ -1259,6 +1499,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_up.add_argument("--payload", required=True, help="Path to batch_payload.json")
     p_up.add_argument("--clips-dir", required=True, help="Directory containing the .mp4 files")
     p_up.add_argument("--dry-run", action="store_true")
+
+    p_rec = sub.add_parser("recycle-candidates", help="List winning clips (>=14d old) eligible to recycle with a new hook")
+    p_rec.add_argument("--metrics-json", default="", help="Optional JSON mapping youtube_video_id/clip_key -> {tiktok_avg_watch_s, youtube_views}")
     return p
 
 
@@ -1282,6 +1525,14 @@ def main(argv: list[str] | None = None) -> int:
             dry_run=bool(args.dry_run),
             force_github_bridge=bool(args.force_github_bridge),
         )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.cmd == "recycle-candidates":
+        metrics = None
+        if args.metrics_json:
+            metrics = json.loads(Path(args.metrics_json).read_text(encoding="utf-8"))
+        res = find_recyclable_winners(metrics_by_video_id=metrics)
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0
 
