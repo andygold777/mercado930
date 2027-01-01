@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "Action: probe, plan_dedupe, delete_duplicates, inspect, unschedule, reschedule, delete_private"
+        description: "Action: probe, plan_dedupe, delete_duplicates, inspect, unschedule, reschedule, delete_private, sync_playlists"
         type: choice
-        options: [probe, plan_dedupe, delete_duplicates, inspect, unschedule, reschedule, delete_private]
+        options: [probe, plan_dedupe, delete_duplicates, inspect, unschedule, reschedule, delete_private, sync_playlists]
         default: plan_dedupe
       since:
         description: "Start AST date (YYYY-MM-DD)"
@@ -32,6 +32,10 @@ on:
         description: "Optional comma-separated video IDs to inspect after action"
         type: string
         default: ""
+      dry_run:
+        description: "Dry-run mode (for sync_playlists)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,6 +70,7 @@ jobs:
           VIDEO_IDS: ${{ inputs.video_ids }}
           PUBLISH_AT: ${{ inputs.publish_at }}
           CHECK_IDS: ${{ inputs.check_ids }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           args=(--action "$ACTION" --since "$SINCE" --until "$UNTIL")
           if [ "$ACTION" = "delete_duplicates" ]; then
@@ -84,4 +89,7 @@ jobs:
           if [ -n "$CHECK_IDS" ]; then
             args+=(--check-ids "$CHECK_IDS")
           fi
-          python3 automation/youtube_admin.py "${args[@]}"
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          PYTHONPATH=. python3 automation/youtube_admin.py "${args[@]}"

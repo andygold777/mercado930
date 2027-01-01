@@ -109,3 +109,17 @@ Once batches are at least 14 days old, check for a top-retaining clip eligible t
 - Ranking prefers **TikTok average watch time** (Buffer) when available, otherwise **YouTube views**.
 - To recycle a winner in `edit_plan.json`, set `is_recycle: true`, `recycle_of: "<original_clip_key>"`, pick a **different** `hook_type` from `suggested_new_hook_types`, write a **new** `hook_es` cold-open, and a **new** Spanish title (never within the 14-day title no-repeat window).
 - Enforced automatically by `verify_batch_ready`: `>=14 days` since original publish, max **1 recycled clip every 3 days**, max **1 per batch**, still capped at **3 total uploads/day**.
+
+## 5. Biblioteca de Entrenamiento (Método Coach Zuri en español)
+Cada clip publicado pasa a formar parte del currículo ordenado en `automation/state/training_library.json`, de las listas de reproducción de YouTube y de la página pública `/curso/`.
+1. **Revisar brechas del currículo antes de escribir el `edit_plan.json`**:
+   ```bash
+   /workspace/mercado930-v4-venv/bin/python automation/training_library.py gaps
+   ```
+   Prioriza momentos reales de Coach Zuri que cubran los módulos con menos videos (sin forzar ni inventar reglas).
+2. **Etiquetar cada clip en el `edit_plan.json`**:
+   - `training_module`: uno de `modulo-1-mentalidad-riesgo`, `modulo-2-apertura-930`, `modulo-3-confirmacion-entradas`, `modulo-4-cuando-no-operar`, `modulo-5-operaciones-en-vivo`.
+   - `training_level`: `básico`, `intermedio` o `avanzado`.
+   - `lesson`: la regla concreta en una oración fiel a lo que dijo Coach Zuri (español limpio, sin promesas).
+3. **Registro automático**: Al subir cada Short programado, `multiclip_publish.py` lo registra de forma idempotente en `automation/state/training_library.json` y lo añade a su lista del módulo y a la lista maestra del curso en YouTube (sin bloquear la publicación si falla).
+4. **Regenerar `/curso/`**: Cuando se agreguen lecciones nuevas al archivo de estado, ejecuta `python automation/training_library.py render-site` para actualizar `site/curso/index.html` y `site/sitemap.xml`.
