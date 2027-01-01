@@ -1043,6 +1043,28 @@ def _record_to_training_library_and_playlists(
     """
     if private_only:
         return None
+    is_challenge = (
+        str(item.get("render_mode") or "") == "challenge_episode"
+        or str(item.get("title") or "").strip().lower().startswith("reto demo $500")
+    )
+    if is_challenge:
+        # Challenge episodes are completely separate from Coach Zuri lessons:
+        # NEVER add them to training_library.json or Método Zuri playlists.
+        try:
+            if (
+                os.environ.get("YT_CLIENT_ID")
+                and os.environ.get("YT_CLIENT_SECRET")
+                and os.environ.get("YT_REFRESH_TOKEN")
+            ):
+                from automation.youtube_admin import refresh_access_token
+                import challenge_series as cs
+                token = refresh_access_token(token_env="YT_REFRESH_TOKEN")
+                ch_res = cs.add_video_to_challenge_playlist(token, video_id=youtube_video_id)
+                return {"lesson": None, "challenge_playlist": ch_res}
+            return {"lesson": None, "challenge_playlist": None}
+        except Exception as exc:
+            log(f"WARNING: challenge playlist hook failed for {youtube_video_id} (non-blocking): {exc}")
+            return None
     try:
         from automation.training_library import (
             DEFAULT_LIBRARY_PATH,
@@ -1456,6 +1478,7 @@ def build_batch_payload(
         items.append({
             "rank": idx + 1,
             "clip_key": meta["clip_key"],
+            "render_mode": str(rc.get("render_mode") or c_spec.get("render_mode") or ""),
             "video_id": vid,
             "start_s": start_s,
             "end_s": end_s,
