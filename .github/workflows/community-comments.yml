@@ -1,0 +1,83 @@
+name: Community First Comments (Mercado 930)
+
+on:
+  schedule:
+    # Every 20 minutes during active LatAm/Spain/US upload hours (12:00-23:40 UTC = 8:00 AM-7:40 PM AST)
+    - cron: "*/20 12-23 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (generate comments without posting)"
+        type: boolean
+        default: true
+      max_age_minutes:
+        description: "Max upload age in minutes (35 for live, 1440 for dry-run inspection)"
+        type: string
+        default: "35"
+      kill_switch:
+        description: "Abort immediately without posting"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: community-comments
+  cancel-in-progress: false
+
+jobs:
+  comment:
+    if: ${{ vars.COMMUNITY_COMMENTS_KILL_SWITCH != 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      COMMUNITY_COMMENTS_ENABLED: ${{ vars.COMMUNITY_COMMENTS_ENABLED || 'true' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore community comments ledger
+        uses: actions/cache/restore@v4
+        with:
+          path: automation/state/community_comments_ledger.json
+          key: community-comments-ledger-${{ github.run_id }}
+          restore-keys: |
+            community-comments-ledger-
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run community first comments
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+          MAX_AGE_MINUTES: ${{ github.event_name == 'workflow_dispatch' && inputs.max_age_minutes || '35' }}
+          KILL_SWITCH: ${{ github.event_name == 'workflow_dispatch' && inputs.kill_switch || false }}
+        run: |
+          args=(--max-age-minutes "$MAX_AGE_MINUTES" --report-out output/community_comments_report.json)
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          if [ "$KILL_SWITCH" = "true" ]; then
+            args+=(--kill-switch)
+          fi
+          python3 automation/community_comments.py "${args[@]}"
+
+      - name: Upload report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: community-comments-${{ github.run_id }}
+          path: output/community_comments_report.json
+          if-no-files-found: ignore
+
+      - name: Save community comments ledger
+        if: always() && !(github.event_name == 'workflow_dispatch' && inputs.dry_run == true)
+        uses: actions/cache/save@v4
+        with:
+          path: automation/state/community_comments_ledger.json
+          key: community-comments-ledger-${{ github.run_id }}
