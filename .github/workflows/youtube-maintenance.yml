@@ -1,12 +1,12 @@
-name: YouTube Maintenance (Probe & Duplicate Cleanup)
+name: YouTube Maintenance (Probe, Schedule & Duplicate Cleanup)
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: "Action: probe, plan_dedupe (dry-run), or delete_duplicates"
+        description: "Action: probe, plan_dedupe, delete_duplicates, inspect, unschedule, reschedule, delete_private"
         type: choice
-        options: [probe, plan_dedupe, delete_duplicates]
+        options: [probe, plan_dedupe, delete_duplicates, inspect, unschedule, reschedule, delete_private]
         default: plan_dedupe
       since:
         description: "Start AST date (YYYY-MM-DD)"
@@ -18,6 +18,18 @@ on:
         default: "2026-12-29"
       delete_ids:
         description: "Explicit comma-separated video IDs to delete (required for delete_duplicates)"
+        type: string
+        default: ""
+      video_ids:
+        description: "Comma-separated video IDs (for inspect, unschedule, reschedule, delete_private)"
+        type: string
+        default: ""
+      publish_at:
+        description: "ISO-8601 publishAt timestamp (for reschedule)"
+        type: string
+        default: ""
+      check_ids:
+        description: "Optional comma-separated video IDs to inspect after action"
         type: string
         default: ""
 
@@ -51,6 +63,9 @@ jobs:
           SINCE: ${{ inputs.since }}
           UNTIL: ${{ inputs.until }}
           DELETE_IDS: ${{ inputs.delete_ids }}
+          VIDEO_IDS: ${{ inputs.video_ids }}
+          PUBLISH_AT: ${{ inputs.publish_at }}
+          CHECK_IDS: ${{ inputs.check_ids }}
         run: |
           args=(--action "$ACTION" --since "$SINCE" --until "$UNTIL")
           if [ "$ACTION" = "delete_duplicates" ]; then
@@ -59,5 +74,14 @@ jobs:
               exit 1
             fi
             args+=(--delete-ids "$DELETE_IDS" --confirm-delete)
+          fi
+          if [ -n "$VIDEO_IDS" ]; then
+            args+=(--video-ids "$VIDEO_IDS")
+          fi
+          if [ -n "$PUBLISH_AT" ]; then
+            args+=(--publish-at "$PUBLISH_AT")
+          fi
+          if [ -n "$CHECK_IDS" ]; then
+            args+=(--check-ids "$CHECK_IDS")
           fi
           python3 automation/youtube_admin.py "${args[@]}"

@@ -339,20 +339,242 @@ def execute_deletions(
     return {"dry_run": False, "deleted": deleted, "errors": errors}
 
 
+
+
+def yt_api_put(
+    endpoint: str,
+    params: dict[str, str],
+    payload: dict[str, Any],
+    token: str,
+    *,
+    opener: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    url = f"{YT_API_BASE}/{endpoint.lstrip('/')}?{urllib.parse.urlencode(params)}"
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method="PUT",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    open_fn = opener or urllib.request.urlopen
+    try:
+        with open_fn(req, timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"YouTube API PUT {endpoint} failed HTTP {exc.code}: {body}") from exc
+
+
+def inspect_videos(
+    token: str,
+    video_ids: list[str],
+    *,
+    opener: Callable[..., Any] | None = None,
+) -> list[dict[str, Any]]:
+    cleaned = [vid.strip() for vid in video_ids if vid.strip()]
+    if not cleaned:
+        return []
+    resp = yt_api_get(
+        "videos",
+        {"part": "snippet,status", "id": ",".join(cleaned)},
+        token,
+        opener=opener,
+    )
+    out: list[dict[str, Any]] = []
+    for item in resp.get("items") or []:
+        snip = item.get("snippet") or {}
+        st = item.get("status") or {}
+        out.append(
+            {
+                "id": str(item.get("id") or ""),
+                "title": str(snip.get("title") or ""),
+                "publishedAt": snip.get("publishedAt"),
+                "privacyStatus": st.get("privacyStatus"),
+                "publishAt": st.get("publishAt"),
+                "uploadStatus": st.get("uploadStatus"),
+                "embeddable": st.get("embeddable"),
+                "license": st.get("license"),
+                "publicStatsViewable": st.get("publicStatsViewable"),
+                "selfDeclaredMadeForKids": st.get("selfDeclaredMadeForKids"),
+            }
+        )
+    return out
+
+
+def _base_status_payload(current: dict[str, Any]) -> dict[str, Any]:
+    status: dict[str, Any] = {"privacyStatus": "private"}
+    for key in ("embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids"):
+        if current.get(key) is not None:
+            status[key] = current[key]
+    return status
+
+
+def unschedule_videos(
+    token: str,
+    video_ids: list[str],
+    *,
+    opener: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    cleaned = [vid.strip() for vid in video_ids if vid.strip()]
+    if not cleaned:
+        raise ValueError("No video IDs provided to unschedule")
+    before = {v["id"]: v for v in inspect_videos(token, cleaned, opener=opener)}
+    updated: list[str] = []
+    errors: list[dict[str, str]] = []
+    for vid in cleaned:
+        cur = before.get(vid)
+        if not cur:
+            errors.append({"id": vid, "error": "Video not found via videos.list"})
+            continue
+        status_obj = _base_status_payload(cur)
+        # Explicitly omit publishAt while keeping privacyStatus=private to clear schedule.
+        try:
+            yt_api_put(
+                "videos",
+                {"part": "status"},
+                {"id": vid, "status": status_obj},
+                token,
+                opener=opener,
+            )
+            updated.append(vid)
+        except Exception as exc:
+            errors.append({"id": vid, "error": str(exc)})
+    after = inspect_videos(token, cleaned, opener=opener)
+    for item in after:
+        if item.get("privacyStatus") != "private" or item.get("publishAt"):
+            errors.append(
+                {
+                    "id": item["id"],
+                    "error": f"Post-update verification failed: privacyStatus={item.get('privacyStatus')} publishAt={item.get('publishAt')}",
+                }
+            )
+    return {"updated": updated, "after": after, "errors": errors}
+
+
+def reschedule_video(
+    token: str,
+    video_id: str,
+    publish_at_iso: str,
+    *,
+    opener: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    vid = video_id.strip()
+    iso = publish_at_iso.strip()
+    if not vid or not iso:
+        raise ValueError("Both video_id and publish_at_iso are required for reschedule")
+    before_list = inspect_videos(token, [vid], opener=opener)
+    if not before_list:
+        raise RuntimeError(f"Video {vid} not found via videos.list")
+    status_obj = _base_status_payload(before_list[0])
+    status_obj["publishAt"] = iso
+    yt_api_put(
+        "videos",
+        {"part": "status"},
+        {"id": vid, "status": status_obj},
+        token,
+        opener=opener,
+    )
+    after = inspect_videos(token, [vid], opener=opener)
+    return {"updated": vid, "after": after}
+
+
+def delete_private_videos(
+    token: str,
+    video_ids: list[str],
+    *,
+    opener: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    cleaned = [vid.strip() for vid in video_ids if vid.strip()]
+    if not cleaned:
+        raise ValueError("No video IDs provided")
+    for vid in cleaned:
+        if vid in PROTECTED_VIDEO_IDS:
+            raise ValueError(f"Refusing to delete protected video ID: {vid}")
+    current = {v["id"]: v for v in inspect_videos(token, cleaned, opener=opener)}
+    deleted: list[str] = []
+    errors: list[dict[str, str]] = []
+    for vid in cleaned:
+        info = current.get(vid)
+        if not info:
+            errors.append({"id": vid, "error": "Video not found"})
+            continue
+        if info.get("privacyStatus") != "private":
+            errors.append({"id": vid, "error": f"Refusing to delete non-private video ({info.get('privacyStatus')})"})
+            continue
+        try:
+            status = yt_api_delete("videos", {"id": vid}, token, opener=opener)
+            deleted.append(vid)
+            print(f"DELETED PRIVATE {vid} (HTTP {status})")
+        except Exception as exc:
+            errors.append({"id": vid, "error": str(exc)})
+    return {"deleted": deleted, "errors": errors}
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="YouTube channel probe & duplicate cleanup")
+    parser = argparse.ArgumentParser(description="YouTube channel probe, schedule admin & duplicate cleanup")
     parser.add_argument(
         "--action",
         required=True,
-        choices=["probe", "plan_dedupe", "delete_duplicates"],
+        choices=["probe", "plan_dedupe", "delete_duplicates", "inspect", "unschedule", "reschedule", "delete_private"],
     )
     parser.add_argument("--since", default=DEFAULT_SINCE, help="Start AST date YYYY-MM-DD")
     parser.add_argument("--until", default=DEFAULT_UNTIL, help="End AST date YYYY-MM-DD")
     parser.add_argument("--delete-ids", default="", help="Comma-separated video IDs to delete")
     parser.add_argument("--confirm-delete", action="store_true", help="Actually execute videos.delete")
+    parser.add_argument("--video-ids", default="", help="Comma-separated video IDs for inspect/unschedule/reschedule/delete_private")
+    parser.add_argument("--publish-at", default="", help="ISO-8601 publishAt timestamp for reschedule")
+    parser.add_argument("--check-ids", default="", help="Comma-separated video IDs to inspect after the action")
     args = parser.parse_args(argv)
 
     token = refresh_access_token(token_env="YT_REFRESH_TOKEN")
+
+    if args.action == "inspect":
+        vids = [x.strip() for x in args.video_ids.split(",") if x.strip()]
+        res = inspect_videos(token, vids)
+        print("=== VIDEO STATUS ===")
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.action == "unschedule":
+        vids = [x.strip() for x in args.video_ids.split(",") if x.strip()]
+        res = unschedule_videos(token, vids)
+        print("=== UNSCHEDULE RESULT ===")
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        if args.check_ids.strip():
+            check_vids = [x.strip() for x in args.check_ids.split(",") if x.strip()]
+            print("=== CHECK VIDEO STATUS ===")
+            print(json.dumps(inspect_videos(token, check_vids), indent=2, ensure_ascii=False))
+        return 1 if res.get("errors") else 0
+
+    if args.action == "reschedule":
+        vids = [x.strip() for x in args.video_ids.split(",") if x.strip()]
+        if len(vids) != 1:
+            raise ValueError("reschedule requires exactly one video ID in --video-ids")
+        res = reschedule_video(token, vids[0], args.publish_at)
+        print("=== RESCHEDULE RESULT ===")
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        if args.check_ids.strip():
+            check_vids = [x.strip() for x in args.check_ids.split(",") if x.strip()]
+            print("=== CHECK VIDEO STATUS ===")
+            print(json.dumps(inspect_videos(token, check_vids), indent=2, ensure_ascii=False))
+        return 0
+
+    if args.action == "delete_private":
+        vids = [x.strip() for x in args.video_ids.split(",") if x.strip()]
+        res = delete_private_videos(token, vids)
+        print("=== DELETE PRIVATE RESULT ===")
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        if args.check_ids.strip():
+            check_vids = [x.strip() for x in args.check_ids.split(",") if x.strip()]
+            print("=== CHECK VIDEO STATUS ===")
+            print(json.dumps(inspect_videos(token, check_vids), indent=2, ensure_ascii=False))
+        return 1 if res.get("errors") else 0
+
     probe = probe_token_channels(token)
     print("=== PRIMARY TOKEN (YT_REFRESH_TOKEN) CHANNEL PROBE ===")
     print(json.dumps(probe, indent=2, ensure_ascii=False))
