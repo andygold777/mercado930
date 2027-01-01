@@ -83,3 +83,13 @@ Logs: `journalctl -u mercado930-welcome-funnel.service -f`
 - Canal: `https://t.me/mercado930`
 
 Solo educativo. No es asesoría financiera.
+
+## Guía gratuita por referido
+
+- `/guia`, `/start guia` o el botón de la guía en `/start` crea un enlace personal de invitación a `@mercado930` y lo reutiliza.
+- `/mireferido` muestra el avance.
+- El bot recibe `chat_member`. Cuando 1 persona nueva entra con ese enlace, envía automáticamente `bot/assets/guia_5_reglas_zuri.pdf` por privado, una sola vez.
+- Cualquier miembro del canal puede usar el mismo flujo. Si no se puede crear el enlace del canal, se ofrece un enlace alternativo al bot; solo cuenta cuando la persona nueva se une al canal.
+- Datos en la base de eventos de Telegram (`/var/lib/mercado930/telegram_events.sqlite` en el VPS): `referrals`, `referral_links`, `referral_channel_members` y `referral_pending`.
+- El bot debe ser administrador del canal con permiso para invitar usuarios.
+- Para regenerar el documento: instalar `weasyprint` y `Pillow` y ejecutar `python3 automation/build_referral_guide.py`.

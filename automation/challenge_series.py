@@ -780,6 +780,8 @@ def build_challenge_youtube_metadata_es(
         "",
         f"Sesión en vivo de Coach Zuri (@vectorgames_):\nhttps://www.youtube.com/watch?v={vid}",
         "",
+        "Guía gratis: las 5 reglas de Zuri, en el Telegram del perfil",
+        "",
         AFFILIATE_DISCLOSURE_ES,
         DEMO_DISCLAIMER_ES,
         "#Shorts #Mercado930 #VectorGames #RetoDemo500 #US30 #NAS100 #AperturaNY",

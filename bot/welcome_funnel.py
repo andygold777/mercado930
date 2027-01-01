@@ -34,6 +34,7 @@ if str(HERE) not in sys.path:
 
 import click_tracker as clicks  # noqa: E402
 import checklist_funnel as checklist  # noqa: E402
+import referral_guide as referrals  # noqa: E402
 
 TOKEN_ENV = "MERCADO930_BOT_TOKEN"
 API_ROOT = "https://api.telegram.org"
@@ -407,6 +408,7 @@ def step_1_message() -> dict[str, Any]:
                     {"text": "Calculadora 1%", "url": CALC_STEP1},
                     {"text": "Calcular /lotaje", "callback_data": "lotaje"},
                 ],
+                [{"text": "Guía gratis: 5 reglas de Coach Zuri", "callback_data": referrals.GUIDE_CALLBACK}],
                 [{"text": "Ver regla de confirmación SPX", "callback_data": "step_2"}],
             ]
         },
@@ -421,6 +423,8 @@ def pinned_channel_message() -> dict[str, Any]:
         "2) Cuenta en Crucial Markets (empieza en demo si prefieres)\n"
         "3) VG Live / SiFi en Whop + calculadora gratuita del 1%\n\n"
         f"Todo en un solo enlace: {EMPIEZA_PINNED_URL}\n\n"
+        "Guía gratis: las 5 reglas de Coach Zuri para la apertura de las 9:30 NY. "
+        "Escribe a @mercado930_bot con /guia e invita a 1 persona nueva al canal para recibirla.\n\n"
         "Algunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\n"
         f"{DISCLAIMER_SHORT}"
     )
@@ -430,6 +434,7 @@ def pinned_channel_message() -> dict[str, Any]:
         "reply_markup": {
             "inline_keyboard": [
                 [{"text": "Abrir guía de 3 pasos", "url": EMPIEZA_PINNED_URL}],
+                [{"text": "Recibir la guía gratis", "url": "https://t.me/mercado930_bot?start=guia"}],
                 [{"text": "Usar bot /start y /lotaje", "url": "https://t.me/mercado930_bot?start=empieza"}],
             ]
         },
@@ -1045,6 +1050,9 @@ def send_step(chat_id: int | str, step: str, token: str | None = None) -> dict[s
 
 
 def handle_update(update: dict[str, Any], token: str | None = None, dry_run: bool = False) -> dict[str, Any] | None:
+    referral_result = referrals.handle(update, token=token, dry_run=dry_run)
+    if referral_result is not None:
+        return referral_result
     planned = route_update(update)
     if not planned:
         return None
@@ -1064,7 +1072,7 @@ def handle_update(update: dict[str, Any], token: str | None = None, dry_run: boo
 
 
 def get_updates(offset: int | None, token: str, timeout: int = 25) -> list[dict[str, Any]]:
-    params = {"timeout": timeout, "allowed_updates": json.dumps(["message", "callback_query"])}
+    params = {"timeout": timeout, "allowed_updates": json.dumps(["message", "callback_query", "chat_member"])}
     if offset is not None:
         params["offset"] = offset
     url = f"{API_ROOT}/bot{token}/getUpdates?{urllib.parse.urlencode(params)}"
@@ -1098,6 +1106,11 @@ def poll_backoff_seconds(consecutive_errors: int, *, reset_error: bool = False) 
 
 
 def poll_forever(token: str, once: bool = False) -> int:
+    try:
+        with referrals.db():
+            pass
+    except Exception as exc:
+        print(f"referral db error: {referrals.safe_error(exc, token)}", file=sys.stderr)
     offset = None
     last_drip = 0.0
     consecutive_errors = 0
@@ -1107,6 +1120,7 @@ def poll_forever(token: str, once: bool = False) -> int:
             try:
                 checklist.run_drip(sender=lambda chat_id, payload: send_payload(chat_id, payload, token=token))
                 process_due_followups(token=token)
+                referrals.retry_pending(token=token)
             except Exception as exc:
                 print(f"drip error: {exc}", file=sys.stderr)
             last_drip = now_mono
