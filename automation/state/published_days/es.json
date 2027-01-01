@@ -1,0 +1,56 @@
+{
+  "2026-12-27": {
+    "video_id": "9Wc9F_vx4XQ",
+    "title": "¿Sigues Entrando en SPX Sin Confirmación?",
+    "title_format_id": "question_hook",
+    "episode_number": 1,
+    "topic": "spx_pairing",
+    "slot": "morning_open",
+    "published_at": "2026-12-27T12:48:32+00:00"
+  },
+  "2026-12-28": {
+    "video_id": "peu9pCEx26c",
+    "title": "Cómo Filtrar Mejor Tus Entradas en SPX",
+    "title_format_id": "execution_habit",
+    "episode_number": 2,
+    "topic": "spx_pairing",
+    "slot": "morning_open",
+    "published_at": "2026-12-28T12:48:48+00:00"
+  },
+  "2026-12-29": {
+    "video_id": "NZkUXK3VfYc",
+    "title": "Análisis en Vivo: Emparejar SPX con Confirmación de NAS100",
+    "title_format_id": "live_chart_note",
+    "episode_number": 3,
+    "topic": "spx_pairing",
+    "slot": "morning_open",
+    "published_at": "2026-12-29T12:48:58+00:00"
+  },
+  "2026-12-30": {
+    "video_id": "Hc2tLWA_-Gg",
+    "title": "SPX Solo vs Señales Emparejadas a las 9:30",
+    "title_format_id": "contrast_vs",
+    "episode_number": 4,
+    "topic": "spx_pairing",
+    "slot": "morning_open",
+    "published_at": "2026-12-30T15:13:48+00:00"
+  },
+  "2026-12-31": {
+    "video_id": "vZB7H9k9LDo",
+    "title": "SPX Solo vs Señales Emparejadas a las 9:30",
+    "title_format_id": "contrast_vs",
+    "episode_number": 5,
+    "topic": "spx_pairing",
+    "slot": "morning_open",
+    "published_at": "2026-12-31T12:48:14+00:00"
+  },
+  "2027-01-01": {
+    "video_id": "URP5Du7WvPE",
+    "title": "Emparejar SPX con Confirmación de NAS100 (Clase en Vivo SPX)",
+    "title_format_id": "compact_tip",
+    "episode_number": 6,
+    "topic": "spx_pairing",
+    "slot": "morning_open",
+    "published_at": "2027-01-01T12:47:48+00:00"
+  }
+}

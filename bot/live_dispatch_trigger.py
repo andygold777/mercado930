@@ -233,17 +233,41 @@ def slot_for_time(now: dt.datetime, override: str = "") -> str:
     return "evening_zuri"
 
 
+MERCADO930_CHANNEL_ID = "UCMMRqgos55yR-7Eu-t7Fd7A"
+
+
+def mercado930_posted_today(today: dt.date, getter=None) -> bool:
+    """Return True if the Mercado 930 YouTube RSS feed already shows an upload today (AST)."""
+    getter = getter or http_get
+    try:
+        xml_text = getter(RSS_FEED.format(channel_id=MERCADO930_CHANNEL_ID))
+        root = ET.fromstring(xml_text)
+        feed_cid = (root.findtext("yt:channelId", default="", namespaces=ATOM_NS) or "").strip()
+        feed_title = (root.findtext("a:title", default="", namespaces=ATOM_NS) or "").strip().lower()
+        if feed_cid and feed_cid != MERCADO930_CHANNEL_ID:
+            return False
+        if "vector games" in feed_title:
+            return False
+        entries = parse_rss_entries(xml_text)
+    except Exception:
+        return False
+    return bool(todays_rss_entries(entries, today))
+
+
 def already_dispatched(state: dict, date_str: str, video_id: str, slot: str = "") -> bool:
     day = (state.get("dates") or {}).get(date_str) or {}
+    if not isinstance(day, dict):
+        return False
+    # Strictly 1 Spanish Short per day on YouTube: once any slot was dispatched today, block further dispatches.
+    if day.get("dispatched"):
+        return True
     slots = day.get("slots") or {}
-    if slot:
-        return bool(slots.get(slot))
+    if slot and slots.get(slot):
+        return True
     video_ids = day.get("video_ids") or []
     if video_id and video_id in video_ids:
         return True
     if video_id == FALLBACK_VIDEO_ID and day.get("fallback"):
-        return True
-    if day.get("dispatched") and not slots:
         return True
     return False
 
@@ -452,7 +476,10 @@ def run(argv=None, *, getter=None, poster=None) -> int:
     slot = slot_for_time(now, getattr(args, "slot", "") or "")
     state = load_state(path)
     if not args.force and already_dispatched(state, date_str, "", slot=slot):
-        log(f"skip: already dispatched {slot} for {date_str}")
+        log(f"skip: already dispatched for {date_str} (1/day guard, slot={slot})")
+        return 0
+    if not args.force and mercado930_posted_today(now.date(), getter=getter):
+        log(f"skip: Mercado 930 YouTube RSS already has an upload for {date_str} (1/day guard)")
         return 0
     if not args.force and slot == "midday_recap":
         viral_state = path.parent / f"viral_dispatch_{date_str}.json"
