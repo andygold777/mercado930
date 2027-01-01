@@ -702,6 +702,8 @@ def build_multiclip_youtube_metadata(
     lines.append("")
     lines.append("Guía de 3 pasos en el perfil:\nhttps://andygold777.github.io/mercado930/empieza/")
     lines.append("")
+    lines.append("Guía gratis: las 5 reglas de Zuri, en el Telegram del perfil")
+    lines.append("")
     lines.append(AFFILIATE_DISCLOSURE_ES)
     lines.append(EDUCATIONAL_DISCLAIMER_ES)
     lines.append("#Shorts #Mercado930 #VectorGames #AperturaNY #SPX #NAS100 #US30 #TradingEnVivo")
