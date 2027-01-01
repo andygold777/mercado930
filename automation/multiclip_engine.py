@@ -2966,6 +2966,96 @@ def _find_editorial_residual_english(text_es: str) -> list[str]:
     return leaks
 
 
+VALID_HOOK_TYPES: tuple[str, ...] = ("question", "mistake", "countdown", "contradiction")
+
+_WEAK_OPENING_RE = re.compile(
+    r"^\s*(?:hola|buenos\s+d[ií]as|buenas\s+tardes|bienvenidos|en\s+este\s+video|"
+    r"hoy\s+vamos\s+a\s+ver|saludos|hey\s+guys|hello|welcome\s+back|"
+    r"in\s+this\s+video|today\s+we\s+are\s+going\s+to)\b",
+    re.IGNORECASE,
+)
+
+_SPANISH_LEAK_RE = re.compile(
+    r"\b(?:por\s+qu[eé]|c[oó]mo|cu[aá]ndo|d[oó]nde|siempre|nunca|dinero|cuenta|"
+    r"cuentas|mercado|entrada|entradas|vela|velas|riesgo|operar|opera|ganancias|"
+    r"p[eé]rdida|perfil|gratis|educativo|ma[nñ]ana|esperar|confirmaci[oó]n|"
+    r"empareja|emparejar|trampa|queman|regla|lecci[oó]n|t[uú]|tu\s+cuenta)\b|[¿¡ñáéíóúü]",
+    re.IGNORECASE,
+)
+
+EN_AFFILIATE_DISCLOSURE = (
+    "Some links are affiliate links, and I may earn a commission at no extra cost to you."
+)
+
+
+def _find_editorial_residual_spanish(text: str) -> list[str]:
+    """Return Spanish leak tokens found in English-only copy/captions."""
+    if not text:
+        return []
+    return [m.group(0) for m in _SPANISH_LEAK_RE.finditer(text)]
+
+
+def suggest_next_hook_types(ledger: dict[str, Any] | None, count: int = 3) -> list[str]:
+    """Rotate hook_type daily (question / mistake / countdown / contradiction) with no same-day repeats."""
+    recent: list[str] = []
+    if isinstance(ledger, dict):
+        days = ledger.get("days") or {}
+        for day_key in sorted(days.keys()):
+            entries = days.get(day_key) or []
+            if isinstance(entries, list):
+                for e in entries:
+                    if isinstance(e, dict):
+                        ht = str(e.get("hook_type") or "").strip().lower()
+                        if ht in VALID_HOOK_TYPES:
+                            recent.append(ht)
+    start_idx = 0
+    if recent:
+        last_ht = recent[-1]
+        start_idx = (VALID_HOOK_TYPES.index(last_ht) + 1) % len(VALID_HOOK_TYPES)
+    out: list[str] = []
+    for i in range(max(1, min(count, len(VALID_HOOK_TYPES)))):
+        out.append(VALID_HOOK_TYPES[(start_idx + i) % len(VALID_HOOK_TYPES)])
+    return out
+
+
+def build_en_tiktok_metadata(
+    clip_spec: dict[str, Any],
+    *,
+    cta_line: str = "Free 1% risk calculator & live session links in profile.",
+) -> dict[str, str]:
+    """Build compliant English-only title & caption for TikTok EN via Buffer (zero Spanish, zero hype)."""
+    hook = str(clip_spec.get("hook_en") or "").strip()
+    lesson = str(clip_spec.get("lesson_en") or "").strip()
+    apply_en = str(clip_spec.get("apply_tomorrow_en") or "").strip()
+    if not hook:
+        raise ValueError("EN render requires non-empty hook_en")
+    for label, val in (("hook_en", hook), ("lesson_en", lesson), ("apply_tomorrow_en", apply_en)):
+        if val and _PROFIT_PROMISE_RE.search(val):
+            raise ValueError(f"Profit promise detected in {label}")
+        leaks = _find_editorial_residual_spanish(val)
+        if leaks:
+            raise ValueError(f"Spanish leak in {label}: {leaks[:4]}")
+    title = hook[:95]
+    parts = [hook]
+    if lesson:
+        parts.append(f"Key rule: {lesson}")
+    if apply_en:
+        parts.append(f"Next 9:30 AM NY Open: {apply_en}")
+    parts.append(cta_line)
+    parts.append(EN_AFFILIATE_DISCLOSURE)
+    parts.append("Educational only.")
+    caption = "\n\n".join(parts)
+    leaks = _find_editorial_residual_spanish(caption)
+    if leaks:
+        raise ValueError(f"Spanish leak in EN caption: {leaks[:4]}")
+    return {
+        "title": title,
+        "caption": caption,
+        "hook_type": str(clip_spec.get("hook_type") or "mistake").strip().lower(),
+        "lang": "en",
+    }
+
+
 def validate_edit_plan(plan: dict[str, Any]) -> list[str]:
     """Validate an Edit Plan JSON dict. Returns a list of error strings (empty = valid)."""
     errors: list[str] = []
@@ -3061,6 +3151,70 @@ def validate_edit_plan(plan: dict[str, Any]) -> list[str]:
                 comp_issues = find_incomplete_caption_issues([txt], allow_single_word=False)
                 for ci in comp_issues:
                     errors.append(f"{prefix}:caption[{j}]:incomplete_caption:{ci}")
+
+        # Growth hook & opening validation
+        ht = str(c.get("hook_type") or "").strip().lower()
+        if ht and ht not in VALID_HOOK_TYPES:
+            errors.append(f"{prefix}:invalid_hook_type:{ht}")
+
+        hook_es_val = str(c.get("hook_es") or "").strip()
+        if hook_es_val:
+            if _WEAK_OPENING_RE.search(hook_es_val):
+                errors.append(f"{prefix}:weak_opening_hook_es")
+            if len(hook_es_val) > 85:
+                errors.append(f"{prefix}:hook_es_too_long({len(hook_es_val)})")
+
+        if "cold_open_s" in c and c.get("cold_open_s") is not None:
+            try:
+                co = float(c["cold_open_s"])
+                if not (0.0 <= co <= 4.5):
+                    errors.append(f"{prefix}:invalid_cold_open_s({co})")
+            except (TypeError, ValueError):
+                errors.append(f"{prefix}:non_numeric_cold_open_s")
+
+        # Require first caption to land within the first 2.0s (no dead opening / slow fade)
+        if isinstance(caps, list) and caps and isinstance(caps[0], dict):
+            try:
+                first_cs = float(caps[0].get("start_s", 0.0))
+                if first_cs > 2.0:
+                    errors.append(f"{prefix}:dead_opening_first_caption_at({first_cs:.2f}s)")
+            except (TypeError, ValueError):
+                pass
+
+        # Optional English render path validation (zero Spanish leaks, zero hype)
+        if c.get("render_en") or str(c.get("lang") or "").strip().lower() == "en":
+            for en_req in ("hook_en", "lesson_en", "captions_en"):
+                if c.get(en_req) in (None, "", []):
+                    errors.append(f"{prefix}:missing_{en_req}_for_en_render")
+            for en_field in ("hook_en", "lesson_en", "apply_tomorrow_en", "loop_bridge_en"):
+                ev = str(c.get(en_field) or "").strip()
+                if ev:
+                    if _PROFIT_PROMISE_RE.search(ev):
+                        errors.append(f"{prefix}:profit_promise_in_{en_field}")
+                    if en_field == "hook_en" and _WEAK_OPENING_RE.search(ev):
+                        errors.append(f"{prefix}:weak_opening_hook_en")
+                    sp_leaks = _find_editorial_residual_spanish(ev)
+                    if sp_leaks:
+                        errors.append(f"{prefix}:spanish_leak_in_{en_field}:{sp_leaks[:4]}")
+            en_caps = c.get("captions_en")
+            if isinstance(en_caps, list):
+                if en_caps and isinstance(en_caps[0], dict):
+                    try:
+                        if float(en_caps[0].get("start_s", 0.0)) > 2.0:
+                            errors.append(f"{prefix}:dead_opening_first_en_caption")
+                    except (TypeError, ValueError):
+                        pass
+                for j, cap in enumerate(en_caps):
+                    if not isinstance(cap, dict):
+                        continue
+                    etxt = str(cap.get("text") or "").strip()
+                    if not etxt:
+                        errors.append(f"{prefix}:caption_en[{j}]:empty_text")
+                    if _PROFIT_PROMISE_RE.search(etxt):
+                        errors.append(f"{prefix}:caption_en[{j}]:profit_promise")
+                    sp_leaks = _find_editorial_residual_spanish(etxt)
+                    if sp_leaks:
+                        errors.append(f"{prefix}:caption_en[{j}]:spanish_leak:{sp_leaks[:4]}")
 
     return errors
 
@@ -3420,9 +3574,9 @@ def render_from_edit_plan(
             template=template,
             work=work,
             out_mp4=work / "zuri_body.mp4",
-            show_hook_flash=(mode != "host_zuri_clip"),
-            show_teaser=(mode != "host_zuri_clip"),
-            end_hold_s=(0.0 if mode == "host_zuri_clip" else 1.5),
+            show_hook_flash=(mode != "host_zuri_clip" or bool(spec.get("cold_open_at_zero", False))),
+            show_teaser=(mode != "host_zuri_clip" or bool(spec.get("loop_ending", False))),
+            end_hold_s=(0.0 if (mode == "host_zuri_clip" or bool(spec.get("loop_ending", False))) else 1.5),
             audio_end_fade_s=float(spec.get("audio_end_fade_s", 0.28)),
         )
 
@@ -3452,8 +3606,32 @@ def render_from_edit_plan(
                 apply_tomorrow=outro_copy["apply_tomorrow"],
             )
             intro_seg, intro_dur = _render_avatar_segment_with_overlay(intro_path, intro_ov, work / "part_intro.mp4")
-            outro_seg, outro_dur = _render_avatar_segment_with_overlay(outro_path, outro_ov, work / "part_outro.mp4")
-            _concat_segments_clean([intro_seg, zuri_body_mp4, outro_seg], final_mp4)
+            cold_open_s = float(spec.get("cold_open_s", 3.0 if spec.get("cold_open_at_zero", False) else 0.0))
+            loop_ending = bool(spec.get("loop_ending", False))
+            parts_to_concat: list[Path] = []
+            if cold_open_s > 0.0 and body_dur_s > cold_open_s + 4.0:
+                cold_seg = work / "part_cold_open.mp4"
+                body_rest = work / "part_body_rest.mp4"
+                zlc._run([
+                    "ffmpeg", "-y", "-i", str(zuri_body_mp4),
+                    "-t", f"{cold_open_s:.3f}",
+                    "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                    str(cold_seg),
+                ], timeout=120)
+                zlc._run([
+                    "ffmpeg", "-y", "-ss", f"{cold_open_s:.3f}", "-i", str(zuri_body_mp4),
+                    "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                    str(body_rest),
+                ], timeout=120)
+                parts_to_concat.extend([cold_seg, intro_seg, body_rest])
+            else:
+                parts_to_concat.extend([intro_seg, zuri_body_mp4])
+            if not loop_ending:
+                outro_seg, outro_dur = _render_avatar_segment_with_overlay(outro_path, outro_ov, work / "part_outro.mp4")
+                parts_to_concat.append(outro_seg)
+            _concat_segments_clean(parts_to_concat, final_mp4)
         else:
             shutil.copy2(zuri_body_mp4, final_mp4)
 
@@ -3481,6 +3659,10 @@ def render_from_edit_plan(
             "end_s": end_s,
             "top_panel": top_panel,
             "bottom_panel": bottom_panel,
+            "hook_type": str(spec.get("hook_type") or "").strip().lower() or None,
+            "cold_open_at_zero": bool(spec.get("cold_open_at_zero", False)),
+            "loop_ending": bool(spec.get("loop_ending", False)),
+            "en_metadata": build_en_tiktok_metadata(spec) if spec.get("render_en") else None,
             "hook_es": hook_es,
             "lesson_es": lesson_es,
             "apply_tomorrow_es": apply_es,
