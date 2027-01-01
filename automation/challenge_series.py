@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import difflib
 import datetime as dt
 import json
 import math
@@ -56,6 +57,10 @@ import zuri_live_clipper as zlc  # noqa: E402
 W = 1080
 H = 1920
 FPS = 30
+
+PIP_SIZE = 136
+PIP_X = W - 40 - PIP_SIZE
+PIP_Y = 24
 
 DEFAULT_SSH_HOST = "trade4me-vps"
 DEFAULT_STATS_CMD = "node /opt/vg-sniper/stats.mjs --footage"
@@ -905,6 +910,132 @@ async def _edge_tts_stream(
     return words
 
 
+_SPOKEN_MONEY_RE = re.compile(
+    r"(?P<sign>[-+−])?\$(?P<whole>\d{1,3}(?:,\d{3})+(?!\d)|\d+)"
+    r"(?:\.(?P<cents>\d{1,2})(?!\d))?"
+)
+
+
+def _speak_money(match: re.Match[str], lang: str) -> str:
+    sign = match.group("sign") or ""
+    dollars = int(match.group("whole").replace(",", ""))
+    raw_cents = match.group("cents")
+    cents = int(raw_cents.ljust(2, "0")) if raw_cents else 0
+    if lang == "es":
+        dollar_txt = f"{dollars} {'dólar' if dollars == 1 else 'dólares'}"
+        cent_txt = f"{cents} {'centavo' if cents == 1 else 'centavos'}"
+        connector = "con"
+        prefix = "menos " if sign in {"-", "−"} else ("más " if sign == "+" else "")
+    else:
+        dollar_txt = f"{dollars} {'dollar' if dollars == 1 else 'dollars'}"
+        cent_txt = f"{cents} {'cent' if cents == 1 else 'cents'}"
+        connector = "and"
+        prefix = "minus " if sign in {"-", "−"} else ("plus " if sign == "+" else "")
+    return prefix + dollar_txt + (f" {connector} {cent_txt}" if cents else "")
+
+
+def build_challenge_tts_text(script: str, *, lang: str = "es") -> str:
+    """Return speech-only text; the original script remains the on-screen caption text."""
+    return _SPOKEN_MONEY_RE.sub(lambda m: _speak_money(m, lang), script)
+
+
+def _alignment_chars(text: str) -> str:
+    return "".join(ch for ch in text.casefold() if ch.isalnum())
+
+
+def map_tts_boundaries_to_captions(
+    script: str,
+    spoken_words: list[dict[str, Any]],
+    *,
+    lang: str = "es",
+) -> list[dict[str, Any]]:
+    """Map expanded speech timings back onto the original display tokens."""
+    # Each whitespace-separated display token keeps its written currency notation.
+    display = [tok for tok in script.split() if tok]
+    spoken = [build_challenge_tts_text(tok, lang=lang) for tok in display]
+
+    ref_chars: list[str] = []
+    ref_owner: list[int] = []
+    for i, tok in enumerate(spoken):
+        for ch in _alignment_chars(tok):
+            ref_chars.append(ch)
+            ref_owner.append(i)
+
+    tts_chars: list[str] = []
+    tts_times: list[tuple[float, float]] = []
+    tts_owner: list[int] = []
+    for j, w in enumerate(spoken_words):
+        chars = _alignment_chars(str(w["text"]))
+        start, end = float(w["start"]), float(w["end"])
+        for k, ch in enumerate(chars):
+            tts_chars.append(ch)
+            tts_times.append((
+                start + (end - start) * k / len(chars),
+                start + (end - start) * (k + 1) / len(chars),
+            ))
+            tts_owner.append(j)
+
+    aligned: dict[int, int] = {}
+    matcher = difflib.SequenceMatcher(None, ref_chars, tts_chars, autojunk=False)
+    for block in matcher.get_matching_blocks():
+        for k in range(block.size):
+            aligned[block.a + k] = block.b + k
+
+    expected = len(ref_chars)
+    if expected and len(aligned) / expected < 0.95:
+        raise RuntimeError("Could not align spoken narration to caption text")
+
+    out: list[dict[str, Any]] = []
+    # Preserve unchanged multiword TTS boundaries where the service grouped them.
+    groups: list[dict[str, Any]] = []
+    for i, tok in enumerate(display):
+        idxs = [k for k, owner in enumerate(ref_owner) if owner == i]
+        if not idxs:
+            continue
+        mapped = [aligned[k] for k in idxs if k in aligned]
+        money = "$" in tok and bool(_SPOKEN_MONEY_RE.search(tok))
+        # Drop sentence punctuation surrounding captions, retaining signs and decimals.
+        if money:
+            m = _SPOKEN_MONEY_RE.search(tok)
+            assert m is not None
+            text = tok[:m.start()].lstrip("¿¡([{\"'«“") + m.group(0) + tok[m.end():]
+            text = text.rstrip(".,;:!?)]}»”")
+        else:
+            text = tok.strip("¿¡.,;:!?()[]{}\"«»“”'")
+        if not text:
+            continue
+        groups.append({
+            "text": text,
+            "money": money,
+            "start": tts_times[mapped[0]][0] if mapped else None,
+            "end": tts_times[mapped[-1]][1] if mapped else None,
+            "first": tts_owner[mapped[0]] if mapped else None,
+            "last": tts_owner[mapped[-1]] if mapped else None,
+        })
+
+    # Fill any unmatched single token from its neighbours.
+    for i, g in enumerate(groups):
+        if g["start"] is None:
+            prev = next((groups[j]["end"] for j in range(i - 1, -1, -1) if groups[j]["end"] is not None), 0.0)
+            nxt = next((groups[j]["start"] for j in range(i + 1, len(groups)) if groups[j]["start"] is not None), prev + 0.1)
+            g["start"] = float(prev)
+            g["end"] = max(float(prev) + 0.01, float(nxt))
+
+    for i, g in enumerate(groups):
+        prev_g = groups[i - 1] if i else None
+        if (
+            out and prev_g is not None
+            and not g["money"] and not prev_g["money"]
+            and g["first"] is not None
+            and prev_g["last"] == g["first"]
+        ):
+            out[-1]["text"] += " " + g["text"]
+            out[-1]["end"] = float(g["end"])
+            continue
+        out.append({"start": float(g["start"]), "end": float(g["end"]), "text": g["text"]})
+    return out
+
+
 def group_word_boundaries_to_cues(
     words: list[dict[str, Any]],
     *,
@@ -955,7 +1086,13 @@ def synthesize_challenge_tts(
     """Synthesize male narration via edge-tts and return exact WordBoundary caption cues."""
     voice = TTS_VOICE_ES if lang == "es" else TTS_VOICE_EN
     use_rate = rate or (TTS_RATE_ES if lang == "es" else TTS_RATE_EN)
-    words = asyncio.run(_edge_tts_stream(script, voice=voice, rate=use_rate, out_mp3=out_mp3))
+    tts_text = build_challenge_tts_text(script, lang=lang)
+    spoken_words = asyncio.run(_edge_tts_stream(tts_text, voice=voice, rate=use_rate, out_mp3=out_mp3))
+    words = (
+        map_tts_boundaries_to_captions(script, spoken_words, lang=lang)
+        if tts_text != script
+        else spoken_words
+    )
     dur_s = float(
         subprocess.check_output(
             [
@@ -968,6 +1105,7 @@ def synthesize_challenge_tts(
     cues = group_word_boundaries_to_cues(words)
     return {
         "mp3": str(out_mp3),
+        "tts_text": tts_text,
         "voice": voice,
         "rate": use_rate,
         "duration_s": dur_s,
@@ -1477,7 +1615,7 @@ def _draw_rules_checklist(
             draw.ellipse([(cx_c - 15, cy_c - 15), (cx_c + 15, cy_c + 15)], outline=(100, 116, 139), width=2)
             txt_col = (148, 163, 184)
         draw.text((x0 + 74, row_y + 16), label, font=f_item, fill=txt_col)
-        row_y += 70
+        row_y += max(70, (y1 - y0 - 66 - 74) // 2)
 
 
 def _draw_burned_in_captions(
@@ -1485,7 +1623,7 @@ def _draw_burned_in_captions(
     *,
     cues: list[dict[str, Any]],
     t_s: float,
-    y_center: int = 1495,
+    y_center: int = 1240,
 ) -> None:
     """Draw word-highlighted burned-in captions matching the spoken TTS narration."""
     active_cue = None
@@ -1496,30 +1634,36 @@ def _draw_burned_in_captions(
     if active_cue is None:
         return
 
-    f_cap = _get_font("bold", 42)
+    # Keep captions centered and clear of the Shorts action buttons on the right.
     words = active_cue["words"]
-    # Wrap words into 1 or 2 balanced lines (max width 920px)
-    lines: list[list[dict[str, Any]]] = [[]]
-    cur_w = 0.0
-    max_w = 900.0
-    space_w = draw.textbbox((0, 0), " ", font=f_cap)[2]
-    for w in words:
-        wb = draw.textbbox((0, 0), w["text"], font=f_cap)
-        ww = wb[2] - wb[0]
-        if lines[-1] and cur_w + space_w + ww > max_w:
-            lines.append([w])
-            cur_w = ww
-        else:
-            lines[-1].append(w)
-            cur_w = (cur_w + space_w + ww) if len(lines[-1]) > 1 else ww
+    max_w = 820.0
 
-    line_h = 56
+    def text_width(text: str, font: ImageFont.FreeTypeFont) -> float:
+        return float(draw.textlength(text, font=font))
+
+    for size in range(54, 37, -2):
+        f_cap = _get_font("bold", size)
+        lines: list[list[dict[str, Any]]] = [[]]
+        cur_w = 0.0
+        space_w = text_width(" ", f_cap)
+        for w in words:
+            ww = text_width(w["text"], f_cap)
+            if lines[-1] and cur_w + space_w + ww > max_w:
+                lines.append([w])
+                cur_w = ww
+            else:
+                lines[-1].append(w)
+                cur_w = (cur_w + space_w + ww) if len(lines[-1]) > 1 else ww
+        if len(lines) <= 2 and all(text_width(w["text"], f_cap) <= max_w for w in words):
+            break
+
+    line_h = size + 14
     total_h = len(lines) * line_h + 26
     # Compute widest line for pill backdrop
     widest = 0.0
     line_widths: list[float] = []
     for ln in lines:
-        lw = sum(draw.textbbox((0, 0), w["text"], font=f_cap)[2] for w in ln) + space_w * max(0, len(ln) - 1)
+        lw = sum(text_width(w["text"], f_cap) for w in ln) + space_w * max(0, len(ln) - 1)
         line_widths.append(lw)
         widest = max(widest, lw)
 
@@ -1543,7 +1687,7 @@ def _draw_burned_in_captions(
             # Subtle shadow
             draw.text((cur_x + 2, cur_y + 2), w["text"], font=f_cap, fill=(0, 0, 0, 180))
             draw.text((cur_x, cur_y), w["text"], font=f_cap, fill=col)
-            cur_x += draw.textbbox((0, 0), w["text"], font=f_cap)[2] + space_w
+            cur_x += text_width(w["text"], f_cap) + space_w
         cur_y += line_h
 
 
@@ -1601,7 +1745,7 @@ def _render_challenge_frame(
     badge_right = f"{date_lbl} · {sym}"
     b2 = draw.textbbox((0, 0), badge_right, font=f_pill)
     b2w = b2[2] - b2[0] + 30
-    right_anchor = (W - 174) if has_pip_corner else (W - 42)
+    right_anchor = (PIP_X - 14) if has_pip_corner else (W - 42)
     draw.rounded_rectangle(
         [(right_anchor - b2w, 34), (right_anchor, 78)],
         radius=16,
@@ -1612,7 +1756,7 @@ def _render_challenge_frame(
     draw.text((right_anchor - b2w + 15, 43), badge_right, font=f_pill, fill=(224, 242, 254))
 
     if has_pip_corner:
-        draw.ellipse([(W - 42 - 118, 30), (W - 40, 150)], outline=(245, 158, 11, 220), width=3)
+        draw.ellipse([(PIP_X - 2, PIP_Y - 2), (PIP_X + PIP_SIZE + 2, PIP_Y + PIP_SIZE + 2)], outline=(245, 158, 11, 220), width=3)
 
     # 2. Big Cold-Open Hook Headline (live immediately at t = 0.0 s)
     f_hook = _get_font("bold", 42)
@@ -1624,9 +1768,11 @@ def _render_challenge_frame(
             else f"WHAT HAPPENS ON DAY {day_n + 1}? · 9:30 NY"
         )
     # Fit hook text nicely within safe width
-    max_hook_w = (W - 210) if has_pip_corner else (W - 84)
-    if draw.textbbox((0, 0), hook_txt, font=f_hook)[2] > max_hook_w:
-        f_hook = _get_font("bold", 35)
+    max_hook_w = (PIP_X - 42 - 18) if has_pip_corner else (W - 84)
+    for hook_size in range(42, 23, -1):
+        f_hook = _get_font("bold", hook_size)
+        if draw.textlength(hook_txt, font=f_hook) <= max_hook_w:
+            break
     hook_col = (248, 250, 252) if t_s < t_cta else (253, 224, 71)
     draw.text((42, 98), hook_txt, font=f_hook, fill=hook_col)
 
@@ -1642,14 +1788,14 @@ def _render_challenge_frame(
 
     cards_spec = (
         [
-            ("SALDO", f"${disp_bal:.2f}", "DEMO REAL", (248, 250, 252)),
+            ("SALDO", f"${disp_bal:.2f}", "CUENTA DEMO", (248, 250, 252)),
             ("HOY", _fmt_signed_usd(day_usd), _fmt_signed_pct(day_pct), (248, 113, 113) if is_loss else (74, 222, 128)),
             ("OPERACIONES", f"{taken} / {max_t}", "MÁX. 2/DÍA", (96, 165, 250)),
             ("TOTAL", _fmt_signed_pct(run_pct), "DESDE $500", (251, 191, 36) if run_pct < 0 else (74, 222, 128)),
         ]
         if lang == "es"
         else [
-            ("BALANCE", f"${disp_bal:.2f}", "REAL DEMO", (248, 250, 252)),
+            ("BALANCE", f"${disp_bal:.2f}", "DEMO ACCOUNT", (248, 250, 252)),
             ("TODAY", _fmt_signed_usd(day_usd), _fmt_signed_pct(day_pct), (248, 113, 113) if is_loss else (74, 222, 128)),
             ("TRADES", f"{taken} / {max_t}", "MAX 2/DAY", (96, 165, 250)),
             ("TOTAL", _fmt_signed_pct(run_pct), "FROM $500", (251, 191, 36) if run_pct < 0 else (74, 222, 128)),
@@ -1689,8 +1835,8 @@ def _render_challenge_frame(
     f_stat = _get_font("bold", 23)
     _draw_text_centered(draw, W / 2.0, 349, f"●  {status_txt}", f_stat, (236, 253, 245))
 
-    # 5. Main Visual: Animated Real Candlestick Chart (y = 406..1036)
-    chart_box = (42, 406, W - 42, 1036)
+    # 5. Main Visual: Animated Real Candlestick Chart (y = 406..1148)
+    chart_box = (42, 406, W - 42, 1148)
     candles = candle_data.get("candles") or []
     # Smoothly reveal candles across 0..75% of video duration
     chart_reveal = min(1.0, max(0.08, (t_s / max(1.0, total_dur_s * 0.72))))
@@ -1722,46 +1868,48 @@ def _render_challenge_frame(
             exit_time_et=exit_time_et,
         )
 
-    # 6. Middle-Lower Split: Running Equity Curve (left) + Rules Checklist (right) (y = 1054..1346)
+    # 6. Large captions sit directly below the chart, above the lower Shorts UI.
+    _draw_burned_in_captions(draw, cues=cues, t_s=t_s, y_center=1240)
+
+    # 7. Lower split: running equity curve + rules checklist or final CTA
     eq_reveal = min(1.0, max(0.15, (t_s / max(1.0, total_dur_s * 0.58))))
-    _draw_equity_sparkline(
-        draw,
-        box=(42, 1054, 530, 1346),
-        equity_curve=scoreboard.get("equity_curve") or [],
-        reveal_frac=eq_reveal,
-        lang=lang,
-    )
-
-    if t_s < t_rules:
-        chk_n = 1 if t_s >= t_exit else 0
-    elif t_s < t_rules + 1.5:
-        chk_n = 2
+    if t_s < t_cta:
+        _draw_equity_sparkline(
+            draw,
+            box=(42, 1332, 530, 1704),
+            equity_curve=scoreboard.get("equity_curve") or [],
+            reveal_frac=eq_reveal,
+            lang=lang,
+        )
+        if t_s < t_rules:
+            chk_n = 1 if t_s >= t_exit else 0
+        elif t_s < t_rules + 1.5:
+            chk_n = 2
+        else:
+            chk_n = 3
+        _draw_rules_checklist(
+            draw,
+            box=(550, 1332, W - 42, 1704),
+            scoreboard=scoreboard,
+            checked_count=chk_n,
+            lang=lang,
+        )
     else:
-        chk_n = 3
-    _draw_rules_checklist(
-        draw,
-        box=(550, 1054, W - 42, 1346),
-        scoreboard=scoreboard,
-        checked_count=chk_n,
-        lang=lang,
-    )
-
-    # 7. Word-Highlighted Burned-in Captions (y_center = 1480)
-    _draw_burned_in_captions(draw, cues=cues, t_s=t_s, y_center=1480)
-
-    # 8. Single CTA Banner (appears in final ~16% of video)
-    if t_s >= t_cta:
-        cta_top = "EMPIEZA EN 3 PASOS · ENLACE EN EL PERFIL" if lang == "es" else "START IN 3 STEPS · LINK IN PROFILE"
-        cta_url = "andygold777.github.io/mercado930/empieza/" if lang == "es" else "andygold777.github.io/mercado930/start/"
+        # 8. Final CTA fills the lower area once the completed rules have been shown.
         draw.rounded_rectangle(
-            [(72, 1605), (W - 72, 1698)],
-            radius=20,
-            fill=(245, 158, 11, 240),
+            [(72, 1332), (W - 72, 1704)],
+            radius=24,
+            fill=(245, 158, 11, 245),
             outline=(254, 240, 138, 255),
             width=3,
         )
-        _draw_text_centered(draw, W / 2.0, 1617, cta_top, _get_font("bold", 26), (15, 23, 42))
-        _draw_text_centered(draw, W / 2.0, 1656, cta_url, _get_font("mono", 22), (30, 41, 59))
+        cta_top = "EMPIEZA EN 3 PASOS" if lang == "es" else "START IN 3 STEPS"
+        cta_mid = "ENLACE EN EL PERFIL" if lang == "es" else "LINK IN PROFILE"
+        cta_url = "andygold777.github.io/mercado930/empieza/" if lang == "es" else "andygold777.github.io/mercado930/start/"
+        _draw_text_centered(draw, W / 2.0, 1390, cta_top, _get_font("bold", 62), (15, 23, 42))
+        _draw_text_centered(draw, W / 2.0, 1480, cta_mid, _get_font("bold", 38), (15, 23, 42))
+        draw.rounded_rectangle([(108, 1558), (W - 108, 1642)], radius=18, fill=(15, 23, 42, 255))
+        _draw_text_centered(draw, W / 2.0, 1582, cta_url, _get_font("mono", 25), (254, 240, 138))
 
     # 9. Persistent Compliance Footer Pill (visible 0.0 s to end, above mobile safe zone)
     disc = DEMO_DISCLAIMER_ES if lang == "es" else DEMO_DISCLAIMER_EN
@@ -1914,6 +2062,86 @@ def _resolve_optional_reaction_pip(spec: dict[str, Any]) -> Path | None:
     return None
 
 
+# Square crops centered on the face of each reusable portrait reaction loop.
+_REACTION_FACE_CROPS = {
+    "reaction_loop_blazer_02_navy.mp4": (130 / 720, 85 / 1280, 520 / 720),
+    "reaction_loop_blazer_04_black.mp4": (60 / 720, 35 / 1280, 620 / 720),
+}
+
+
+def _load_reaction_pip_frames(pip_src: Path) -> list[Image.Image]:
+    """Decode every reaction frame, crop around the face, and return circular RGBA frames."""
+    probe = subprocess.check_output(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=width,height", "-of", "json", str(pip_src),
+        ],
+        text=True,
+        timeout=30,
+    )
+    stream = json.loads(probe)["streams"][0]
+    sw, sh = int(stream["width"]), int(stream["height"])
+    known = _REACTION_FACE_CROPS.get(Path(pip_src).name)
+    side = min(sw, sh)
+    if known:
+        side = int(round(min(sw * known[2], sw, sh)))
+        x = int(round(sw * known[0]))
+        y = int(round(sh * known[1]))
+    elif sh > sw:
+        # Portraits normally place the face in the upper third.
+        x = (sw - side) // 2
+        y = 0
+    else:
+        x = (sw - side) // 2
+        y = (sh - side) // 2
+    x = max(0, min(sw - side, x))
+    y = max(0, min(sh - side, y))
+    raw = subprocess.check_output(
+        [
+            "ffmpeg", "-v", "error", "-i", str(pip_src), "-an",
+            "-vf", f"fps={FPS},crop={side}:{side}:{x}:{y},scale={PIP_SIZE}:{PIP_SIZE}:flags=lanczos",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ],
+        timeout=120,
+    )
+    frame_bytes = PIP_SIZE * PIP_SIZE * 3
+    mask = Image.new("L", (PIP_SIZE * 4, PIP_SIZE * 4), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, PIP_SIZE * 4 - 1, PIP_SIZE * 4 - 1), fill=255)
+    mask = mask.resize((PIP_SIZE, PIP_SIZE), Image.Resampling.LANCZOS)
+    frames: list[Image.Image] = []
+    for offset in range(0, len(raw) - frame_bytes + 1, frame_bytes):
+        im = Image.frombytes("RGB", (PIP_SIZE, PIP_SIZE), raw[offset:offset + frame_bytes]).convert("RGBA")
+        im.putalpha(mask)
+        frames.append(im)
+    if not frames:
+        return []
+
+    # If the source does not visibly move, omit the corner avatar entirely.
+    import numpy as np
+
+    yy, xx = np.ogrid[:PIP_SIZE, :PIP_SIZE]
+    inside = (xx - PIP_SIZE / 2) ** 2 + (yy - PIP_SIZE / 2) ** 2 < (PIP_SIZE / 2 - 4) ** 2
+    samples = [np.asarray(frames[i].convert("RGB"), dtype=np.float32)[inside] for i in range(0, len(frames), max(1, FPS // 2))]
+    motion = max(
+        (float(np.abs(samples[0] - sample).mean()) for sample in samples[1:]),
+        default=0.0,
+    )
+    if motion < 2.0:
+        return []
+    return frames
+
+
+def _reaction_pip_frame(frames: list[Image.Image], frame_index: int) -> Image.Image:
+    """Play forward and backward so the loop does not jump between its last and first frames."""
+    if len(frames) == 1:
+        return frames[0]
+    period = 2 * (len(frames) - 1)
+    idx = frame_index % period
+    if idx >= len(frames):
+        idx = period - idx
+    return frames[idx]
+
+
 def render_standalone_challenge_episode(
     *,
     spec: dict[str, Any],
@@ -1998,7 +2226,8 @@ def render_standalone_challenge_episode(
     )
 
     pip_src = _resolve_optional_reaction_pip(spec)
-    has_pip = pip_src is not None
+    pip_frames = _load_reaction_pip_frames(pip_src) if pip_src is not None else []
+    has_pip = bool(pip_frames)
 
     # Render animated frames directly into ffmpeg rawvideo pipe
     raw_video = work / f"video_day{day_n}_{lang}.mp4"
@@ -2037,7 +2266,15 @@ def render_standalone_challenge_episode(
                 post_stop_continued=bool(nar["post_stop_continued"]),
                 has_pip_corner=has_pip,
             )
-            proc.stdin.write(frame_img.tobytes())
+            if pip_frames:
+                pip = _reaction_pip_frame(pip_frames, f_idx)
+                frame_img.paste(pip, (PIP_X, PIP_Y), pip)
+                ImageDraw.Draw(frame_img).ellipse(
+                    [(PIP_X - 2, PIP_Y - 2), (PIP_X + PIP_SIZE + 1, PIP_Y + PIP_SIZE + 1)],
+                    outline=(245, 158, 11),
+                    width=3,
+                )
+            proc.stdin.write(frame_img.convert("RGB").tobytes() if frame_img.mode != "RGB" else frame_img.tobytes())
         proc.stdin.close()
         stderr_out = proc.stderr.read().decode("utf-8", errors="ignore") if proc.stderr else ""
         rc = proc.wait(timeout=300)
@@ -2050,38 +2287,7 @@ def render_standalone_challenge_episode(
     out_name = f"challenge_day{day_n:02d}_{scoreboard['episode_date']}_{lang}.mp4"
     final_mp4 = out_dir / out_name
 
-    # Composite small muted non-speaking corner reaction PiP if available
-    if pip_src is not None:
-        pip_size = 116
-        pip_x = W - 42 - pip_size
-        pip_y = 32
-        subprocess.run(
-            [
-                "ffmpeg", "-y",
-                "-i", str(raw_video),
-                "-stream_loop", "-1", "-i", str(pip_src),
-                "-filter_complex",
-                (
-                    f"[1:v]scale={pip_size}:{pip_size}:force_original_aspect_ratio=increase,"
-                    f"crop={pip_size}:{pip_size},format=rgba,"
-                    f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':"
-                    f"a='if(gt(hypot(X-{pip_size/2},Y-{pip_size/2}),{pip_size/2-2}),0,255)'[pip];"
-                    f"[0:v][pip]overlay=x={pip_x}:y={pip_y}:shortest=1,"
-                    f"drawbox=x=0:y=0:w=1:h=1:color=black@0[vout]"
-                ),
-                "-map", "[vout]",
-                "-map", "0:a",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
-                "-c:a", "copy",
-                "-movflags", "+faststart",
-                str(final_mp4),
-            ],
-            capture_output=True,
-            check=True,
-            timeout=180,
-        )
-    else:
-        raw_video.replace(final_mp4)
+    raw_video.replace(final_mp4)
 
     verification = verify_challenge_video(
         final_mp4,
@@ -2096,6 +2302,9 @@ def render_standalone_challenge_episode(
         "lang": lang,
         "narration_script": script,
         "tts_voice": tts["voice"],
+        "tts_text": tts.get("tts_text", script),
+        "captions": tts["cues"],
+        "reaction_pip_animated": has_pip,
         "candle_source": candle_data.get("source"),
         "candle_ticker": candle_data.get("ticker"),
         "candle_count": len(candle_data.get("candles") or []),
