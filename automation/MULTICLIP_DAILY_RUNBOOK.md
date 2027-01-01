@@ -63,3 +63,49 @@ What `run` does automatically:
 2. **Seamless loop ending**: Set `loop_ending: true` and end on a line that naturally leads back into second 0; no full-screen end slate that breaks the loop; keep CTA overlay short in the last ~3 seconds.
 3. **Daily `hook_type` rotation**: Tag every clip with `hook_type` (`question` / `mistake` / `countdown` / `contradiction`) rotated daily via `suggest_next_hook_types`. Recorded automatically in `automation/state/multiclip_published.json` so `automation/weekly_report.py` compares views & retention by `hook_type`.
 4. **EN path for TikTok EN via Buffer**: For verified clips with `render_en: true`, validate English-only captions/title/description (`"Educational only."` + English affiliate disclosure, zero Spanish) via `build_en_tiktok_metadata`.
+
+---
+
+## 5. Free-Traffic Growth Plays (Macro News, Viral Reaction, Winner Recycling)
+
+### Play 1 — Macro News Priority Slot (CPI, NFP, FOMC, PCE, GDP, High-Impact Jobless Claims)
+Before authoring `edit_plan.json`, check whether today is a high-impact US macro day:
+```bash
+/workspace/mercado930-v4-venv/bin/python automation/macro_calendar.py check
+```
+- If `is_macro_news_day: true`:
+  - Replace 1 of the 3 daily slots (keep total strictly `<= 3/day`) with a priority Rank 1 macro-news clip using `macro_calendar.inject_macro_news_priority_slot(plan, macro_clip, max_clips=3)`.
+  - Set `hook_type: "macro_news"`, `cold_open_at_zero: true`, and attach the `macro_news` object returned by `macro_calendar.py`.
+  - Use the searchable Spanish title pattern (e.g. `"CPI hoy: así lo leyó Coach Zuri a las 9:30"`, `"NFP hoy: así lo leyó Coach Zuri a las 9:30"`).
+  - Clip Coach Zuri's real live reaction/framing of the news at 9:30 NY (or, if he did not mention the release directly, a faithful Zuri risk/confirmation rule for high-volatility opens).
+
+### Play 2 — Viral-Trend Reaction Mode (`render_mode: "reaction"`)
+Use this optional slot (at most 1 of the 3 daily clips) when a trading claim is trending on X or YouTube Shorts:
+```bash
+/workspace/mercado930-v4-venv/bin/python automation/viral_trends.py youtube --query "day trading mistake shorts" --limit 8
+# Or rank an X search_posts_all JSON export:
+/workspace/mercado930-v4-venv/bin/python automation/viral_trends.py rank-x --input /tmp/x_posts.json --limit 5
+```
+- **Copyright rule**: NEVER download or repost third-party videos wholesale.
+- Set `render_mode: "reaction"`, `hook_type: "reaction"`, `cold_open_at_zero: true`, and include a `reaction_card` object:
+  ```json
+  "reaction_card": {
+    "source_platform": "X",
+    "author_handle": "@Handle",
+    "claim_es": "Afirmación viral en español (<=120 caracteres, sin promesas).",
+    "credit_line": "Post viral en X · @Handle",
+    "response_label_es": "REACCIÓN • REGLA DE ZURI"
+  }
+  ```
+- The engine overlays the credited quote card for ~3.2s and transitions straight into Coach Zuri's real live footage & rule.
+
+### Play 4 — Winner Recycling (>=14 Days, New Hook & Title, Max 1 Every 3 Days)
+Once batches are at least 14 days old, check for a top-retaining clip eligible to recycle:
+```bash
+/workspace/mercado930-v4-venv/bin/python automation/multiclip_publish.py recycle-candidates
+# Optionally pass Buffer TikTok avg watch time / YouTube views JSON:
+/workspace/mercado930-v4-venv/bin/python automation/multiclip_publish.py recycle-candidates --metrics-json /tmp/perf_metrics.json
+```
+- Ranking prefers **TikTok average watch time** (Buffer) when available, otherwise **YouTube views**.
+- To recycle a winner in `edit_plan.json`, set `is_recycle: true`, `recycle_of: "<original_clip_key>"`, pick a **different** `hook_type` from `suggested_new_hook_types`, write a **new** `hook_es` cold-open, and a **new** Spanish title (never within the 14-day title no-repeat window).
+- Enforced automatically by `verify_batch_ready`: `>=14 days` since original publish, max **1 recycled clip every 3 days**, max **1 per batch**, still capped at **3 total uploads/day**.
