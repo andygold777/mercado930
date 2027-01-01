@@ -1864,6 +1864,50 @@ def render_hook_flash_png(hook_text: str, series_badge: str, template: dict[str,
     return out_png
 
 
+def render_reaction_card_png(
+    reaction_card: dict[str, Any],
+    template: dict[str, Any],
+    out_png: Path,
+) -> Path:
+    """Render a credited viral-trend quote card overlaid for the first ~3.2s (transformative commentary)."""
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(im)
+    f_badge = zlc._load_font(24, bold=True)
+    f_claim = zlc._load_font(36, bold=True)
+    f_credit = zlc._load_font(22, bold=True)
+
+    accent = template["accent_rgb"]
+    label = str(reaction_card.get("response_label_es") or "REACCIÓN • REGLA DE ZURI").strip().upper()
+    claim = str(reaction_card.get("claim_es") or "").strip()
+    if claim and not claim.startswith(('"', "«", "“")):
+        claim = f"“{claim}”"
+    credit = str(
+        reaction_card.get("credit_line")
+        or f"Tendencia · {reaction_card.get('author_handle', '')}"
+    ).strip()
+
+    import textwrap
+    lines = textwrap.wrap(claim, width=32)[:3]
+    card_h = 148 + len(lines) * 46
+    y0 = 600
+    draw.rounded_rectangle(
+        [52, y0, W - 52, y0 + card_h],
+        radius=26,
+        fill=(14, 16, 24, 242),
+        outline=accent + (255,),
+        width=4,
+    )
+    draw.text((W // 2, y0 + 22), label, font=f_badge, fill=accent + (255,), anchor="mt")
+    cy = y0 + 68
+    for ln in lines:
+        draw.text((W // 2, cy), ln, font=f_claim, fill=(255, 255, 255, 255), anchor="mt")
+        cy += 46
+    draw.text((W // 2, y0 + card_h - 46), credit, font=f_credit, fill=(195, 210, 225, 245), anchor="mt")
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out_png)
+    return out_png
+
+
 def render_end_teaser_png(teaser_text: str, cta_text: str, template: dict[str, Any], out_png: Path) -> Path:
     """Full readable binge-watch end teaser card overlaid during the last 3.6s (zero truncation)."""
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -3085,7 +3129,7 @@ def validate_edit_plan(plan: dict[str, Any]) -> list[str]:
             errors.append(f"{prefix}:non_numeric_timestamps")
 
         mode = str(c.get("render_mode") or "")
-        if mode not in {"host_zuri_clip", "zuri_pip_series"}:
+        if mode not in {"host_zuri_clip", "zuri_pip_series", "reaction"}:
             errors.append(f"{prefix}:invalid_render_mode:{mode}")
 
         blazer = str(c.get("blazer_id") or "")
@@ -3157,6 +3201,25 @@ def validate_edit_plan(plan: dict[str, Any]) -> list[str]:
         ht = str(c.get("hook_type") or "").strip().lower()
         if ht and ht not in VALID_HOOK_TYPES:
             errors.append(f"{prefix}:invalid_hook_type:{ht}")
+
+        if mode == "reaction" or c.get("reaction_card") is not None:
+            rc = c.get("reaction_card")
+            if not isinstance(rc, dict):
+                errors.append(f"{prefix}:missing_or_invalid_reaction_card")
+            else:
+                if not str(rc.get("author_handle") or "").strip():
+                    errors.append(f"{prefix}:reaction_card_missing_author_handle")
+                rc_claim = str(rc.get("claim_es") or "").strip()
+                if not rc_claim:
+                    errors.append(f"{prefix}:reaction_card_missing_claim_es")
+                elif len(rc_claim) > 120:
+                    errors.append(f"{prefix}:reaction_card_claim_too_long({len(rc_claim)})")
+                else:
+                    if _PROFIT_PROMISE_RE.search(rc_claim):
+                        errors.append(f"{prefix}:profit_promise_in_reaction_card")
+                    rc_leaks = _find_editorial_residual_english(rc_claim)
+                    if rc_leaks:
+                        errors.append(f"{prefix}:english_leak_in_reaction_card:{rc_leaks[:4]}")
 
         hook_es_val = str(c.get("hook_es") or "").strip()
         if hook_es_val:
@@ -3555,7 +3618,10 @@ def render_from_edit_plan(
             template=template,
             out_png=work / "frame_overlay.png",
         )
-        hook_png = render_hook_flash_png(hook_es, series_badge, template, work / "hook_flash.png")
+        if isinstance(spec.get("reaction_card"), dict):
+            hook_png = render_reaction_card_png(spec["reaction_card"], template, work / "hook_flash.png")
+        else:
+            hook_png = render_hook_flash_png(hook_es, series_badge, template, work / "hook_flash.png")
         teaser_png = render_end_teaser_png(
             teaser_es or f"APLICA MANANA: {apply_es}",
             cta_es,
