@@ -248,6 +248,9 @@ def record_multiclip_upload(
     now: dt.datetime | None = None,
     state_path: Path | None = None,
     clip_history_path: Path | None = None,
+    hook_type: str | None = None,
+    cold_open_at_zero: bool = False,
+    loop_ending: bool = False,
 ) -> dict[str, Any]:
     state = load_multiclip_state(state_path)
     day_str = ast_date_str(now)
@@ -263,6 +266,9 @@ def record_multiclip_upload(
         "publish_at_ast": str(publish_at_ast),
         "series_badge": str(series_badge),
         "template_id": str(template_id),
+        "hook_type": (str(hook_type).strip().lower() or None) if hook_type else None,
+        "cold_open_at_zero": bool(cold_open_at_zero),
+        "loop_ending": bool(loop_ending),
         "uploaded_at": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
     state.setdefault("days", {}).setdefault(day_str, []).append(entry)
@@ -1290,3 +1296,22 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+YOUTUBE_CHANNEL_ES_ID = "UCMMRqgos55yR-7Eu-t7Fd7A"
+YOUTUBE_CHANNEL_EN_ID = "UCDcMtdU4XiumK5PbBopNotA"
+
+
+def assert_channel_language_match(channel_id: str, title: str, description: str = "") -> None:
+    """Block cross-language uploads: zero Spanish on EN channel, zero English leaks on ES channel."""
+    cid = (channel_id or "").strip()
+    combined = f"{title or ''}\n{description or ''}"
+    import multiclip_engine as mce
+    if cid == YOUTUBE_CHANNEL_EN_ID:
+        leaks = mce._find_editorial_residual_spanish(combined)
+        if leaks:
+            raise ValueError(f"Refusing Spanish content on EN channel {cid}: {leaks[:6]}")
+    elif cid == YOUTUBE_CHANNEL_ES_ID:
+        leaks = mce._find_editorial_residual_english(title or "")
+        if leaks:
+            raise ValueError(f"Refusing English leak in ES title on {cid}: {leaks[:6]}")

@@ -89,3 +89,17 @@ Instead of relying on regex/machine translation to guess hooks, lessons, and cap
 The staged `batch_payload.json` item may include `"replaces_youtube_video_id": "<old YouTube ID>"`. The uploader first confirms on YouTube that the old video is deleted or private and unscheduled. After the new upload succeeds, it replaces only that ledger entry and keeps an audit record under `replaced`, preserving the daily count.
 
 For a review upload with no schedule, set `"private_unscheduled": true` and set both `publish_at_utc` and `publish_at_ast` to `null`.
+
+## Growth Hook, Cold Open, Loop Ending & EN Render Path (v1.1)
+
+To maximize 0–3s retention (benchmark: TikTok avg watch jumped from 2.37s to 4.24s when opening with clear tension/mistake) while staying 100% faithful to Coach Zuri and non-hype:
+
+- **`hook_type`** (recommended on every clip, recorded in `multiclip_published.json` for weekly retention comparison): one of `"question"`, `"mistake"`, `"countdown"`, `"contradiction"`. Rotate daily via `suggest_next_hook_types(ledger, count=3)` and never repeat the same `hook_type` within one day's batch.
+- **Cold open at second 0 (`cold_open_at_zero: true`, `cold_open_s: 2.0–4.0`)**:
+  - Second `0.0s` starts immediately on Coach Zuri's most tense/contradiction line with bold pattern-interrupt hook text overlay (zero dead intro, zero logo slate, zero slow fade; first caption must start `<= 2.0s`, no weak openings like *"Hola"*, *"Bienvenidos"*, *"En este video"*).
+  - For Clip 1 (`host_zuri_clip`), Andres's lip-synced intro moves **after** the cold open (`t = cold_open_s`), then Zuri's breakdown resumes seamlessly.
+- **Seamless loop ending (`loop_ending: true`, optional `loop_bridge_es` / `loop_bridge_en`)**:
+  - Choose an ending sentence that naturally loops back into the opening line so replay feels seamless.
+  - Skips any end slate or hold that breaks the loop; keeps the CTA overlay short over the **last ~3 seconds** only.
+- **EN render path (`render_en: true` with `hook_en`, `lesson_en`, `apply_tomorrow_en`, `captions_en`)**:
+  - Validates strict English-only (zero Spanish leaks, zero profit promises), English affiliate disclosure (`"Some links are affiliate links, and I may earn a commission at no extra cost to you."`), and `"Educational only."` for TikTok EN via Buffer. Zero Higgsfield credits.

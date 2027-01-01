@@ -57,3 +57,9 @@ What `run` does automatically:
 - **Links & CTA**: Single weekday-rotating CTA — **Mon/Wed** 1% calculator (`calc_es`), **Tue/Thu** Telegram (`tg`), **Fri** Vector Games (`vg`) + Crucial Markets (`cm`). Always say **"en el perfil"** (never *"en bio"*).
 - **Disclosures**: Include affiliate disclosure (`"Algunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti."`) and a single `"Solo educativo."`.
 - **Zero new Higgsfield credits**: Always reuse cached intros/outros and `assets/avatars/reaction_loop_blazer_02_navy.mp4` / `reaction_loop_blazer_04_black.mp4`.
+
+## 3. Growth Hook & Retention Rules (Zero Higgsfield)
+1. **Cold open at second 0**: Every clip opens immediately on Zuri's highest-tension or contradiction line with big hook text in the first 2 seconds (no dead air, no logo slate, no slow fade, no *"Hola / En este video"*). In Clip 1 (`host_zuri_clip`), place Andres's lip-synced intro **after** the 2–4 s cold open (`cold_open_at_zero: true`, `cold_open_s: 3.0`).
+2. **Seamless loop ending**: Set `loop_ending: true` and end on a line that naturally leads back into second 0; no full-screen end slate that breaks the loop; keep CTA overlay short in the last ~3 seconds.
+3. **Daily `hook_type` rotation**: Tag every clip with `hook_type` (`question` / `mistake` / `countdown` / `contradiction`) rotated daily via `suggest_next_hook_types`. Recorded automatically in `automation/state/multiclip_published.json` so `automation/weekly_report.py` compares views & retention by `hook_type`.
+4. **EN path for TikTok EN via Buffer**: For verified clips with `render_en: true`, validate English-only captions/title/description (`"Educational only."` + English affiliate disclosure, zero Spanish) via `build_en_tiktok_metadata`.
