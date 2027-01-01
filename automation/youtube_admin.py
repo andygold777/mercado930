@@ -520,7 +520,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--action",
         required=True,
-        choices=["probe", "plan_dedupe", "delete_duplicates", "inspect", "unschedule", "reschedule", "delete_private"],
+        choices=["probe", "plan_dedupe", "delete_duplicates", "inspect", "unschedule", "reschedule", "delete_private", "sync_playlists"],
     )
     parser.add_argument("--since", default=DEFAULT_SINCE, help="Start AST date YYYY-MM-DD")
     parser.add_argument("--until", default=DEFAULT_UNTIL, help="End AST date YYYY-MM-DD")
@@ -529,9 +529,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--video-ids", default="", help="Comma-separated video IDs for inspect/unschedule/reschedule/delete_private")
     parser.add_argument("--publish-at", default="", help="ISO-8601 publishAt timestamp for reschedule")
     parser.add_argument("--check-ids", default="", help="Comma-separated video IDs to inspect after the action")
+    parser.add_argument("--dry-run", action="store_true", help="Dry-run mode (for sync_playlists)")
     args = parser.parse_args(argv)
 
     token = refresh_access_token(token_env="YT_REFRESH_TOKEN")
+
+    if args.action == "sync_playlists":
+        from automation.training_library import sync_youtube_playlists
+        res = sync_youtube_playlists(token, dry_run=args.dry_run, save=False)
+        print("=== SYNC PLAYLISTS RESULT ===")
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
 
     if args.action == "inspect":
         vids = [x.strip() for x in args.video_ids.split(",") if x.strip()]

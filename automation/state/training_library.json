@@ -1,0 +1,413 @@
+{
+  "version": 1,
+  "updated_at": "2027-01-01T22:25:00+00:00",
+  "channel_id": "UCMMRqgos55yR-7Eu-t7Fd7A",
+  "source_channel_id": "UC5XXALyV0HwtjbGwiDtuGGA",
+  "master_playlist": {
+    "title": "Curso gratis: Método Coach Zuri en español (todas las lecciones)",
+    "description": "Biblioteca ordenada de mini-entrenamientos en español basados en las sesiones en vivo de Coach Zuri (@vectorgames_) sobre SPX, NAS100, US30, la apertura de las 9:30 NY y la gestión de riesgo del 1%.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
+    "playlist_id": null,
+    "playlist_url": null
+  },
+  "modules": [
+    {
+      "id": "modulo-1-mentalidad-riesgo",
+      "order": 1,
+      "short_name": "Mentalidad y gestión de riesgo",
+      "title": "Módulo 1: Mentalidad y gestión de riesgo (1% y demo)",
+      "playlist_title": "Método Zuri en español · Módulo 1: Mentalidad y gestión de riesgo",
+      "summary": "Cómo proteger tu capital arriesgando máximo 1% (o 0.5%), calibrar el lotaje en cuenta demo y evitar que una pérdida normal controle tus emociones.",
+      "playlist_description": "Aprende las bases de mentalidad y gestión de riesgo que enseña Coach Zuri en vivo: arriesgar máximo 1% o 0.5%, practicar primero en demo y aceptar una pérdida normal sin operar por impulso.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
+      "playlist_id": null,
+      "playlist_url": null
+    },
+    {
+      "id": "modulo-2-apertura-930",
+      "order": 2,
+      "short_name": "La apertura de las 9:30 NY",
+      "title": "Módulo 2: La apertura de las 9:30 NY",
+      "playlist_title": "Método Zuri en español · Módulo 2: La apertura de las 9:30 NY",
+      "summary": "Rutina antes de la campana de las 9:30 NY: leer el mapa diario, definir el riesgo antes del clic y no entrar a ciegas en los primeros segundos.",
+      "playlist_description": "Domina la preparación previa a la apertura de las 9:30 NY con el enfoque de Coach Zuri: mapa de niveles, tamaño de lote definido antes del clic y calma frente a la volatilidad inicial.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
+      "playlist_id": null,
+      "playlist_url": null
+    },
+    {
+      "id": "modulo-3-confirmacion-entradas",
+      "order": 3,
+      "short_name": "Confirmación y entradas",
+      "title": "Módulo 3: Confirmación y entradas (SPX, NAS100 y ATM)",
+      "playlist_title": "Método Zuri en español · Módulo 3: Confirmación y entradas",
+      "summary": "Por qué Coach Zuri empareja SPX con US30 y NAS100, espera el retroceso y confirma la señal ATM antes de apretar el botón.",
+      "playlist_description": "Entrena la lectura de confirmación del método de Coach Zuri: emparejar SPX con US30 y NAS100, esperar el retroceso y respetar la señal ATM antes de ejecutar.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
+      "playlist_id": null,
+      "playlist_url": null
+    },
+    {
+      "id": "modulo-4-cuando-no-operar",
+      "order": 4,
+      "short_name": "Cuándo NO operar",
+      "title": "Módulo 4: Cuándo NO operar (rango estrecho y días trampa)",
+      "playlist_title": "Método Zuri en español · Módulo 4: Cuándo NO operar",
+      "summary": "Identificar días de rango comprimido o días trampa en US30, SPX y NAS100 para reducir el lote o quedarse fuera y cuidar la cuenta.",
+      "playlist_description": "Saber cuándo NO entrar protege tu capital. En este módulo verás cómo Coach Zuri detecta rangos estrechos y días trampa en US30, SPX y NAS100 para evitar sobrelotear o forzar entradas.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
+      "playlist_id": null,
+      "playlist_url": null
+    },
+    {
+      "id": "modulo-5-operaciones-en-vivo",
+      "order": 5,
+      "short_name": "Revisión de operaciones en vivo",
+      "title": "Módulo 5: Revisión de operaciones en vivo",
+      "playlist_title": "Método Zuri en español · Módulo 5: Revisión de operaciones en vivo",
+      "summary": "Ejemplos reales de sesiones en vivo de Coach Zuri aplicando confirmación entre índices y disciplina en la apertura de Nueva York.",
+      "playlist_description": "Repasa análisis y clases en vivo de Coach Zuri en la apertura de Nueva York para ver cómo se aplican en tiempo real la lectura de índices y la gestión de riesgo.\n\nEmpieza en 3 pasos (en vivo de las 9:30 NY, Crucial Markets y calculadora del 1%): https://andygold777.github.io/mercado930/empieza/\nGuía gratis en Telegram (en el perfil): https://t.me/mercado930\n\nAlgunos enlaces son de afiliado y puedo recibir comisión sin costo extra para ti.\nSolo educativo.",
+      "playlist_id": null,
+      "playlist_url": null
+    }
+  ],
+  "lessons": [
+    {
+      "lesson_id": "short:peu9pCEx26c",
+      "content_type": "short",
+      "video_id": "peu9pCEx26c",
+      "article_slug": null,
+      "article_url": null,
+      "source_live_video_id": "uoEznOQXQfI",
+      "source_timestamp_s": 810.8,
+      "date": "2026-12-28",
+      "module": "modulo-1-mentalidad-riesgo",
+      "lesson_order": 1,
+      "title": "Cómo filtrar tus entradas y proteger tu cuenta con la regla del 1%",
+      "rule": "El mercado no perdona la improvisación: calcula tu lote para arriesgar máximo el 1% antes de hacer clic.",
+      "key_quote": "Si crees que enseño duro, el mercado es diez veces más duro con quien entra sin gestionar su riesgo.",
+      "level": "básico",
+      "instruments": [
+        "SPX",
+        "NAS100"
+      ],
+      "tags": [
+        "riesgo-1-porciento",
+        "mentalidad",
+        "lotaje",
+        "disciplina"
+      ],
+      "related_lessons": [
+        "article:riesgo-1-porciento-y-demo-controlar-emociones",
+        "short:9Wc9F_vx4XQ"
+      ],
+      "status": "public"
+    },
+    {
+      "lesson_id": "article:riesgo-1-porciento-y-demo-controlar-emociones",
+      "content_type": "article",
+      "video_id": null,
+      "article_slug": "riesgo-1-porciento-y-demo-controlar-emociones",
+      "article_url": "https://andygold777.github.io/mercado930/aprende/riesgo-1-porciento-y-demo-controlar-emociones/",
+      "source_live_video_id": "T-aNYda-2-0",
+      "source_timestamp_s": 5581,
+      "date": "2027-01-01",
+      "module": "modulo-1-mentalidad-riesgo",
+      "lesson_order": 2,
+      "title": "Riesgo del 1% y práctica en demo: cómo evitar que una pérdida controle tus emociones",
+      "rule": "Mantén un riesgo constante de 1% o 0.5% y calíbralo primero en demo para que una pérdida normal no te haga operar por impulso.",
+      "key_quote": "En los mercados unas operaciones se ganan y otras se pierden; el tamaño del lote decide si mantienes la calma.",
+      "level": "básico",
+      "instruments": [
+        "SPX",
+        "NAS100",
+        "US30"
+      ],
+      "tags": [
+        "riesgo-1-porciento",
+        "cuenta-demo",
+        "psicologia",
+        "control-emocional"
+      ],
+      "related_lessons": [
+        "short:peu9pCEx26c"
+      ],
+      "status": "public"
+    },
+    {
+      "lesson_id": "short:9Wc9F_vx4XQ",
+      "content_type": "short",
+      "video_id": "9Wc9F_vx4XQ",
+      "article_slug": null,
+      "article_url": null,
+      "source_live_video_id": "Or3PKqruydQ",
+      "source_timestamp_s": 2461,
+      "date": "2026-12-27",
+      "module": "modulo-2-apertura-930",
+      "lesson_order": 1,
+      "title": "¿Sigues entrando en SPX a las 9:30 sin confirmación?",
+      "rule": "Lee el mapa de Nueva York antes de las 9:30 y define tu lote al 1% antes de buscar cualquier entrada en SPX.",
+      "key_quote": "Primero el mapa de la apertura de Nueva York y el cálculo de riesgo; después el clic.",
+      "level": "básico",
+      "instruments": [
+        "SPX"
+      ],
+      "tags": [
+        "apertura-930",
+        "mapa-ny",
+        "spx",
+        "riesgo-1-porciento"
+      ],
+      "related_lessons": [
+        "short:Hc2tLWA_-Gg",
+        "short:peu9pCEx26c"
+      ],
+      "status": "public"
+    },
+    {
+      "lesson_id": "short:Hc2tLWA_-Gg",
+      "content_type": "short",
+      "video_id": "Hc2tLWA_-Gg",
+      "article_slug": null,
+      "article_url": null,
+      "source_live_video_id": "Or3PKqruydQ",
+      "source_timestamp_s": 2461,
+      "date": "2026-12-30",
+      "module": "modulo-2-apertura-930",
+      "lesson_order": 2,
+      "title": "SPX solo vs señales emparejadas a las 9:30: qué revisar 3 minutos antes",
+      "rule": "En los minutos previos a las 9:30 NY, prepara tus gráficos emparejados en lugar de perseguir el primer movimiento de SPX solo.",
+      "key_quote": "Antes de la campana de las 9:30 revisa los índices emparejados y ten tu riesgo calculado.",
+      "level": "básico",
+      "instruments": [
+        "SPX",
+        "NAS100"
+      ],
+      "tags": [
+        "apertura-930",
+        "pre-apertura",
+        "spx",
+        "emparejamiento"
+      ],
+      "related_lessons": [
+        "short:9Wc9F_vx4XQ",
+        "short:lZBrz19SV7E"
+      ],
+      "status": "public"
+    },
+    {
+      "lesson_id": "short:vZB7H9k9LDo",
+      "content_type": "short",
+      "video_id": "vZB7H9k9LDo",
+      "article_slug": null,
+      "article_url": null,
+      "source_live_video_id": "Or3PKqruydQ",
+      "source_timestamp_s": 2461,
+      "date": "2026-12-31",
+      "module": "modulo-3-confirmacion-entradas",
+      "lesson_order": 1,
+      "title": "Error de apertura: entrar en SPX solo cuando NAS100 avisó antes",
+      "rule": "No entres mirando únicamente SPX: verifica si NAS100 confirma la misma dirección antes de abrir la operación.",
+      "key_quote": "Entrar en SPX sin consultar NAS100 te deja ciego ante señales que el otro índice ya mostró.",
+      "level": "intermedio",
+      "instruments": [
+        "SPX",
+        "NAS100"
+      ],
+      "tags": [
+        "confirmacion",
+        "emparejamiento",
+        "nas100",
+        "spx"
+      ],
+      "related_lessons": [
+        "short:lZBrz19SV7E",
+        "article:esperar-retroceso-y-confirmacion-atm-spx-nas100"
+      ],
+      "status": "public"
+    },
+    {
+      "lesson_id": "short:lZBrz19SV7E",
+      "content_type": "short",
+      "video_id": "lZBrz19SV7E",
+      "article_slug": null,
+      "article_url": null,
+      "source_live_video_id": "Or3PKqruydQ",
+      "source_timestamp_s": 2461.2,
+      "date": "2027-01-01",
+      "module": "modulo-3-confirmacion-entradas",
+      "lesson_order": 2,
+      "title": "¿Operas SPX solo? Por qué Coach Zuri lo empareja con US30 y NAS100",
+      "rule": "Empareja SPX con US30 o NAS100 para confirmar dirección antes de entrar en la apertura de las 9:30 NY.",
+      "key_quote": "Revisa US30 y NAS100 antes de tomar una operación en SPX para filtrar señales débiles.",
+      "level": "intermedio",
+      "instruments": [
+        "SPX",
+        "NAS100",
+        "US30"
+      ],
+      "tags": [
+        "emparejamiento",
+        "confirmacion",
+        "spx",
+        "us30",
+        "nas100"
+      ],
+      "related_lessons": [
+        "short:vZB7H9k9LDo",
+        "article:esperar-retroceso-y-confirmacion-atm-spx-nas100"
+      ],
+      "status": "public"
+    },
+    {
+      "lesson_id": "article:esperar-retroceso-y-confirmacion-atm-spx-nas100",
+      "content_type": "article",
+      "video_id": null,
+      "article_slug": "esperar-retroceso-y-confirmacion-atm-spx-nas100",
+      "article_url": "https://andygold777.github.io/mercado930/aprende/esperar-retroceso-y-confirmacion-atm-spx-nas100/",
+      "source_live_video_id": "oyxLPuhnB7M",
+      "source_timestamp_s": 2778,
+      "date": "2027-01-01",
+      "module": "modulo-3-confirmacion-entradas",
+      "lesson_order": 3,
+      "title": "Esperar el retroceso y la señal ATM antes de entrar en SPX y NAS100",
+      "rule": "Ver un movimiento posible no es señal de entrada: espera el retroceso, el cierre del temporizador y la confirmación ATM.",
+      "key_quote": "Vigila el retroceso y no te apresures a entrar hasta tener confirmación clara en la vela.",
+      "level": "intermedio",
+      "instruments": [
+        "SPX",
+        "NAS100"
+      ],
+      "tags": [
+        "retroceso",
+        "confirmacion",
+        "atm",
+        "paciencia"
+      ],
+      "related_lessons": [
+        "short:lZBrz19SV7E",
+        "short:vZB7H9k9LDo"
+      ],
+      "status": "public"
+    },
+    {
+      "lesson_id": "short:P3Ir9CTAMdc",
+      "content_type": "short",
+      "video_id": "P3Ir9CTAMdc",
+      "article_slug": null,
+      "article_url": null,
+      "source_live_video_id": "u3NiIE_QvNY",
+      "source_timestamp_s": 2646.5,
+      "date": "2027-01-01",
+      "module": "modulo-4-cuando-no-operar",
+      "lesson_order": 1,
+      "title": "Cuenta regresiva en vivo: cómo manejar una venta en NAS100 en día trampa",
+      "rule": "Si el mercado abre como día trampa, entra solo con orden y reduce tu lote sin sobrelotear jamás.",
+      "key_quote": "En un día trampa la prioridad es mantener orden en el lote y evitar excesos de riesgo.",
+      "level": "intermedio",
+      "instruments": [
+        "NAS100",
+        "SPX"
+      ],
+      "tags": [
+        "dia-trampa",
+        "lotaje",
+        "nas100",
+        "disciplina"
+      ],
+      "related_lessons": [
+        "article:cuando-no-operar-rango-estrecho-us30-930-ny",
+        "short:lZBrz19SV7E"
+      ],
+      "status": "public"
+    },
+    {
+      "lesson_id": "article:cuando-no-operar-rango-estrecho-us30-930-ny",
+      "content_type": "article",
+      "video_id": null,
+      "article_slug": "cuando-no-operar-rango-estrecho-us30-930-ny",
+      "article_url": "https://andygold777.github.io/mercado930/aprende/cuando-no-operar-rango-estrecho-us30-930-ny/",
+      "source_live_video_id": "vYl8RFfoIxo",
+      "source_timestamp_s": 2483,
+      "date": "2027-01-01",
+      "module": "modulo-4-cuando-no-operar",
+      "lesson_order": 2,
+      "title": "Cuándo NO operar a las 9:30 NY: la lección del rango estrecho en US30",
+      "rule": "Cuando el rango diario está comprimido y no hay alertas ATM claras, no tocar la cuenta también es operar con disciplina.",
+      "key_quote": "Saber qué días quedarse fuera protege tu capital tanto como saber qué entrada tomar.",
+      "level": "básico",
+      "instruments": [
+        "US30",
+        "SPX",
+        "NAS100"
+      ],
+      "tags": [
+        "no-operar",
+        "rango-estrecho",
+        "us30",
+        "paciencia"
+      ],
+      "related_lessons": [
+        "short:P3Ir9CTAMdc"
+      ],
+      "status": "public"
+    },
+    {
+      "lesson_id": "short:NZkUXK3VfYc",
+      "content_type": "short",
+      "video_id": "NZkUXK3VfYc",
+      "article_slug": null,
+      "article_url": null,
+      "source_live_video_id": "Or3PKqruydQ",
+      "source_timestamp_s": 2461,
+      "date": "2026-12-29",
+      "module": "modulo-5-operaciones-en-vivo",
+      "lesson_order": 1,
+      "title": "Análisis en vivo: cómo evitar la trampa de las 9:30 emparejando SPX y NAS100",
+      "rule": "En vivo, contrasta el comportamiento de SPX con NAS100 antes de asumir que la primera vela define la tendencia.",
+      "key_quote": "Observa la confirmación entre índices en tiempo real para no caer en la primera trampa de la apertura.",
+      "level": "intermedio",
+      "instruments": [
+        "SPX",
+        "NAS100"
+      ],
+      "tags": [
+        "sesion-en-vivo",
+        "spx",
+        "nas100",
+        "apertura-930"
+      ],
+      "related_lessons": [
+        "short:URP5Du7WvPE",
+        "short:lZBrz19SV7E"
+      ],
+      "status": "public"
+    },
+    {
+      "lesson_id": "short:URP5Du7WvPE",
+      "content_type": "short",
+      "video_id": "URP5Du7WvPE",
+      "article_slug": null,
+      "article_url": null,
+      "source_live_video_id": "Or3PKqruydQ",
+      "source_timestamp_s": 2461,
+      "date": "2027-01-01",
+      "module": "modulo-5-operaciones-en-vivo",
+      "lesson_order": 2,
+      "title": "Clase en vivo SPX: lectura simultánea de SPX y NAS100 en la apertura",
+      "rule": "En cada sesión en vivo, confirma la lectura de SPX con NAS100 y respeta tu riesgo máximo del 1%.",
+      "key_quote": "La lectura simultánea de SPX y NAS100 en vivo da contexto antes de decidir si entras o esperas.",
+      "level": "avanzado",
+      "instruments": [
+        "SPX",
+        "NAS100"
+      ],
+      "tags": [
+        "sesion-en-vivo",
+        "clase-en-vivo",
+        "spx",
+        "nas100"
+      ],
+      "related_lessons": [
+        "short:NZkUXK3VfYc",
+        "short:P3Ir9CTAMdc"
+      ],
+      "status": "public"
+    }
+  ]
+}

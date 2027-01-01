@@ -1028,6 +1028,79 @@ def _replace_multiclip_upload(
         log(f"Warning: could not update zuri_clip_history.json: {exc}")
 
 
+
+def _record_to_training_library_and_playlists(
+    *,
+    item: dict[str, Any],
+    youtube_video_id: str,
+    private_only: bool,
+    now: dt.datetime | None = None,
+    library_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Idempotently register a published/scheduled Short in training_library.json and YouTube playlists.
+
+    Never raises: any failure is logged so publishing is never blocked.
+    """
+    if private_only:
+        return None
+    try:
+        from automation.training_library import (
+            DEFAULT_LIBRARY_PATH,
+            add_video_to_training_playlists,
+            upsert_lesson,
+        )
+        lib_path = library_path or DEFAULT_LIBRARY_PATH
+        if not lib_path.exists():
+            return None
+        title = str(item.get("title") or "").strip()
+        rule = str(item.get("lesson_rule") or "").strip()
+        if not rule:
+            desc = str(item.get("description") or "")
+            for line in desc.splitlines():
+                if line.lower().startswith("lección clave:"):
+                    rule = line.split(":", 1)[1].strip()
+                    break
+        rule = rule or title
+        key_quote = str(item.get("key_quote") or rule).strip()
+        entry = upsert_lesson(
+            {
+                "lesson_id": f"short:{youtube_video_id}",
+                "content_type": "short",
+                "video_id": youtube_video_id,
+                "source_live_video_id": str(item.get("video_id") or "") or None,
+                "source_timestamp_s": float(item.get("start_s", 0.0)),
+                "date": ast_date_str(now),
+                "module": item.get("training_module"),
+                "level": item.get("training_level"),
+                "title": title,
+                "rule": rule,
+                "key_quote": key_quote,
+                "tags": list(item.get("tags") or []),
+                "status": "scheduled" if item.get("publish_at_utc") else "public",
+            },
+            library_path=lib_path,
+            now=now,
+        )
+        playlist_res = None
+        if (
+            os.environ.get("YT_CLIENT_ID")
+            and os.environ.get("YT_CLIENT_SECRET")
+            and os.environ.get("YT_REFRESH_TOKEN")
+        ):
+            from automation.youtube_admin import refresh_access_token
+            token = refresh_access_token(token_env="YT_REFRESH_TOKEN")
+            playlist_res = add_video_to_training_playlists(
+                token,
+                video_id=youtube_video_id,
+                module_id=str(entry["module"]),
+                library_path=lib_path,
+            )
+        return {"lesson": entry, "playlists": playlist_res}
+    except Exception as exc:
+        log(f"WARNING: training library hook failed for {youtube_video_id} (non-blocking): {exc}")
+        return None
+
+
 def upload_batch_from_payload(
     payload_path: Path,
     clips_dir: Path,
@@ -1190,6 +1263,13 @@ def upload_batch_from_payload(
                 state_path=state_path,
                 clip_history_path=clip_history_path,
             )
+        _record_to_training_library_and_playlists(
+            item=item,
+            youtube_video_id=yt_id,
+            private_only=private_only,
+            now=now,
+            library_path=(state_path.parent / "training_library.json") if state_path is not None else None,
+        )
         if not replace_id:
             rem -= 1
         recent_titles.add(tnorm)
@@ -1390,6 +1470,10 @@ def build_batch_payload(
             "cta_id": meta["cta_id"],
             "publish_at_utc": schedule[idx]["publish_at_utc"],
             "publish_at_ast": schedule[idx]["publish_at_ast"],
+            "training_module": str(c_spec.get("training_module") or "") or None,
+            "training_level": str(c_spec.get("training_level") or "") or None,
+            "lesson_rule": str(c_spec.get("lesson") or c_spec.get("lesson_rule") or "").strip(),
+            "key_quote": str(c_spec.get("key_quote") or "").strip(),
         })
     return {
         "schema_version": "1.0",
