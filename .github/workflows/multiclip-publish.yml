@@ -43,7 +43,7 @@ jobs:
       - name: Install minimal dependencies
         run: |
           python3 -m pip install --upgrade pip
-          pip install pillow
+          pip install pillow numpy
 
       - name: Download staged batch assets
         env:
