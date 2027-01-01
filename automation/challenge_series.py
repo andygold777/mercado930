@@ -41,8 +41,8 @@ import wave
 from pathlib import Path
 from typing import Any, Callable
 
-import numpy as np
-import requests
+import urllib.parse
+import urllib.request
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
@@ -635,19 +635,25 @@ def fetch_real_trade_candles(
     p1 = int((dt_start - dt.timedelta(minutes=5)).astimezone(dt.timezone.utc).timestamp())
     p2 = int((dt_end + dt.timedelta(minutes=5)).astimezone(dt.timezone.utc).timestamp())
 
-    getter = http_get or requests.get
     headers = {"User-Agent": "Mozilla/5.0"}
 
     for ticker in candidates:
         try:
             url = (
-                f"https://query1.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(ticker)}"
+                f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ticker, safe='')}"
                 f"?period1={p1}&period2={p2}&interval=1m&includePrePost=false"
             )
-            resp = getter(url, headers=headers, timeout=timeout)
-            if getattr(resp, "status_code", 0) != 200:
-                continue
-            payload = resp.json()
+            if http_get is not None:
+                resp = http_get(url, headers=headers, timeout=timeout)
+                if getattr(resp, "status_code", 0) != 200:
+                    continue
+                payload = resp.json()
+            else:
+                req = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    if getattr(resp, "status", 200) != 200:
+                        continue
+                    payload = json.loads(resp.read().decode("utf-8"))
             result = (payload.get("chart", {}).get("result") or [None])[0]
             if not isinstance(result, dict):
                 continue
@@ -976,6 +982,8 @@ def synthesize_challenge_tts(
 # ---------------------------------------------------------------------------
 def _generate_broadcast_bed_wav(out_wav: Path, duration_s: float, sample_rate: int = 48000) -> Path:
     """Generate a clean, subtle dark-fintech rhythmic pulse bed for standalone episodes."""
+    import numpy as np
+
     n = int(math.ceil(duration_s * sample_rate))
     t = np.arange(n, dtype=np.float32) / float(sample_rate)
     # Warm low pad (A1=55Hz + E2=82.4Hz + A2=110Hz) with gentle 110 BPM sidechain pulse
@@ -1055,6 +1063,8 @@ def _get_font(kind: str, size: int) -> ImageFont.FreeTypeFont:
 
 def _make_background_base(is_loss: bool) -> Image.Image:
     """Create sleek dark midnight broadcast canvas (1080x1920) with subtle grid and ambient glow."""
+    import numpy as np
+
     yy = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
     xx = np.linspace(0.0, 1.0, W, dtype=np.float32)[None, :]
     # Vertical gradient: #060A13 -> #0C1425 -> #070C17
