@@ -17,13 +17,13 @@ from test_challenge_series import SAMPLE_FOOTAGE_OUTPUT
 class TestChallengeV4(unittest.TestCase):
     def test_spanish_money_is_spoken_as_dollars(self):
         cases = {
-            "$500": "500 dólares",
-            "$499.84": "499 dólares con 84 centavos",
-            "-$5.22": "menos 5 dólares con 22 centavos",
-            "+$1.01": "más 1 dólar con 1 centavo",
-            "$0.07": "0 dólares con 7 centavos",
-            "$1,250.50": "1250 dólares con 50 centavos",
-            "$5.00": "5 dólares",
+            "$500": "Quinientos dólares",
+            "$499.84": "Cuatrocientos noventa y nueve dólares con ochenta y cuatro centavos",
+            "-$5.22": "menos cinco dólares con veintidós centavos",
+            "+$1.01": "más un dólar con un centavo",
+            "$0.07": "Cero dólares con siete centavos",
+            "$1,250.50": "Mil doscientos cincuenta dólares con cincuenta centavos",
+            "$5.00": "Cinco dólares",
         }
         for written, spoken in cases.items():
             with self.subTest(written=written):
@@ -32,17 +32,17 @@ class TestChallengeV4(unittest.TestCase):
     def test_english_money_is_spoken_as_dollars(self):
         self.assertEqual(
             cs.build_challenge_tts_text("From $499.84 to $494.62: -$5.22, +$1.01, -1.04%.", lang="en"),
-            "From 499 dollars and 84 cents to 494 dollars and 62 cents: minus 5 dollars and 22 cents, plus 1 dollar and 1 cent, -1.04%.",
+            "From four hundred ninety-nine dollars and eighty-four cents to four hundred ninety-four dollars and sixty-two cents: minus five dollars and twenty-two cents, plus one dollar and one cent, minus one point zero four percent.",
         )
 
     def test_synthesis_separates_speech_and_keeps_caption_timing(self):
         script = "Saldo de $499.84 a $494.62: -$5.22."
         spoken = [
             ("Saldo", 0.0, 0.3), ("de", 0.3, 0.4),
-            ("499 dólares", 0.4, 1.4), ("con", 1.4, 1.5), ("84 centavos", 1.5, 2.4),
+            ("cuatrocientos noventa y nueve dólares", 0.4, 1.4), ("con", 1.4, 1.5), ("ochenta y cuatro centavos", 1.5, 2.4),
             ("a", 2.4, 2.5),
-            ("494 dólares", 2.5, 3.5), ("con", 3.5, 3.6), ("62 centavos", 3.6, 4.4),
-            ("menos 5 dólares", 4.6, 5.5), ("con 22 centavos", 5.5, 6.5),
+            ("cuatrocientos noventa y cuatro dólares", 2.5, 3.5), ("con", 3.5, 3.6), ("sesenta y dos centavos", 3.6, 4.4),
+            ("menos cinco dólares", 4.6, 5.5), ("con veintidós centavos", 5.5, 6.5),
         ]
         boundaries = [{"text": t, "start": a, "end": b} for t, a, b in spoken]
         seen = {}
@@ -54,7 +54,7 @@ class TestChallengeV4(unittest.TestCase):
         with mock.patch.object(cs, "_edge_tts_stream", side_effect=fake_stream),              mock.patch.object(cs.subprocess, "check_output", return_value="7.0"):
             result = cs.synthesize_challenge_tts(script, lang="es", out_mp3=Path("/tmp/unused.mp3"))
 
-        self.assertIn("499 dólares con 84 centavos", seen["text"])
+        self.assertIn("cuatrocientos noventa y nueve dólares con ochenta y cuatro centavos", seen["text"])
         self.assertNotIn("$", seen["text"])
         self.assertEqual(result["captions_joined"], "Saldo de $499.84 a $494.62 -$5.22")
         money = [(w["text"], w["start"], w["end"]) for w in result["words"] if "$" in w["text"]]
@@ -67,8 +67,8 @@ class TestChallengeV4(unittest.TestCase):
     def test_mapping_handles_merged_english_boundaries(self):
         script = "Day 3 of the $500 demo: $10 to $12."
         spoken = [
-            {"text": "Day 3 of the 500 dollars demo", "start": 0.0, "end": 3.0},
-            {"text": "10 dollars to 12 dollars", "start": 3.2, "end": 5.0},
+            {"text": "Day three of the five hundred dollars demo", "start": 0.0, "end": 3.0},
+            {"text": "ten dollars to twelve dollars", "start": 3.2, "end": 5.0},
         ]
         mapped = cs.map_tts_boundaries_to_captions(script, spoken, lang="en")
         self.assertEqual(
@@ -135,7 +135,9 @@ class TestChallengeV4(unittest.TestCase):
                 self.assertGreaterEqual(caption[0], 120)
                 self.assertLessEqual(caption[0], 960)
                 if t == 48.0:
-                    self.assertTrue(any("andygold777.github.io/mercado930/" in v for v in values))
+                    self.assertIn("EMPIEZA EN 3 PASOS" if lang == "es" else "START IN 3 STEPS", values)
+                    self.assertIn("Enlace en el perfil" if lang == "es" else "Link in profile", values)
+                    self.assertFalse(any("github.io" in v or "http" in v or "bio" in v.lower().split() for v in values))
 
 
 if __name__ == "__main__":
