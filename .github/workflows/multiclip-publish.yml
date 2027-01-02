@@ -68,7 +68,7 @@ jobs:
         run: |
           git config user.name "mercado930-bot"
           git config user.email "mercado930-bot@users.noreply.github.com"
-          git add automation/state/multiclip_published.json automation/state/zuri_clip_history.json
+          git add automation/state/multiclip_published.json automation/state/zuri_clip_history.json automation/state/training_library.json automation/state/training_backlog.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(state): record multiclip YouTube uploads (${{ inputs.release_tag }})"
             git pull --rebase origin main

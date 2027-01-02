@@ -199,7 +199,7 @@ class TestChallengeSeries(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             state_path = Path(td) / "multiclip_state.json"
             now = dt.datetime(2027, 1, 1, 12, 0, tzinfo=mp.AST_TZ)
-            self.assertEqual(mp.remaining_daily_slots(now=now, state_path=state_path), 3)
+            self.assertEqual(mp.remaining_daily_slots(now=now, state_path=state_path), mp.MAX_ES_MULTICLIP_PER_DAY)
             mp.record_multiclip_upload(
                 video_id="challenge_day03_2026-12-30",
                 start_s=0.0,
@@ -213,7 +213,7 @@ class TestChallengeSeries(unittest.TestCase):
                 state_path=state_path,
                 clip_history_path=Path(td) / "zuri_clip_history.json",
             )
-            self.assertEqual(mp.remaining_daily_slots(now=now, state_path=state_path), 2)
+            self.assertEqual(mp.remaining_daily_slots(now=now, state_path=state_path), mp.MAX_ES_MULTICLIP_PER_DAY - 1)
             recent = mp.recent_titles_set(now=now, state_path=state_path, published_days_dir=Path(td))
             self.assertIn(mp.normalize_title(es_meta["title"]), recent)
 

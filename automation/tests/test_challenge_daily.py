@@ -103,7 +103,7 @@ class TestChallengeDaily(unittest.TestCase):
     def test_daily_cap_blocks_upload(self):
         state = cd.load_ledger(self.ledger)
         today = mp.ast_date_str()
-        state["days"][today] = [{"youtube_video_id": str(i)} for i in range(3)]
+        state["days"][today] = [{"youtube_video_id": str(i)} for i in range(mp.MAX_ES_MULTICLIP_PER_DAY)]
         cd.write_json(self.ledger, state)
         patches = self.patched()
         for p in patches:

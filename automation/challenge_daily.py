@@ -629,6 +629,7 @@ def record_youtube(state: dict[str, Any], payload: dict[str, Any], youtube_id: s
         "publish_at_ast": local.isoformat(),
         "series_badge": f"RETO DEMO · DÍA {int(payload['day_number'])}",
         "template_id": "standalone_challenge",
+        "content_type": "challenge",
         "render_mode": "challenge_episode",
         "episode_date": payload["episode_date"],
         "day_number": int(payload["day_number"]),
