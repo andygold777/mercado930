@@ -1141,6 +1141,12 @@ def upload_batch_from_payload(
 
     now = ast_now()
     rem = remaining_daily_slots(now, state_path=state_path)
+    for candidate in items:
+        scoreboard = candidate.get("challenge_scoreboard") or {}
+        episode_date = str(candidate.get("episode_date") or scoreboard.get("episode_date") or "")
+        challenge_state = load_multiclip_state(state_path).get("challenge_episodes") or {}
+        if episode_date and episode_date in challenge_state:
+            raise RuntimeError(f"Challenge episode already published: {episode_date}")
     recent_titles = recent_titles_set(now, state_path=state_path, published_days_dir=published_days_dir)
     upload_fn = uploader or upload_scheduled_youtube_short
     results: list[dict[str, Any]] = []
