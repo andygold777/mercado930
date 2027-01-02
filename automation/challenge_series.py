@@ -2431,9 +2431,13 @@ def _draw_candlestick_chart(
     )
     zone = "NY" if lang == "es" else "ET"
     header_parts: list[str] = []
-    if t_s + 1e-6 >= t_entry:
+    has_trades = bool(scoreboard.get("day_trades")) and int(scoreboard.get("trades_taken", 0)) > 0
+    # Preserve legacy rendering for scoreboards that predate these fields.
+    if "trades_taken" not in scoreboard:
+        has_trades = True
+    if has_trades and t_s + 1e-6 >= t_entry:
         header_parts.append(f"{'ENTRADA' if lang == 'es' else 'ENTRY'} {entry_time_et} {zone}")
-    if t_s + 1e-6 >= t_exit:
+    if has_trades and t_s + 1e-6 >= t_exit:
         header_parts.append(f"{'SALIDA' if lang == 'es' else 'EXIT'} {exit_time_et} {zone}")
     hdr_right = " · ".join(header_parts) if header_parts else ("HORA DE NY" if lang == "es" else "NEW YORK TIME")
     draw.text((x0 + 24, y0 + 18), hdr_left, font=f_hdr, fill=(241, 245, 249))
@@ -2472,6 +2476,10 @@ def _draw_candlestick_chart(
 
     entry_idx = next((i for i, c in enumerate(candles) if c["time_et"] == entry_time_et), None)
     exit_idx = next((i for i, c in enumerate(candles) if c["time_et"] == exit_time_et), None)
+
+    if not has_trades:
+        entry_idx = None
+        exit_idx = None
 
     visible_count = max(2, min(n, int(math.ceil(reveal_frac * n))))
     now = t_s + 1e-6
@@ -3786,7 +3794,7 @@ def add_video_to_challenge_playlist(
         token,
         title=CHALLENGE_PLAYLIST_TITLE,
         description=CHALLENGE_PLAYLIST_DESCRIPTION,
-        existing_id=str(state.get("playlist_id") or "") or None,
+        known_playlist_id=str(state.get("playlist_id") or "") or None,
         existing_playlists=existing_playlists,
         opener=opener,
     )
@@ -3877,3 +3885,13 @@ def render_scoreboard_card_png(
     out_png.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_png)
     return out_png
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Daily standalone challenge CLI. See automation/CHALLENGE_DAILY_RUNBOOK.md."""
+    from challenge_daily import main as daily_main
+    return daily_main(argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -3,6 +3,8 @@
 Automated OpusClip-style workflow for YouTube channel **Mercado 930** (`UCMMRqgos55yR-7Eu-t7Fd7A`).
 Turns each Coach Zuri live session into **~3 viral-potential vertical Shorts** scheduled across the day (default **12:30 PM, 3:30 PM, 6:30 PM AST**).
 
+> **Standalone demo challenge:** reserve one of the 3 daily uploads for the separate challenge episode and follow `automation/CHALLENGE_DAILY_RUNBOOK.md`. Never mix challenge results into Zuri lessons.
+
 ## 1. Daily Steps
 
 ### Step 1 — Discover unclipped Coach Zuri sessions & dump transcripts

@@ -1,0 +1,93 @@
+name: Mercado 930 Standalone Demo Challenge Publish
+run-name: Challenge ${{ inputs.release_tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Temporary GitHub prerelease containing challenge_payload.json and the Spanish video"
+        required: true
+        type: string
+      dry_run:
+        description: "Validate without uploading"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+# Share the multiclip lock so both publishers enforce the same daily cap.
+concurrency:
+  group: multiclip-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install minimal dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install pillow numpy
+
+      - name: Download staged episode
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          mkdir -p /tmp/challenge_episode
+          gh release download "$RELEASE_TAG" --dir /tmp/challenge_episode --clobber
+
+      - name: Publish public challenge episode and update playlist
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(--payload /tmp/challenge_episode/challenge_payload.json)
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          python3 automation/challenge_series.py upload-staged "${args[@]}"
+
+      - name: Commit updated publishing ledger
+        if: always() && inputs.dry_run != true
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          git config user.name "mercado930-bot"
+          git config user.email "mercado930-bot@users.noreply.github.com"
+          git add automation/state/multiclip_published.json
+          if [ -f automation/state/challenge_playlist_state.json ]; then
+            git add automation/state/challenge_playlist_state.json
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(state): record demo challenge YouTube upload ($RELEASE_TAG)"
+            for attempt in 1 2 3; do
+              git pull --rebase origin main
+              if git push origin HEAD:main; then
+                exit 0
+              fi
+              sleep 3
+            done
+            exit 1
+          fi
+
+      - name: Clean up temporary staging prerelease
+        if: always()
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: gh release delete "$RELEASE_TAG" --yes --cleanup-tag || true
