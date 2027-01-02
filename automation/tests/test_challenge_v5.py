@@ -42,7 +42,7 @@ class TestChallengeV5(unittest.TestCase):
 
         # Conversational rounded numbers, exact balance, no decimal dumps
         self.assertIn("unos 5 dólares", nar_es["script"])
-        self.assertIn("Unos 51 puntos", nar_es["script"])
+        self.assertIn("el precio se giró y me sacó: unos 51 puntos abajo.", nar_es["script"])
         self.assertIn("494 dólares con 62", nar_es["script"])
         self.assertIn("Cuenta demo. Solo educativo.", nar_es["script"])
         self.assertIn("enlace en el perfil", nar_es["script"])

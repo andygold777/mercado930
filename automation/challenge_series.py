@@ -45,6 +45,7 @@ import wave
 from pathlib import Path
 from typing import Any, Callable
 
+import unicodedata
 import urllib.parse
 import urllib.request
 from PIL import Image, ImageDraw, ImageFont
@@ -828,17 +829,17 @@ def build_challenge_narration(
             if mins:
                 m_word = _small_int_word(mins, "es")
                 m_unit = "minuto" if mins == 1 else "minutos"
-                twist = f"{m_word} {m_unit} después, a las {t_out}, el precio se giró y tocó el stop."
+                twist = f"{m_word} {m_unit} después, a las {t_out}, el precio se giró y me sacó:"
             else:
-                twist = f"A las {t_out}, el precio se giró y tocó el stop."
+                twist = f"A las {t_out}, el precio se giró y me sacó:"
             trade_line = (
                 f"A las {t_in}, hora de Nueva York, entró una {side_es} en {sym}. "
-                f"{twist} Unos {pts_abs} puntos abajo."
+                f"{twist} unos {pts_abs} puntos abajo."
             )
             post_line = (
-                f"Ahora mira el gráfico: después del stop, {sym} siguió cayendo casi el doble. Esa regla me salvó."
+                f"Ahora mira el gráfico: después de mi salida, {sym} siguió cayendo casi el doble. Esa regla me salvó."
                 if post_stop_continued
-                else "Salir en el stop protegió la cuenta sin dudar. Esa regla me salvó."
+                else "Respetar mi salida protegió la cuenta sin dudar. Esa regla me salvó."
             )
         elif outcome == "target_hit":
             hook = (
@@ -1007,9 +1008,239 @@ def _speak_money(match: re.Match[str], lang: str) -> str:
     return prefix + dollar_txt + (f" {connector} {cent_txt}" if cents else "")
 
 
+_ES_UNITS = (
+    "cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve",
+    "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete",
+    "dieciocho", "diecinueve", "veinte", "veintiuno", "veintidós", "veintitrés",
+    "veinticuatro", "veinticinco", "veintiséis", "veintisiete", "veintiocho", "veintinueve",
+)
+_ES_TENS = {30: "treinta", 40: "cuarenta", 50: "cincuenta", 60: "sesenta", 70: "setenta", 80: "ochenta", 90: "noventa"}
+_ES_HUNDREDS = {
+    1: "ciento", 2: "doscientos", 3: "trescientos", 4: "cuatrocientos", 5: "quinientos",
+    6: "seiscientos", 7: "setecientos", 8: "ochocientos", 9: "novecientos",
+}
+_EN_UNITS = (
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+    "seventeen", "eighteen", "nineteen",
+)
+_EN_TENS = {20: "twenty", 30: "thirty", 40: "forty", 50: "fifty", 60: "sixty", 70: "seventy", 80: "eighty", 90: "ninety"}
+
+
+def challenge_int_to_words(n: int, lang: str = "es", *, form: str = "cardinal") -> str:
+    """Spell an integer in Spanish or English. form: cardinal, masculine or feminine."""
+    n = int(n)
+    if n < 0:
+        return ("menos " if lang == "es" else "minus ") + challenge_int_to_words(-n, lang, form=form)
+    if n >= 10**12:
+        digits = _ES_UNITS if lang == "es" else _EN_UNITS
+        return " ".join(digits[int(c)] for c in str(n))
+
+    if lang == "es":
+        def under_100(v: int) -> str:
+            if v < 30:
+                return _ES_UNITS[v]
+            ten, unit = divmod(v, 10)
+            return _ES_TENS[ten * 10] + (f" y {_ES_UNITS[unit]}" if unit else "")
+
+        def under_1000(v: int) -> str:
+            if v == 100:
+                return "cien"
+            h, rest = divmod(v, 100)
+            if not h:
+                return under_100(rest)
+            return _ES_HUNDREDS[h] + (f" {under_100(rest)}" if rest else "")
+
+        def apocope(s: str) -> str:
+            if s.endswith("veintiuno"):
+                return s[:-len("veintiuno")] + "veintiún"
+            if s.endswith("uno"):
+                return s[:-3] + "un"
+            return s
+
+        def spanish(v: int) -> str:
+            if v < 1000:
+                return under_1000(v)
+            if v < 1_000_000:
+                q, rest = divmod(v, 1000)
+                head = "mil" if q == 1 else f"{apocope(spanish(q))} mil"
+            else:
+                q, rest = divmod(v, 1_000_000)
+                head = "un millón" if q == 1 else f"{apocope(spanish(q))} millones"
+            return head + (f" {under_1000(rest)}" if rest and v < 1_000_000 else (f" {spanish(rest)}" if rest else ""))
+
+        out = spanish(n)
+        if form == "masculine":
+            # Only the final word of the number is apocopated: veintiún mil has already been handled.
+            out = apocope(out)
+        elif form == "feminine":
+            if out.endswith("veintiuno"):
+                out = out[:-len("veintiuno")] + "veintiuna"
+            elif out.endswith("uno"):
+                out = out[:-3] + "una"
+            out = re.sub(r"(\w*cientos|quinientos|setecientos|novecientos)\b", lambda m: m.group(1)[:-2] + "as", out)
+        return out
+
+    def en(v: int) -> str:
+        if v < 20:
+            return _EN_UNITS[v]
+        if v < 100:
+            ten, unit = divmod(v, 10)
+            return _EN_TENS[ten * 10] + (f"-{_EN_UNITS[unit]}" if unit else "")
+        if v < 1000:
+            h, rest = divmod(v, 100)
+            return f"{en(h)} hundred" + (f" {en(rest)}" if rest else "")
+        for value, name in ((10**9, "billion"), (10**6, "million"), (1000, "thousand")):
+            if v >= value:
+                q, rest = divmod(v, value)
+                return f"{en(q)} {name}" + (f" {en(rest)}" if rest else "")
+        raise AssertionError(v)
+
+    return en(n)
+
+
+_ES_MASC_NOUNS = {
+    "dólar", "dólares", "centavo", "centavos", "punto", "puntos", "minuto", "minutos",
+    "segundo", "segundos", "día", "días", "paso", "pasos", "mes", "meses", "año", "años",
+    "nivel", "niveles", "contrato", "contratos", "índice", "índices", "movimiento",
+    "movimientos", "precio", "precios", "grafo", "gráfico", "gráficos", "euro", "euros",
+}
+_ES_FEM_NOUNS = {
+    "operación", "operaciones", "hora", "horas", "vela", "velas", "regla", "reglas",
+    "cuenta", "cuentas", "entrada", "entradas", "salida", "salidas", "vez", "veces",
+    "semana", "semanas", "posición", "posiciones", "compra", "compras", "venta", "ventas",
+    "pérdida", "pérdidas", "ganancia", "ganancias", "oportunidad", "oportunidades",
+}
+
+# Digits embedded in tickers (US30, NAS100, SP500) or codes are intentionally preserved.
+_SPOKEN_NUMBER_RE = re.compile(
+    r"(?<![\w.,])(?P<sign>[-+−])?(?:"
+    r"(?P<hour>\d{1,2}):(?P<minute>\d{2})"
+    r"|(?P<num>\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.(?P<dec>\d+))?"
+    r"(?:/(?P<den>\d{1,3}(?:,\d{3})+(?!\d)|\d+))?"
+    r")(?P<pct>\s?%)?(?![\w])"
+)
+
+
+def _clean_context_word(word: str) -> str:
+    return re.sub(r"[^\wáéíóúüñ]", "", word.lower())
+
+
+def _challenge_tts_tokens(script: str, lang: str = "es") -> list[tuple[str, bool]]:
+    """Split into (chunk, is_text) while preserving whitespace, expanding each display token in context."""
+    chunks = re.split(r"(\s+)", script)
+    money = [_SPOKEN_MONEY_RE.sub(lambda m: _speak_money(m, lang), c) if i % 2 == 0 else c for i, c in enumerate(chunks)]
+    out: list[tuple[str, bool]] = []
+
+    def context(i: int, step: int) -> list[str]:
+        words: list[str] = []
+        j = i + 2 * step
+        while 0 <= j < len(money) and len(words) < 4:
+            words.extend(money[j].split() if step > 0 else reversed(money[j].split()))
+            if step < 0 and re.search(r"[.!?;:]\s*$", money[j]):
+                break
+            if step > 0 and re.search(r"[.!?;,]\s*$", money[j]):
+                break
+            j += 2 * step
+        return [_clean_context_word(w) for w in words]
+
+    for i, chunk in enumerate(money):
+        if i % 2 or not chunk:
+            out.append((chunk, False))
+            continue
+
+        def replace(m: re.Match[str]) -> str:
+            sign = m.group("sign") or ""
+            prefix = ""
+            if sign in {"-", "−"}:
+                prefix = "menos " if lang == "es" else "minus "
+            elif sign == "+":
+                prefix = "más " if lang == "es" else "plus "
+            pct = bool(m.group("pct"))
+            tail = chunk[m.end():]
+            if pct:
+                pct_text = (" por ciento" if lang == "es" else " percent")
+            else:
+                pct_text = ""
+
+            if m.group("hour") is not None:
+                hour, minute = int(m.group("hour")), int(m.group("minute"))
+                if hour > 23 or minute > 59:
+                    return prefix + challenge_int_to_words(hour, lang) + " " + challenge_int_to_words(minute, lang) + pct_text
+                if hour > 12:
+                    hour -= 12
+                if lang == "es":
+                    h = "una" if hour == 1 else challenge_int_to_words(hour, "es")
+                    if minute == 0:
+                        value = h + " en punto"
+                    elif minute == 30:
+                        value = h + " y media"
+                    else:
+                        value = h + " y " + challenge_int_to_words(minute, "es")
+                else:
+                    h = challenge_int_to_words(hour, "en")
+                    if minute == 0:
+                        value = h + " o'clock"
+                    elif minute < 10:
+                        value = h + " oh " + challenge_int_to_words(minute, "en")
+                    else:
+                        value = h + " " + challenge_int_to_words(minute, "en")
+                return prefix + value + pct_text
+
+            raw = m.group("num")
+            number = int(raw.replace(",", ""))
+            dec = m.group("dec")
+            den = m.group("den")
+            following = [_clean_context_word(w) for w in re.findall(r"[^\W\d_]+", tail)]
+            if not re.match(r"[.,;:!?]", tail):
+                following += context(i, 1)
+            else:
+                if re.match(r"[,.;:!?]", tail):
+                    following = []
+            previous = context(i, -1)
+
+            form = "cardinal"
+            if lang == "es" and not pct and not dec:
+                nxt = following[0] if following else ""
+                if nxt in _ES_MASC_NOUNS:
+                    form = "masculine"
+                elif nxt in _ES_FEM_NOUNS:
+                    form = "feminine"
+                elif nxt == "de" and len(following) >= 3 and following[2] in (_ES_MASC_NOUNS | _ES_FEM_NOUNS):
+                    form = "feminine" if following[2] in _ES_FEM_NOUNS else "cardinal"
+                elif previous and previous[0] in {"las", "la"}:
+                    # Bare hour, e.g. "a las 10".
+                    if number == 1:
+                        return prefix + "una"
+            value = challenge_int_to_words(number, lang, form=form)
+            if dec:
+                units = _ES_UNITS if lang == "es" else _EN_UNITS
+                value += (" punto " if lang == "es" else " point ") + " ".join(units[int(c)] for c in dec)
+            if den:
+                denominator = challenge_int_to_words(int(den.replace(",", "")), lang)
+                value += (" de " if lang == "es" else " of ") + denominator
+
+            # Capitalize a number that starts a sentence.
+            leading = chunk[:m.start()]
+            prev_chunk = next((c for c in reversed(chunks[:i]) if c.strip()), "")
+            sentence_start = not prev_chunk or (
+                prev_chunk.endswith((".", "!", "?")) and not prev_chunk.endswith("..")
+            )
+            if not prefix and leading.strip("¿¡") == "" and sentence_start:
+                value = value[:1].upper() + value[1:]
+            return prefix + value + pct_text
+
+        out.append((_SPOKEN_NUMBER_RE.sub(replace, chunk), True))
+    return out
+
+
 def build_challenge_tts_text(script: str, *, lang: str = "es") -> str:
-    """Return speech-only text; the original script remains the on-screen caption text."""
-    return _SPOKEN_MONEY_RE.sub(lambda m: _speak_money(m, lang), script)
+    """Return speech-only text with numbers spelled out; the original script remains the caption text."""
+    return "".join(text for text, _ in _challenge_tts_tokens(script, lang))
+
+
+def _challenge_tts_display_tokens(script: str, lang: str = "es") -> list[str]:
+    return [text for text, is_text in _challenge_tts_tokens(script, lang) if is_text and text]
 
 
 def _alignment_chars(text: str) -> str:
@@ -1025,7 +1256,7 @@ def map_tts_boundaries_to_captions(
     """Map expanded speech timings back onto the original display tokens."""
     # Each whitespace-separated display token keeps its written currency notation.
     display = [tok for tok in script.split() if tok]
-    spoken = [build_challenge_tts_text(tok, lang=lang) for tok in display]
+    spoken = _challenge_tts_display_tokens(script, lang=lang)
 
     ref_chars: list[str] = []
     ref_owner: list[int] = []
@@ -1201,7 +1432,9 @@ def _probe_audio_duration(audio_path: Path) -> float:
     )
 
 
-def _transcribe_audio_words_whisper(audio_path: Path, *, lang: str = "es") -> list[dict[str, Any]]:
+def _transcribe_audio_words_whisper(
+    audio_path: Path, *, lang: str = "es", condition_on_previous_text: bool = True
+) -> list[dict[str, Any]]:
     """Transcribe audio with local faster_whisper (via ffmpeg PCM decode) to get word timestamps."""
     import numpy as np
     import faster_whisper
@@ -1212,7 +1445,10 @@ def _transcribe_audio_words_whisper(audio_path: Path, *, lang: str = "es") -> li
     )
     pcm = np.frombuffer(raw, dtype=np.float32)
     model = faster_whisper.WhisperModel("small", device="cpu", compute_type="int8")
-    segs, _info = model.transcribe(pcm, language=lang, word_timestamps=True)
+    options: dict[str, Any] = {}
+    if not condition_on_previous_text:
+        options["condition_on_previous_text"] = False
+    segs, _info = model.transcribe(pcm, language=lang, word_timestamps=True, **options)
     words: list[dict[str, Any]] = []
     for seg in segs:
         for w in (seg.words or []):
@@ -1325,6 +1561,245 @@ def _align_spoken_words_fuzzy(
     return out
 
 
+def _canonical_alignment_words(text: str) -> list[str]:
+    text = unicodedata.normalize("NFD", text.casefold())
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
+    equivalents = {
+        "un": "uno", "una": "uno", "veintiun": "veintiuno", "veintiuna": "veintiuno",
+        "dollars": "dollar", "dolar": "dolares",
+    }
+    words = []
+    for word in re.findall(r"[a-z0-9]+", text):
+        # Currency expansions may or may not include the cents unit.
+        if word in {"centavo", "centavos", "cent", "cents"}:
+            continue
+        words.append(equivalents.get(word, word))
+    return words
+
+
+def _prepare_whisper_transcript(
+    script: str, spoken: list[dict[str, Any]], lang: str
+) -> list[dict[str, Any]]:
+    """Rejoin Whisper fragments such as '9' + '.40', '1' + '%' and 'US' + '30'."""
+    tickers: set[str] = set()
+    for tok in script.split():
+        clean = re.sub(r"[^A-Za-z0-9]", "", tok).upper()
+        if re.fullmatch(r"[A-Z]+\d+", clean):
+            tickers.add(clean)
+    time_forms: dict[str, str] = {}
+    for m in re.finditer(r"(?<![\w:])(\d{1,2}):(\d{2})(?!\d)", script):
+        h, minute = int(m.group(1)), m.group(2)
+        time_forms[f"{h}{minute}"] = f"{h}:{minute}"
+        time_forms[f"{h:02d}{minute}"] = f"{h}:{minute}"
+
+    merged: list[dict[str, Any]] = []
+    for w in spoken:
+        text = str(w.get("text", w.get("word", ""))).strip()
+        if not text:
+            continue
+        start = float(w.get("start", 0.0))
+        end = max(start, float(w.get("end", start)))
+        if merged:
+            prev = merged[-1]
+            pt = prev["text"]
+            join = False
+            if re.search(r"\d$", pt) and re.match(r"^(?:[.,:]\d|%)", text):
+                join = True
+            elif pt in {"$", "-$", "+$"} and re.match(r"\d", text):
+                join = True
+            else:
+                combined = re.sub(r"[^A-Za-z0-9]", "", pt + text).upper()
+                if re.fullmatch(r"[A-Za-z]+", pt) and re.match(r"^-?\d", text) and combined in tickers:
+                    join = True
+                    text = pt + text.lstrip("-")
+                    pt = ""
+                    prev["text"] = ""
+            if join:
+                prev["text"] = pt + text
+                prev["end"] = max(float(prev["end"]), end)
+                continue
+        merged.append({"text": text, "start": start, "end": end})
+
+    # Whisper may write a Spanish clock time as "9 y 48".
+    if lang == "es":
+        i = 0
+        while i + 2 < len(merged):
+            hour = merged[i]["text"]
+            connector = merged[i + 1]["text"].lower()
+            minute = merged[i + 2]["text"]
+            mm = re.fullmatch(r"(\d{1,2})([.,;:!?]?)", minute)
+            if re.fullmatch(r"\d{1,2}", hour) and connector == "y" and mm:
+                candidate = f"{int(hour)}:{int(mm.group(1)):02d}"
+                if candidate in time_forms.values():
+                    merged[i:i + 3] = [{
+                        "text": candidate + mm.group(2),
+                        "start": merged[i]["start"],
+                        "end": merged[i + 2]["end"],
+                    }]
+            i += 1
+
+    # Whisper often writes English clock times as "940".
+    if lang == "en":
+        for i, w in enumerate(merged):
+            bare = re.fullmatch(r"([\W_]*)(\d{3,4})([\W_]*)", w["text"], flags=re.UNICODE)
+            if not bare:
+                continue
+            if "$" in bare.group(1) or "%" in bare.group(3):
+                continue
+            if bare.group(2) not in time_forms:
+                continue
+            previous = merged[i - 1]["text"].lower().strip(".,;:!?") if i else ""
+            following = merged[i + 1]["text"].lower().strip(".,;:!?") if i + 1 < len(merged) else ""
+            clock_context = previous in {"at", "by", "until", "around", "before", "after", "the", "from"} or following in {
+                "eastern", "ny", "am", "pm", "a.m", "p.m", "o'clock", "open",
+            }
+            if clock_context:
+                w["text"] = bare.group(1) + time_forms[bare.group(2)] + bare.group(3)
+    return merged
+
+
+def align_normalized_words(
+    script: str,
+    spoken: list[dict[str, Any]],
+    *,
+    dur_s: float,
+    lang: str = "es",
+) -> list[dict[str, Any]]:
+    """Align digit captions to Whisper words by converting both sides to the same spoken form."""
+    display = script.split()
+    if not display:
+        return []
+    transcript = _prepare_whisper_transcript(script, spoken, lang)
+    ref: list[str] = []
+    owners: list[int] = []
+    for i, text in enumerate(_challenge_tts_display_tokens(script, lang)):
+        for word in _canonical_alignment_words(text):
+            ref.append(word)
+            owners.append(i)
+
+    hyp: list[dict[str, Any]] = []
+    transcript_text = " ".join(w["text"] for w in transcript)
+    spoken_forms = _challenge_tts_display_tokens(transcript_text, lang) if transcript else []
+    for w, form in zip(transcript, spoken_forms):
+        parts = _canonical_alignment_words(form)
+        if not parts:
+            continue
+        start, end = float(w["start"]), max(float(w["start"]) + 0.01, float(w["end"]))
+        total = sum(max(1, len(p)) for p in parts)
+        cursor = start
+        for k, part in enumerate(parts):
+            nxt = end if k == len(parts) - 1 else cursor + (end - start) * max(1, len(part)) / total
+            hyp.append({"text": part, "start": cursor, "end": nxt})
+            cursor = nxt
+
+    n, m = len(ref), len(hyp)
+
+    def sub_cost(a: str, b: str) -> float:
+        if a == b:
+            return 0.0
+        if min(len(a), len(b)) >= 3:
+            if a.startswith(b) or b.startswith(a):
+                return 0.35
+            if a[0] == b[0] and abs(len(a) - len(b)) <= 2:
+                if difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.75:
+                    return 0.5
+        return 1.6
+
+    # Global edit-distance alignment; exact spoken words anchor all numeric captions.
+    gap = 1.0
+    scores = [[0.0] * (m + 1) for _ in range(n + 1)]
+    moves = [bytearray(m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        scores[i][0] = i * gap
+        moves[i][0] = 1
+    for j in range(1, m + 1):
+        scores[0][j] = j * gap
+        moves[0][j] = 2
+    for i in range(1, n + 1):
+        a = ref[i - 1]
+        row, prev = scores[i], scores[i - 1]
+        move = moves[i]
+        for j in range(1, m + 1):
+            b = hyp[j - 1]["text"]
+            diag = prev[j - 1] + (0.0 if a == b else sub_cost(a, b))
+            up = prev[j] + gap
+            left = row[j - 1] + gap
+            if diag <= up and diag <= left:
+                row[j] = diag
+                move[j] = 0
+            elif up <= left:
+                row[j] = up
+                move[j] = 1
+            else:
+                row[j] = left
+                move[j] = 2
+
+    pairs: dict[int, int] = {}
+    i, j = n, m
+    while i > 0 or j > 0:
+        if i > 0 and j > 0 and moves[i][j] == 0:
+            pairs[i - 1] = j - 1
+            i -= 1
+            j -= 1
+        elif i > 0 and (j == 0 or moves[i][j] == 1):
+            i -= 1
+        else:
+            j -= 1
+
+    starts: list[float | None] = [None] * len(display)
+    ends: list[float | None] = [None] * len(display)
+    by_owner: dict[int, list[int]] = {}
+    for k, owner in enumerate(owners):
+        by_owner.setdefault(owner, []).append(k)
+
+    for owner, ids in by_owner.items():
+        good = [
+            k for k in ids
+            if k in pairs and sub_cost(ref[k], hyp[pairs[k]]["text"]) < 1.0
+        ]
+        if not good:
+            continue
+        first, last = good[0], good[-1]
+        h0, h1 = pairs[first], pairs[last]
+        # Include an unmatched substitute at either edge of the same display token.
+        while first > ids[0] and (first - 1) in pairs and pairs[first - 1] == h0 - 1:
+            first -= 1
+            h0 -= 1
+        while last < ids[-1] and (last + 1) in pairs and pairs[last + 1] == h1 + 1:
+            last += 1
+            h1 += 1
+        starts[owner] = float(hyp[h0]["start"])
+        ends[owner] = float(hyp[h1]["end"])
+
+    i = 0
+    while i < len(display):
+        if starts[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < len(display) and starts[j] is None:
+            j += 1
+        left_t = float(ends[i - 1] or 0.0) if i > 0 else 0.0
+        right_t = float(starts[j] or 0.0) if j < len(display) else dur_s
+        right_t = max(left_t, right_t)
+        step = (right_t - left_t) / (j - i)
+        for k in range(i, j):
+            starts[k] = left_t + (k - i) * step
+            ends[k] = left_t + (k - i + 1) * step
+        i = j
+
+    out: list[dict[str, Any]] = []
+    previous_start = 0.0
+    for k, tok in enumerate(display):
+        st = max(previous_start, float(starts[k] or 0.0))
+        en = max(st, float(ends[k] if ends[k] is not None else st))
+        out.append({"text": tok, "start": round(st, 3), "end": round(en, 3)})
+        previous_start = st
+    return out
+
+
+
+
 def align_audio_to_script_cues(
     audio_path: Path,
     script: str,
@@ -1351,12 +1826,87 @@ def align_audio_to_script_cues(
                 cursor += span
             return words, group_word_boundaries_to_cues(words), dur_s
 
-    try:
-        words = map_tts_boundaries_to_captions(script, spoken, lang=lang)
-    except RuntimeError:
-        words = _align_spoken_words_fuzzy(script, spoken, dur_s=dur_s, lang=lang)
+    words = align_normalized_words(script, spoken, dur_s=dur_s, lang=lang)
     cues = group_word_boundaries_to_cues(words)
     return words, cues, dur_s
+
+
+def _challenge_transcript_coverage(script: str, spoken: list[dict[str, Any]], lang: str) -> float:
+    def canonical(text: str) -> list[str]:
+        out: list[str] = []
+        for token in _challenge_tts_display_tokens(text, lang):
+            out.extend(_canonical_alignment_words(token))
+        return out
+
+    prepared = _prepare_whisper_transcript(script, spoken, lang)
+    return difflib.SequenceMatcher(
+        None, canonical(script), canonical(" ".join(w["text"] for w in prepared)), autojunk=False
+    ).ratio()
+
+
+def _correct_caption_starts_in_pauses(
+    words: list[dict[str, Any]], voice_path: Path
+) -> list[dict[str, Any]]:
+    """Move caption starts that Whisper placed inside a narration pause to the following speech onset."""
+    import numpy as np
+
+    raw = subprocess.check_output(
+        ["ffmpeg", "-v", "error", "-i", str(voice_path), "-ar", "16000", "-ac", "1", "-f", "f32le", "-"],
+        timeout=120,
+    )
+    pcm = np.frombuffer(raw, dtype=np.float32)
+    hop = 320  # 20 ms
+    n = len(pcm) // hop
+    if not n:
+        return words
+    rms = np.sqrt(np.mean(pcm[: n * hop].reshape(n, hop) ** 2, axis=1))
+    silent = rms < 10 ** (-40 / 20)
+    pauses: list[tuple[float, float]] = []
+    i = 0
+    while i < n:
+        if silent[i]:
+            j = i
+            while j < n and silent[j]:
+                j += 1
+            if (j - i) >= 8 and j < n:
+                pauses.append((i * 0.02, j * 0.02))
+            i = j
+        else:
+            i += 1
+
+    out = [dict(w) for w in words]
+    for w in out:
+        st = float(w["start"])
+        for a, b in pauses:
+            if a <= st < b:
+                if b - st <= 1.2:
+                    w["start"] = round(b, 3)
+                    if float(w["end"]) < b:
+                        w["end"] = round(b, 3)
+                break
+            if a > st:
+                break
+    # A new sentence can be timestamped on the tail of the preceding sentence.
+    for i in range(1, len(out) - 1):
+        prev_text = str(out[i - 1]["text"]).rstrip("\"'»”)")
+        cur_text = str(out[i]["text"]).rstrip("\"'»”)")
+        if not prev_text.endswith((".", "!", "?", "…")) or cur_text.endswith((",", ";", ":", ".", "!", "?", "…")):
+            continue
+        st = float(out[i]["start"])
+        next_st = float(out[i + 1]["start"])
+        for a, b in pauses:
+            if st < a <= st + 0.35 and b - st <= 1.2 and next_st >= b - 0.02:
+                out[i]["start"] = round(b, 3)
+                if float(out[i]["end"]) < b:
+                    out[i]["end"] = round(b, 3)
+                break
+
+    for i in range(1, len(out)):
+        if out[i]["start"] < out[i - 1]["start"]:
+            out[i]["start"] = out[i - 1]["start"]
+        if out[i]["end"] < out[i]["start"]:
+            out[i]["end"] = out[i]["start"]
+    return out
 
 
 def detect_challenge_beat_times(
@@ -1364,6 +1914,8 @@ def detect_challenge_beat_times(
     duration_s: float,
     *,
     lang: str = "es",
+    entry_time_et: str | None = None,
+    exit_time_et: str | None = None,
 ) -> dict[str, float]:
     """Extract key visual & SFX beat timestamps (entry, exit/stop, post, balance, rules, cta) from aligned words."""
     d = max(1.0, float(duration_s))
@@ -1386,20 +1938,74 @@ def detect_challenge_beat_times(
                 return round(st, 3)
         return None
 
+    flat: list[dict[str, Any]] = []
+    for w in words:
+        parts = str(w.get("text", "")).split()
+        st, en = float(w.get("start", 0.0)), float(w.get("end", w.get("start", 0.0)))
+        for k, part in enumerate(parts):
+            clock = re.search(r"(\d{1,2}):(\d{2})", part)
+            clean = re.sub(r"^[^\w]+|[^\w%]+$", "", part.casefold(), flags=re.UNICODE)
+            flat.append({
+                "text": clean,
+                "clock": f"{int(clock.group(1))}:{clock.group(2)}" if clock else "",
+                "start": st + (en - st) * k / max(1, len(parts)),
+            })
+
+    def clock_key(value: str) -> str:
+        h, m = str(value).split(":")[:2]
+        return f"{int(h)}:{m}"
+
+    def find_clock(value: str, after_idx: int = -1) -> int | None:
+        key = clock_key(value)
+        return next((i for i, w in enumerate(flat) if i > after_idx and w["clock"] == key), None)
+
+    def at(idx: int | None) -> float | None:
+        return round(float(flat[idx]["start"]), 3) if idx is not None else None
+
+    def find_phrase(phrase: tuple[str, ...], after_s: float = 0.0) -> float | None:
+        for i in range(len(flat) - len(phrase) + 1):
+            if flat[i]["start"] >= after_s and tuple(w["text"] for w in flat[i:i + len(phrase)]) == phrase:
+                return round(float(flat[i]["start"]), 3)
+        return None
+
+    in_idx = find_clock(entry_time_et or "09:40")
+    out_idx = find_clock(exit_time_et or "09:48", in_idx if in_idx is not None else -1)
+    t_in, t_out = at(in_idx), at(out_idx)
+
     if lang == "es":
-        t_in = _find_first(r"(?:9:40|compra|venta|entr[oó])", 2.0)
-        t_out = _find_first(r"(?:9:48|stop|meta|cerr[oó])", (t_in or 4.0) + 1.5)
-        t_post = _find_first(r"(?:gr[aá]fico|despu[eé]s|regla)", (t_out or 10.0) + 1.0)
-        t_bal = _find_first(r"(?:saldo|qued[oó])", (t_post or 15.0) + 1.0)
+        if t_in is None:
+            t_in = _find_first(r"(?:compra|venta|entr[oó])", 2.0)
+        if t_out is None:
+            t_out = _find_first(r"(?:stop|meta|cerr[oó]|sac[oó]|salida)", (t_in or 4.0) + 1.5)
+        t_post = find_phrase(("mira", "el", "gráfico"), t_out or 0.0)
+        if t_post is None:
+            t_post = _find_first(r"(?:gr[aá]fico|regla)", (t_out or 10.0) + 1.0)
+        t_bal = find_phrase(("saldo",), t_post or 0.0)
+        if t_bal is None:
+            t_bal = _find_first(r"(?:saldo|qued[oó])", (t_post or 15.0) + 1.0)
         t_rules = _find_first(r"(?:riesgo|l[ií]mite|operaciones)", (t_bal or 20.0) + 1.0)
         t_cta = _find_first(r"(?:empieza|enlace|perfil)", (t_rules or 25.0) + 1.0)
     else:
-        t_in = _find_first(r"(?:9:40|buy|sell|triggered)", 2.0)
-        t_out = _find_first(r"(?:9:48|stop|target|closed)", (t_in or 4.0) + 1.5)
-        t_post = _find_first(r"(?:chart|after|saved)", (t_out or 10.0) + 1.0)
+        if t_in is None:
+            t_in = _find_first(r"(?:buy|sell|triggered)", 2.0)
+        if t_out is None:
+            t_out = _find_first(r"(?:stop|target|closed)", (t_in or 4.0) + 1.5)
+        t_post = find_phrase(("look", "at", "the", "chart"), t_out or 0.0)
+        if t_post is None:
+            t_post = _find_first(r"(?:chart|saved)", (t_out or 10.0) + 1.0)
         t_bal = _find_first(r"(?:balance|sits)", (t_post or 15.0) + 1.0)
         t_rules = _find_first(r"(?:risk|limit|trades)", (t_bal or 20.0) + 1.0)
         t_cta = _find_first(r"(?:start|link|profile)", (t_rules or 25.0) + 1.0)
+
+    # The rules sentence begins with the risk percentage, before the word "risk".
+    if t_rules is not None:
+        idx = next((i for i, w in enumerate(flat) if abs(w["start"] - t_rules) < 0.002), None)
+        if idx is not None:
+            for back in (1, 2):
+                j = idx - back
+                if j >= 0 and "%" in flat[j]["text"] and (t_bal is None or flat[j]["start"] > t_bal):
+                    t_rules = round(float(flat[j]["start"]), 3)
+                    break
 
     if t_in is not None:
         beats["entry"] = t_in
@@ -1632,36 +2238,49 @@ def _generate_beat_sfx_wav(
         end = min(n, i0 + len(clip))
         buf[i0:end] += clip[: end - i0]
 
-    # 1. Entry beat: crisp upward chime/tick
-    if "entry" in beats:
-        m = int(0.18 * sample_rate)
-        tt = np.arange(m, dtype=np.float32) / float(sample_rate)
-        env = np.exp(-tt * 28.0) * np.minimum(1.0, tt / 0.004)
-        chime = (0.65 * np.sin(2.0 * np.pi * 1046.5 * tt) + 0.35 * np.sin(2.0 * np.pi * 1568.0 * tt)) * env * 0.14
-        _add_at(float(beats["entry"]), chime)
-
-    # 2. Stop/Exit beat: soft filtered whoosh + low subtle thud
-    if "exit" in beats:
-        m = int(0.32 * sample_rate)
+    def whoosh(duration: float = 0.34) -> np.ndarray:
+        m = int(duration * sample_rate)
         tt = np.arange(m, dtype=np.float32) / float(sample_rate)
         noise = rng.standard_normal(m).astype(np.float32)
-        # Simple 5-tap moving-average smoothing for soft airy whoosh
-        kernel = np.ones(15, dtype=np.float32) / 15.0
-        smooth = np.convolve(noise, kernel, mode="same")
-        w_env = np.sin(np.pi * (tt / 0.32)) ** 1.6
-        whoosh = smooth * w_env * 0.13
-        # Subtle downward pitch thud
-        freq = 210.0 - 95.0 * (tt / 0.32)
-        thud = np.sin(2.0 * np.pi * np.cumsum(freq) / float(sample_rate)) * np.exp(-tt * 16.0) * 0.14
-        _add_at(max(0.0, float(beats["exit"]) - 0.06), whoosh + thud)
+        # Band-limited air noise that remains audible on phone speakers.
+        spectrum = np.fft.rfft(noise)
+        freqs = np.fft.rfftfreq(m, 1.0 / sample_rate)
+        spectrum[(freqs < 700) | (freqs > 5500)] = 0
+        air = np.fft.irfft(spectrum, n=m).astype(np.float32)
+        air /= max(1e-6, float(np.sqrt(np.mean(air ** 2))))
+        env = np.minimum(1.0, tt / 0.035) * np.sin(np.pi * np.minimum(1.0, tt / duration)) ** 0.8
+        return air * env
 
-    # 3. Balance beat: light crisp confirmation tick
-    if "balance" in beats:
-        m = int(0.15 * sample_rate)
+    def tone(freq: float, duration: float, decay: float = 7.0) -> np.ndarray:
+        m = int(duration * sample_rate)
         tt = np.arange(m, dtype=np.float32) / float(sample_rate)
-        env = np.exp(-tt * 34.0) * np.minimum(1.0, tt / 0.003)
-        tick = (0.7 * np.sin(2.0 * np.pi * 880.0 * tt) + 0.3 * np.sin(2.0 * np.pi * 1318.5 * tt)) * env * 0.13
-        _add_at(float(beats["balance"]), tick)
+        env = np.exp(-tt * decay) * np.minimum(1.0, tt / 0.006)
+        env *= np.minimum(1.0, (duration - tt) / 0.025)
+        return (np.sin(2 * np.pi * freq * tt) + 0.3 * np.sin(2 * np.pi * freq * 2 * tt)) * env
+
+    def normalized(clip: np.ndarray, rms: float) -> np.ndarray:
+        clip = clip / max(1e-6, float(np.sqrt(np.mean(clip ** 2)))) * rms
+        peak = float(np.max(np.abs(clip)))
+        if peak > 0.32:
+            clip *= 0.32 / peak
+        return clip.astype(np.float32)
+
+    # Levels sit below the normalized voice (about -15 LUFS), but above the music bed.
+    if "entry" in beats:
+        t0 = float(beats["entry"])
+        _add_at(t0, normalized(tone(880.0, 0.36), 0.065))
+        _add_at(t0 + 0.10, normalized(tone(1318.5, 0.30), 0.045))
+
+    if "exit" in beats:
+        t0 = float(beats["exit"])
+        air = whoosh(0.38)
+        low = tone(440.0, 0.38, decay=8.0)
+        _add_at(t0, normalized(air, 0.055) + normalized(low, 0.040))
+
+    if "balance" in beats:
+        t0 = float(beats["balance"])
+        for k, freq in enumerate((1174.7, 1046.5, 880.0)):
+            _add_at(t0 + k * 0.22, normalized(tone(freq, 0.17, decay=13.0), 0.065))
 
     pcm = np.clip(buf * 32767.0, -32767, 32767).astype(np.int16)
     stereo = np.column_stack([pcm, pcm]).ravel()
@@ -1805,12 +2424,18 @@ def _draw_candlestick_chart(
 
     sym = (scoreboard.get("symbols_traded") or ["US30"])[0]
     date_lbl = scoreboard["date_label_es"] if lang == "es" else scoreboard["date_label_en"]
-    hdr_left = f"{sym} ({ticker} · 1m · {date_lbl})"
-    hdr_right = (
-        f"ENTRADA {entry_time_et} ET · SALIDA {exit_time_et} ET"
+    hdr_left = (
+        f"{sym} ({ticker} · 1 min · {date_lbl})"
         if lang == "es"
-        else f"ENTRY {entry_time_et} ET · EXIT {exit_time_et} ET"
+        else f"{sym} ({ticker} · 1m · {date_lbl})"
     )
+    zone = "NY" if lang == "es" else "ET"
+    header_parts: list[str] = []
+    if t_s + 1e-6 >= t_entry:
+        header_parts.append(f"{'ENTRADA' if lang == 'es' else 'ENTRY'} {entry_time_et} {zone}")
+    if t_s + 1e-6 >= t_exit:
+        header_parts.append(f"{'SALIDA' if lang == 'es' else 'EXIT'} {exit_time_et} {zone}")
+    hdr_right = " · ".join(header_parts) if header_parts else ("HORA DE NY" if lang == "es" else "NEW YORK TIME")
     draw.text((x0 + 24, y0 + 18), hdr_left, font=f_hdr, fill=(241, 245, 249))
     rb = draw.textbbox((0, 0), hdr_right, font=f_sub)
     draw.text((x1 - 24 - (rb[2] - rb[0]), y0 + 22), hdr_right, font=f_sub, fill=(148, 163, 184))
@@ -1849,9 +2474,29 @@ def _draw_candlestick_chart(
     exit_idx = next((i for i, c in enumerate(candles) if c["time_et"] == exit_time_et), None)
 
     visible_count = max(2, min(n, int(math.ceil(reveal_frac * n))))
+    now = t_s + 1e-6
+
+    def phase(start_t: float, end_t: float, first: int, last: int) -> int:
+        # Progress through [first, last), never revealing the next beat early.
+        if end_t <= start_t:
+            return first
+        u = min(1.0, max(0.0, (t_s - start_t) / (end_t - start_t)))
+        return min(max(first, last - 1), first + int((last - first) * u)) if last > first else first
+
+    if entry_idx is not None and exit_idx is not None and entry_idx <= exit_idx:
+        if now < t_entry:
+            visible_count = max(1, phase(0.0, t_entry, max(1, entry_idx // 2), entry_idx + 1)) if entry_idx > 0 else 1
+        elif now < t_exit:
+            visible_count = phase(t_entry, t_exit, entry_idx + 1, exit_idx + 1)
+        elif now < t_post:
+            visible_count = exit_idx + 1
+        else:
+            visible_count = n
+    elif now >= t_post:
+        visible_count = n
 
     # Shaded loss/risk zone between entry and exit once exit is reached
-    if entry_idx is not None and exit_idx is not None and t_s >= t_exit and visible_count > exit_idx:
+    if entry_idx is not None and exit_idx is not None and now >= t_exit and visible_count > exit_idx:
         ey_entry = py(candles[entry_idx]["c"])
         ey_exit = py(candles[exit_idx]["l"])
         zt, zb = min(ey_entry, ey_exit), max(ey_entry, ey_exit)
@@ -1888,7 +2533,7 @@ def _draw_candlestick_chart(
         draw.ellipse([(lx - 7, ly - 7), (lx + 7, ly + 7)], fill=(250, 204, 21, 210))
 
     # Entry marker
-    if entry_idx is not None and visible_count > entry_idx and t_s >= t_entry:
+    if entry_idx is not None and visible_count > entry_idx and now >= t_entry:
         ex = cx(entry_idx)
         ey = py(candles[entry_idx]["c"])
         # Dashed horizontal line
@@ -1898,7 +2543,7 @@ def _draw_candlestick_chart(
         trades = scoreboard.get("day_trades") or []
         side = str(trades[0]["side"]).upper() if trades else "BUY"
         lbl = (
-            f"ENTRADA {'COMPRA' if side == 'BUY' else 'VENTA'} · {entry_time_et} ET"
+            f"ENTRADA {'COMPRA' if side == 'BUY' else 'VENTA'} · {entry_time_et} NY"
             if lang == "es"
             else f"ENTRY {side} · {entry_time_et} ET"
         )
@@ -1910,7 +2555,7 @@ def _draw_candlestick_chart(
         draw.text((bx + 12, by + 6), lbl, font=f_tag, fill=(255, 255, 255))
 
     # Stop / Exit marker
-    if exit_idx is not None and visible_count > exit_idx and t_s >= t_exit:
+    if exit_idx is not None and visible_count > exit_idx and now >= t_exit:
         sx = cx(exit_idx)
         sy = py(candles[exit_idx]["l"])
         for dx in range(int(px0), int(px1), 14):
@@ -1918,7 +2563,11 @@ def _draw_candlestick_chart(
         draw.ellipse([(sx - 10, sy - 10), (sx + 10, sy + 10)], fill=(239, 68, 68), outline=(255, 255, 255), width=3)
         pts = float(scoreboard.get("day_pnl_pts", 0.0))
         day_usd = float(scoreboard["day_pnl_usd"])
-        lbl = f"STOP {pts:+.1f} PTS · {_fmt_signed_usd(day_usd)} · {exit_time_et} ET"
+        lbl = (
+            f"SALIDA {pts:+.1f} PTOS · {_fmt_signed_usd(day_usd)} · {exit_time_et} NY"
+            if lang == "es"
+            else f"STOP {pts:+.1f} PTS · {_fmt_signed_usd(day_usd)} · {exit_time_et} ET"
+        )
         lb = draw.textbbox((0, 0), lbl, font=f_tag)
         lw = lb[2] - lb[0] + 24
         bx = max(px0 + 4, min(px1 - lw - 4, sx - lw / 2.0 + 40))
@@ -1927,13 +2576,13 @@ def _draw_candlestick_chart(
         draw.text((bx + 12, by + 6), lbl, font=f_tag, fill=(255, 255, 255))
 
     # Post-stop continuation callout
-    if post_stop_continued and exit_idx is not None and t_s >= t_post and visible_count > exit_idx + 4:
+    if post_stop_continued and exit_idx is not None and now >= t_post and visible_count > exit_idx + 4:
         after_slice = candles[exit_idx + 1 : visible_count]
         if after_slice:
             low_i = exit_idx + 1 + min(range(len(after_slice)), key=lambda j: after_slice[j]["l"])
             ax = cx(low_i)
             ay = py(candles[low_i]["l"])
-            lbl = "SIN STOP: CAÍDA DOBLE" if lang == "es" else "WITHOUT STOP: 2X DROP"
+            lbl = "DESPUÉS DE SALIR: CAÍDA DOBLE" if lang == "es" else "WITHOUT STOP: 2X DROP"
             lb = draw.textbbox((0, 0), lbl, font=f_tag)
             lw = lb[2] - lb[0] + 22
             bx = max(px0 + 6, min(px1 - lw - 6, ax - lw / 2.0))
@@ -1999,7 +2648,8 @@ def _draw_pl_timeline_fallback(
     draw.line(sub, fill=col, width=6)
     ex, ey = sub[-1]
     draw.ellipse([(ex - 9, ey - 9), (ex + 9, ey + 9)], fill=col, outline=(255, 255, 255), width=3)
-    draw.text((px0, py1 + 14), f"09:30 ET · {entry_time_et} -> {exit_time_et} ET", font=f_sub, fill=(148, 163, 184))
+    fallback_time = "HORA DE NY" if lang == "es" else f"09:30 ET · {entry_time_et} -> {exit_time_et} ET"
+    draw.text((px0, py1 + 14), fallback_time, font=f_sub, fill=(148, 163, 184))
 
 
 def _draw_equity_sparkline(
@@ -2009,6 +2659,8 @@ def _draw_equity_sparkline(
     equity_curve: list[dict[str, Any]],
     reveal_frac: float,
     lang: str,
+    current_balance: float | None = None,
+    hide_current: bool = False,
 ) -> None:
     """Draw animated running equity-curve sparkline since Dec 26."""
     x0, y0, x1, y1 = box
@@ -2022,10 +2674,17 @@ def _draw_equity_sparkline(
 
     if not equity_curve:
         return
+    axis_vals = [float(p["balance"]) for p in equity_curve]
+    if current_balance is not None:
+        equity_curve = [dict(p) for p in equity_curve]
+        if hide_current and len(equity_curve) > 1:
+            equity_curve = equity_curve[:-1]
+        else:
+            equity_curve[-1]["balance"] = current_balance
     px0, py0, px1, py1 = x0 + 28, y0 + 68, x1 - 28, y1 - 48
     vals = [float(p["balance"]) for p in equity_curve]
-    vmin = min(vals + [500.0]) - 2.5
-    vmax = max(vals + [500.0]) + 2.5
+    vmin = min(axis_vals + [500.0]) - 2.5
+    vmax = max(axis_vals + [500.0]) + 2.5
 
     def map_y(v: float) -> float:
         return py1 - ((v - vmin) / max(1e-6, vmax - vmin)) * (py1 - py0)
@@ -2295,28 +2954,48 @@ def _render_challenge_frame(
     draw.text((42, 98), hook_txt, font=f_hook, fill=hook_col)
 
     # 3. Animated 4-Card Scoreboard Strip (y = 172..328)
-    # Balance animates smoothly from prev_bal -> final_bal over 1.2s on balance beat
-    if t_s < t_balance:
-        disp_bal = prev_bal
+    # Balance, today's result and cumulative result roll together on the balance beat.
+    if t_s + 1e-6 < t_balance:
+        roll = 0.0
     elif t_s < t_balance + 1.2:
-        u = (t_s - t_balance) / 1.2
-        disp_bal = prev_bal + (final_bal - prev_bal) * (1.0 - (1.0 - u) ** 3)
+        u = max(0.0, (t_s - t_balance) / 1.2)
+        roll = 1.0 - (1.0 - u) ** 3
     else:
+        roll = 1.0
+
+    initial_bal = float(scoreboard.get("start_balance_usd", CHALLENGE_START_BALANCE_USD))
+    if roll <= 0.0:
+        disp_bal = prev_bal
+        disp_day = disp_day_pct = 0.0
+        disp_run = (prev_bal - initial_bal) / initial_bal * 100.0 if initial_bal else 0.0
+        disp_taken = 0
+    elif roll >= 1.0:
         disp_bal = final_bal
+        disp_day, disp_day_pct, disp_run = day_usd, day_pct, run_pct
+        disp_taken = taken
+    else:
+        disp_bal = round(prev_bal + (final_bal - prev_bal) * roll, 2)
+        disp_day = day_usd * roll
+        disp_day_pct = day_pct * roll
+        initial_run = (prev_bal - initial_bal) / initial_bal * 100.0 if initial_bal else 0.0
+        disp_run = initial_run + (run_pct - initial_run) * roll
+        disp_taken = taken
+
+    day_color = (203, 213, 225) if abs(disp_day) < 0.005 else ((248, 113, 113) if disp_day < 0 else (74, 222, 128))
 
     cards_spec = (
         [
             ("SALDO", f"${disp_bal:.2f}", "CUENTA DEMO", (248, 250, 252)),
-            ("HOY", _fmt_signed_usd(day_usd), _fmt_signed_pct(day_pct), (248, 113, 113) if is_loss else (74, 222, 128)),
-            ("OPERACIONES", f"{taken} / {max_t}", "MÁX. 2/DÍA", (96, 165, 250)),
-            ("TOTAL", _fmt_signed_pct(run_pct), "DESDE $500", (251, 191, 36) if run_pct < 0 else (74, 222, 128)),
+            ("HOY", _fmt_signed_usd(disp_day), _fmt_signed_pct(disp_day_pct), day_color),
+            ("OPERACIONES", f"{disp_taken} / {max_t}", "MÁX. 2/DÍA", (96, 165, 250)),
+            ("TOTAL", _fmt_signed_pct(disp_run), "DESDE $500", (251, 191, 36) if round(disp_run, 2) < 0 else (74, 222, 128)),
         ]
         if lang == "es"
         else [
             ("BALANCE", f"${disp_bal:.2f}", "DEMO ACCOUNT", (248, 250, 252)),
-            ("TODAY", _fmt_signed_usd(day_usd), _fmt_signed_pct(day_pct), (248, 113, 113) if is_loss else (74, 222, 128)),
-            ("TRADES", f"{taken} / {max_t}", "MAX 2/DAY", (96, 165, 250)),
-            ("TOTAL", _fmt_signed_pct(run_pct), "FROM $500", (251, 191, 36) if run_pct < 0 else (74, 222, 128)),
+            ("TODAY", _fmt_signed_usd(disp_day), _fmt_signed_pct(disp_day_pct), day_color),
+            ("TRADES", f"{disp_taken} / {max_t}", "MAX 2/DAY", (96, 165, 250)),
+            ("TOTAL", _fmt_signed_pct(disp_run), "FROM $500", (251, 191, 36) if round(disp_run, 2) < 0 else (74, 222, 128)),
         ]
     )
 
@@ -2396,8 +3075,10 @@ def _render_challenge_frame(
             draw,
             box=(42, 1332, 530, 1704),
             equity_curve=scoreboard.get("equity_curve") or [],
-            reveal_frac=eq_reveal,
+            reveal_frac=1.0,
             lang=lang,
+            current_balance=disp_bal,
+            hide_current=roll <= 0.0,
         )
         if t_s < t_rules:
             chk_n = 1 if t_s >= t_exit else 0
@@ -2422,12 +3103,9 @@ def _render_challenge_frame(
             width=3,
         )
         cta_top = "EMPIEZA EN 3 PASOS" if lang == "es" else "START IN 3 STEPS"
-        cta_mid = "ENLACE EN EL PERFIL" if lang == "es" else "LINK IN PROFILE"
-        cta_url = "andygold777.github.io/mercado930/empieza/" if lang == "es" else "andygold777.github.io/mercado930/start/"
-        _draw_text_centered(draw, W / 2.0, 1390, cta_top, _get_font("bold", 62), (15, 23, 42))
-        _draw_text_centered(draw, W / 2.0, 1480, cta_mid, _get_font("bold", 38), (15, 23, 42))
-        draw.rounded_rectangle([(108, 1558), (W - 108, 1642)], radius=18, fill=(15, 23, 42, 255))
-        _draw_text_centered(draw, W / 2.0, 1582, cta_url, _get_font("mono", 25), (254, 240, 138))
+        cta_mid = "Enlace en el perfil" if lang == "es" else "Link in profile"
+        _draw_text_centered(draw, W / 2.0, 1450, cta_top, _get_font("bold", 62), (15, 23, 42))
+        _draw_text_centered(draw, W / 2.0, 1545, cta_mid, _get_font("bold", 42), (15, 23, 42))
 
     # 9. Persistent Compliance Footer Pill (visible 0.0 s to end, above mobile safe zone)
     disc = DEMO_DISCLAIMER_ES if lang == "es" else DEMO_DISCLAIMER_EN
@@ -2726,37 +3404,108 @@ def render_standalone_challenge_episode(
 
     total_dur_s = min(54.5, max(40.5, raw_dur + 0.45))
     total_frames = int(round(total_dur_s * FPS))
-    beat_times = tts.get("beat_times") or detect_challenge_beat_times(tts["words"], total_dur_s, lang=lang)
+    beat_times = detect_challenge_beat_times(
+        tts["words"], total_dur_s, lang=lang,
+        entry_time_et=entry_time_et, exit_time_et=exit_time_et,
+    )
 
     # Sound design: voice + sidechain-ducked music bed (~20 dB below voice) + beat SFX -> -14 LUFS
     bed_wav = _generate_broadcast_bed_wav(work / f"bed_day{day_n}_{lang}.wav", total_dur_s)
     sfx_wav = _generate_beat_sfx_wav(work / f"sfx_day{day_n}_{lang}.wav", total_dur_s, beat_times)
     mixed_aac = work / f"audio_day{day_n}_{lang}.m4a"
-    subprocess.run(
-        [
-            "ffmpeg", "-y",
-            "-i", str(tts_mp3),
-            "-i", str(bed_wav),
-            "-i", str(sfx_wav),
-            "-filter_complex",
-            (
-                "[0:a]aresample=48000,aformat=channel_layouts=stereo,"
-                "loudnorm=I=-15:TP=-1.5:LRA=9,asplit=2[v_main][v_sc];"
-                "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=-18dB[b_lvl];"
-                "[b_lvl][v_sc]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=260:makeup=1[b_duck];"
-                "[2:a]aresample=48000,aformat=channel_layouts=stereo,volume=-4dB[s_lvl];"
-                "[v_main][b_duck][s_lvl]amix=inputs=3:duration=first:dropout_transition=1.5:normalize=0,"
-                "loudnorm=I=-14:TP=-1.5:LRA=9,alimiter=limit=0.95[out]"
-            ),
-            "-map", "[out]",
-            "-t", f"{total_dur_s:.3f}",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-            str(mixed_aac),
-        ],
-        capture_output=True,
-        check=True,
-        timeout=120,
-    )
+
+    def _mix_audio() -> None:
+        subprocess.run(
+            [
+                "ffmpeg", "-y",
+                "-i", str(tts_mp3),
+                "-i", str(bed_wav),
+                "-i", str(sfx_wav),
+                "-filter_complex",
+                (
+                    "[0:a]aresample=48000,aformat=channel_layouts=stereo,"
+                    "loudnorm=I=-15:TP=-1.5:LRA=9,asplit=2[v_main][v_sc];"
+                    "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=-18dB[b_lvl];"
+                    "[b_lvl][v_sc]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=260:makeup=1[b_duck];"
+                    "[2:a]aresample=48000,aformat=channel_layouts=stereo,volume=-4dB[s_lvl];"
+                    "[v_main][b_duck][s_lvl]amix=inputs=3:duration=first:dropout_transition=1.5:normalize=0,"
+                    "loudnorm=I=-14:TP=-1.5:LRA=9,alimiter=limit=0.95,apad[out]"
+                ),
+                "-map", "[out]",
+                "-t", f"{total_dur_s:.3f}",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                str(mixed_aac),
+            ],
+            capture_output=True,
+            check=True,
+            timeout=120,
+        )
+
+
+    _mix_audio()
+
+    # Final visuals and sound effects use Whisper timestamps from the mixed soundtrack.
+    alignment_source = "voice"
+    final_mix_words: list[dict[str, Any]] = []
+    alternate_mix_words: list[dict[str, Any]] = []
+    try:
+        final_mix_words = _transcribe_audio_words_whisper(mixed_aac, lang=lang)
+    except Exception as exc:
+        _LOG.warning("Final-mix Whisper alignment unavailable (%s); keeping voice alignment", exc)
+    if final_mix_words:
+        try:
+            alternate_mix_words = _transcribe_audio_words_whisper(
+                mixed_aac, lang=lang, condition_on_previous_text=False
+            )
+        except Exception as exc:
+            _LOG.warning("Alternate final-mix Whisper pass unavailable (%s)", exc)
+
+        def aligned_pass(transcript: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            aligned = align_normalized_words(script, transcript, dur_s=total_dur_s, lang=lang)
+            return _correct_caption_starts_in_pauses(aligned, tts_mp3)
+
+        final_words = aligned_pass(final_mix_words)
+        passes = [final_words]
+        if alternate_mix_words:
+            passes.append(aligned_pass(alternate_mix_words))
+        voice_words = tts.get("words") or []
+        if len(voice_words) == len(final_words) and all(
+            str(v.get("text")) == str(f.get("text")) for v, f in zip(voice_words, final_words)
+        ):
+            passes.append(_correct_caption_starts_in_pauses(voice_words, tts_mp3))
+
+        # Whisper can skip or compress timestamps over music and effects.
+        # Use the median word timing across the two final-mix passes and the clean narration.
+        if len(passes) == 3:
+            import statistics
+            final_words = []
+            previous = 0.0
+            for group in zip(*passes):
+                st = max(previous, float(statistics.median(float(w["start"]) for w in group)))
+                en = max(st, float(statistics.median(float(w["end"]) for w in group)))
+                final_words.append({"text": group[0]["text"], "start": round(st, 3), "end": round(en, 3)})
+                previous = st
+            alignment_source = "final_mix_whisper_consensus"
+        else:
+            alignment_source = "final_mix_whisper"
+
+        if alternate_mix_words and (
+            _challenge_transcript_coverage(script, alternate_mix_words, lang)
+            > _challenge_transcript_coverage(script, final_mix_words, lang)
+        ):
+            final_mix_words = alternate_mix_words
+
+        final_beats = detect_challenge_beat_times(
+            final_words, total_dur_s, lang=lang,
+            entry_time_et=entry_time_et, exit_time_et=exit_time_et,
+        )
+        tts["words"] = final_words
+        tts["cues"] = group_word_boundaries_to_cues(final_words)
+        tts["captions_joined"] = " ".join(c["text"] for c in tts["cues"])
+        if final_beats != beat_times:
+            beat_times = final_beats
+            sfx_wav = _generate_beat_sfx_wav(work / f"sfx_day{day_n}_{lang}.wav", total_dur_s, beat_times)
+            _mix_audio()
 
     pip_src = _resolve_optional_reaction_pip(spec)
     pip_frames = _load_reaction_pip_frames(pip_src) if pip_src is not None else []
@@ -2839,6 +3588,8 @@ def render_standalone_challenge_episode(
         "voice_provider": tts.get("voice_provider", "edge_tts"),
         "voice_id": tts.get("voice_id", tts["voice"]),
         "beat_times": beat_times,
+        "alignment_source": alignment_source,
+        "final_mix_words": final_mix_words,
         "tts_text": tts.get("tts_text", script),
         "captions": tts["cues"],
         "reaction_pip_animated": has_pip,
