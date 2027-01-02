@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2027-01-02T00:26:26.924819+00:00",
+  "updated_at": "2027-01-02T00:30:40.022621+00:00",
   "days": {
     "2027-01-01": [
       {
@@ -29,6 +29,23 @@
         "series_badge": "PARTE 2/3",
         "template_id": "midnight_gold",
         "uploaded_at": "2027-01-01T18:30:09.284348+00:00"
+      },
+      {
+        "clip_key": "challenge_day03_2026-12-30:0-50",
+        "video_id": "challenge_day03_2026-12-30",
+        "start_s": 0.0,
+        "end_s": 49.83,
+        "youtube_video_id": "9JnQuJzvEJ0",
+        "title": "Perdí 5 dólares y fue lo mejor: Día 3 del reto demo de $500",
+        "publish_at_utc": "2027-01-02T00:30:38Z",
+        "publish_at_ast": "2027-01-01T20:30:38.267666-04:00",
+        "series_badge": "RETO DEMO · DÍA 3",
+        "template_id": "standalone_challenge",
+        "render_mode": "challenge_episode",
+        "episode_date": "2026-12-30",
+        "day_number": 3,
+        "uploaded_at": "2027-01-02T00:30:38.267666+00:00",
+        "playlist_id": "PLVYJse4jyP4E"
       }
     ]
   },
@@ -73,6 +90,23 @@
       "template_id": "crimson_pulse",
       "uploaded_at": "2027-01-01T19:01:31.227442+00:00",
       "replaces_youtube_video_id": "kRxlSyVzJCg"
+    },
+    "challenge_day03_2026-12-30:0-50": {
+      "clip_key": "challenge_day03_2026-12-30:0-50",
+      "video_id": "challenge_day03_2026-12-30",
+      "start_s": 0.0,
+      "end_s": 49.83,
+      "youtube_video_id": "9JnQuJzvEJ0",
+      "title": "Perdí 5 dólares y fue lo mejor: Día 3 del reto demo de $500",
+      "publish_at_utc": "2027-01-02T00:30:38Z",
+      "publish_at_ast": "2027-01-01T20:30:38.267666-04:00",
+      "series_badge": "RETO DEMO · DÍA 3",
+      "template_id": "standalone_challenge",
+      "render_mode": "challenge_episode",
+      "episode_date": "2026-12-30",
+      "day_number": 3,
+      "uploaded_at": "2027-01-02T00:30:38.267666+00:00",
+      "playlist_id": "PLVYJse4jyP4E"
     }
   },
   "replaced": [
@@ -130,6 +164,25 @@
       "episode_date": "2026-12-30",
       "buffer_post_id": "6b3843315871fb99d5b4b901",
       "scheduled_at_ast": "2027-01-01T21:00:00-04:00"
+    }
+  },
+  "challenge_episodes": {
+    "2026-12-30": {
+      "clip_key": "challenge_day03_2026-12-30:0-50",
+      "video_id": "challenge_day03_2026-12-30",
+      "start_s": 0.0,
+      "end_s": 49.83,
+      "youtube_video_id": "9JnQuJzvEJ0",
+      "title": "Perdí 5 dólares y fue lo mejor: Día 3 del reto demo de $500",
+      "publish_at_utc": "2027-01-02T00:30:38Z",
+      "publish_at_ast": "2027-01-01T20:30:38.267666-04:00",
+      "series_badge": "RETO DEMO · DÍA 3",
+      "template_id": "standalone_challenge",
+      "render_mode": "challenge_episode",
+      "episode_date": "2026-12-30",
+      "day_number": 3,
+      "uploaded_at": "2027-01-02T00:30:38.267666+00:00",
+      "playlist_id": "PLVYJse4jyP4E"
     }
   }
 }
