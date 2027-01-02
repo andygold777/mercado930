@@ -46,14 +46,24 @@ import shorts_engine as se
 import zuri_live_clipper as zlc
 
 AST_TZ = dt.timezone(dt.timedelta(hours=-4))
-MAX_ES_MULTICLIP_PER_DAY = 3
+# YouTube Data API v3 default project quota is 10,000 units/day:
+# 5 uploads/day (1 challenge ~1,652u + 4 Zuri Shorts w/ 2 playlists ~6,812u = 8,464u)
+# plus community-comments (<=150u) + youtube-comment-replies (~516-766u) = ~9,130-9,380u/day,
+# leaving safe headroom. 6 uploads/day would exceed 10,000u/day once playlists & comments run.
+MAX_ES_MULTICLIP_PER_DAY = 5
+VALID_CONTENT_TYPES: tuple[str, ...] = ("session", "training", "challenge")
+DAILY_CATEGORY_TARGETS: dict[str, int] = {
+    "challenge": 1,
+    "session": 2,
+    "training": 2,
+}
 TITLE_NO_REPEAT_DAYS = 14
 RECYCLE_MIN_AGE_DAYS = 14
 RECYCLE_COOLDOWN_DAYS = 3
 MIN_CLIP_DURATION_S = 40.0
 MAX_CLIP_DURATION_S = 55.0
 MOMENT_OVERLAP_TOLERANCE_S = 5.0
-DEFAULT_SCHEDULE_TIMES_AST: tuple[str, ...] = ("12:30", "15:30", "18:30")
+DEFAULT_SCHEDULE_TIMES_AST: tuple[str, ...] = ("09:30", "12:00", "14:30", "17:00", "19:30")
 DEFAULT_STATE_PATH = HERE / "state" / "multiclip_published.json"
 DEFAULT_CLIP_HISTORY_PATH = HERE / "state" / "zuri_clip_history.json"
 DEFAULT_PUBLISHED_DAYS_DIR = HERE / "state" / "published_days"
@@ -138,10 +148,39 @@ def save_multiclip_state(state: dict[str, Any], state_path: Path | None = None) 
     return path
 
 
+def normalize_content_type(raw: str | None, *, render_mode: str = "", title: str = "") -> str:
+    """Normalize ledger content_type into session | training | challenge."""
+    val = str(raw or "").strip().lower()
+    if val in VALID_CONTENT_TYPES:
+        return val
+    if (
+        str(render_mode or "").strip().lower() == "challenge_episode"
+        or str(title or "").strip().lower().startswith("reto demo $500")
+    ):
+        return "challenge"
+    return "session"
+
+
 def uploads_count_for_day(day_str: str, *, state_path: Path | None = None) -> int:
     state = load_multiclip_state(state_path)
     entries = state.get("days", {}).get(day_str, [])
     return len(entries) if isinstance(entries, list) else 0
+
+
+def daily_category_counts(day_str: str, *, state_path: Path | None = None) -> dict[str, int]:
+    """Return per-category upload counts (session, training, challenge) for an AST day."""
+    state = load_multiclip_state(state_path)
+    counts = {k: 0 for k in VALID_CONTENT_TYPES}
+    for entry in state.get("days", {}).get(day_str, []) or []:
+        if not isinstance(entry, dict):
+            continue
+        ct = normalize_content_type(
+            entry.get("content_type"),
+            render_mode=str(entry.get("render_mode") or ""),
+            title=str(entry.get("title") or ""),
+        )
+        counts[ct] += 1
+    return counts
 
 
 def remaining_daily_slots(
@@ -475,17 +514,22 @@ def record_multiclip_upload(
     hook_type: str | None = None,
     cold_open_at_zero: bool = False,
     loop_ending: bool = False,
+    content_type: str | None = None,
+    training_module: str | None = None,
+    backlog_id: str | None = None,
 ) -> dict[str, Any]:
     state = load_multiclip_state(state_path)
     day_str = ast_date_str(now)
     key = make_clip_key(video_id, start_s, end_s)
-    entry = {
+    norm_ct = normalize_content_type(content_type, title=title)
+    entry: dict[str, Any] = {
         "clip_key": key,
         "video_id": str(video_id),
         "start_s": round(float(start_s), 2),
         "end_s": round(float(end_s), 2),
         "youtube_video_id": str(youtube_video_id),
         "title": str(title).strip(),
+        "content_type": norm_ct,
         "publish_at_utc": str(publish_at_utc),
         "publish_at_ast": str(publish_at_ast),
         "series_badge": str(series_badge),
@@ -495,6 +539,10 @@ def record_multiclip_upload(
         "loop_ending": bool(loop_ending),
         "uploaded_at": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
+    if training_module:
+        entry["training_module"] = str(training_module)
+    if backlog_id:
+        entry["backlog_id"] = str(backlog_id)
     state.setdefault("days", {}).setdefault(day_str, []).append(entry)
     state.setdefault("used_clip_keys", {})[key] = entry
     save_multiclip_state(state, state_path)
@@ -1084,6 +1132,12 @@ def _record_to_training_library_and_playlists(
                     break
         rule = rule or title
         key_quote = str(item.get("key_quote") or rule).strip()
+        raw_mod = item.get("training_module") or item.get("module_id") or item.get("module")
+        try:
+            import training_backlog as tb
+            resolved_mod = tb.normalize_module_id(raw_mod) or raw_mod
+        except Exception:
+            resolved_mod = raw_mod
         entry = upsert_lesson(
             {
                 "lesson_id": f"short:{youtube_video_id}",
@@ -1092,7 +1146,7 @@ def _record_to_training_library_and_playlists(
                 "source_live_video_id": str(item.get("video_id") or "") or None,
                 "source_timestamp_s": float(item.get("start_s", 0.0)),
                 "date": ast_date_str(now),
-                "module": item.get("training_module"),
+                "module": resolved_mod,
                 "level": item.get("training_level"),
                 "title": title,
                 "rule": rule,
@@ -1277,6 +1331,11 @@ def upload_batch_from_payload(
                 clip_history_path=clip_history_path,
             )
         else:
+            item_ct = normalize_content_type(
+                item.get("content_type"),
+                render_mode=str(item.get("render_mode") or ""),
+                title=title,
+            )
             record_multiclip_upload(
                 video_id=vid,
                 start_s=start_s,
@@ -1290,6 +1349,10 @@ def upload_batch_from_payload(
                 now=now,
                 state_path=state_path,
                 clip_history_path=clip_history_path,
+                hook_type=item.get("hook_type"),
+                content_type=item_ct,
+                training_module=item.get("training_module"),
+                backlog_id=item.get("backlog_id"),
             )
         _record_to_training_library_and_playlists(
             item=item,
@@ -1298,6 +1361,21 @@ def upload_batch_from_payload(
             now=now,
             library_path=(state_path.parent / "training_library.json") if state_path is not None else None,
         )
+        if not private_only and normalize_content_type(item.get("content_type"), render_mode=str(item.get("render_mode") or ""), title=title) == "training":
+            try:
+                import training_backlog as tb
+                bl_path = (state_path.parent / "training_backlog.json") if state_path is not None else tb.DEFAULT_BACKLOG_PATH
+                tb.mark_backlog_item_published(
+                    backlog_id=item.get("backlog_id"),
+                    video_id=vid,
+                    start_s=start_s,
+                    end_s=end_s,
+                    youtube_video_id=yt_id,
+                    backlog_path=bl_path,
+                    now=now,
+                )
+            except Exception as exc:
+                log(f"WARNING: training backlog mark failed for {yt_id} (non-blocking): {exc}")
         if not replace_id:
             rem -= 1
         recent_titles.add(tnorm)
@@ -1499,7 +1577,14 @@ def build_batch_payload(
             "cta_id": meta["cta_id"],
             "publish_at_utc": schedule[idx]["publish_at_utc"],
             "publish_at_ast": schedule[idx]["publish_at_ast"],
-            "training_module": str(c_spec.get("training_module") or "") or None,
+            "content_type": normalize_content_type(
+                c_spec.get("content_type") or plan.get("content_type"),
+                render_mode=str(rc.get("render_mode") or c_spec.get("render_mode") or ""),
+                title=meta["title"],
+            ),
+            "hook_type": str(c_spec.get("hook_type") or "").strip().lower() or None,
+            "backlog_id": str(c_spec.get("backlog_id") or "") or None,
+            "training_module": str(c_spec.get("training_module") or c_spec.get("module_id") or c_spec.get("module") or "") or None,
             "training_level": str(c_spec.get("training_level") or "") or None,
             "lesson_rule": str(c_spec.get("lesson") or c_spec.get("lesson_rule") or "").strip(),
             "key_quote": str(c_spec.get("key_quote") or "").strip(),

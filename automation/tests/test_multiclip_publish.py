@@ -64,8 +64,8 @@ def test_daily_cap_max_3_es_multiclips_and_idempotent_clip_key(tmp_path):
     hist = tmp_path / "zuri_clip_history.json"
     now = dt.datetime(2027, 1, 1, 14, 0, tzinfo=mp.AST_TZ)
 
-    assert mp.remaining_daily_slots(now, state_path=state) == 3
-    for idx, (st, en) in enumerate([(100, 145), (300, 348), (600, 646)], start=1):
+    assert mp.remaining_daily_slots(now, state_path=state) == 5
+    for idx, (st, en) in enumerate([(100, 145), (300, 348), (600, 646), (900, 945), (1200, 1245)], start=1):
         mp.record_multiclip_upload(
             video_id="u3NiIE_QvNY",
             start_s=st,
@@ -81,12 +81,12 @@ def test_daily_cap_max_3_es_multiclips_and_idempotent_clip_key(tmp_path):
     assert mp.remaining_daily_slots(now, state_path=state) == 0
     # Next AST day resets daily cap to 3, but already-used moments stay blocked forever
     tomorrow = now + dt.timedelta(days=1)
-    assert mp.remaining_daily_slots(tomorrow, state_path=state) == 3
+    assert mp.remaining_daily_slots(tomorrow, state_path=state) == 5
     used_exact, reason_exact = mp.is_clip_already_published("u3NiIE_QvNY", 100, 145, state_path=state)
     assert used_exact is True and "exact_clip_key_exists" in reason_exact
     used_overlap, reason_ov = mp.is_clip_already_published("u3NiIE_QvNY", 110, 155, state_path=state)
     assert used_overlap is True and "overlapping_moment_exists" in reason_ov
-    used_fresh, _ = mp.is_clip_already_published("u3NiIE_QvNY", 900, 945, state_path=state)
+    used_fresh, _ = mp.is_clip_already_published("u3NiIE_QvNY", 1500, 1545, state_path=state)
     assert used_fresh is False
 
 
@@ -122,14 +122,16 @@ def test_14_day_title_anti_repeat_checks_both_multiclip_and_legacy(tmp_path):
 
 
 def test_compute_publish_schedule_defaults_and_offset():
-    morning = dt.datetime(2027, 1, 2, 10, 0, tzinfo=mp.AST_TZ)  # Saturday
-    slots = mp.compute_publish_schedule(3, now=morning)
+    morning = dt.datetime(2027, 1, 2, 8, 0, tzinfo=mp.AST_TZ)  # Saturday
+    slots = mp.compute_publish_schedule(5, now=morning)
     assert [s["publish_at_ast"] for s in slots] == [
-        "2027-01-02T12:30:00-04:00",
-        "2027-01-02T15:30:00-04:00",
-        "2027-01-02T18:30:00-04:00",
+        "2027-01-02T09:30:00-04:00",
+        "2027-01-02T12:00:00-04:00",
+        "2027-01-02T14:30:00-04:00",
+        "2027-01-02T17:00:00-04:00",
+        "2027-01-02T19:30:00-04:00",
     ]
-    assert slots[0]["publish_at_utc"] == "2027-01-02T16:30:00Z"
+    assert slots[0]["publish_at_utc"] == "2027-01-02T13:30:00Z"
 
     afternoon = dt.datetime(2027, 1, 1, 14, 15, tzinfo=mp.AST_TZ)
     shifted = mp.compute_publish_schedule(3, now=afternoon, start_offset_min=30, spacing_hours=2.0)
